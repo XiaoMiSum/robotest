@@ -1,8 +1,8 @@
 # 软件测试平台——AI UI 执行开发方案与计划
 
 **文档版本**：V1.0
-**日期**：2026-11-27
-**状态**：起草中
+**日期**：2026-11-28
+**状态**：已发布
 
 ---
 
@@ -266,3 +266,4 @@ flowchart TD
 | V1.0 | 2026-11-26 | 明确结构化冻结（模型调用前拼正文）、独立步进式策略、动作明细以 `ui_action_log` 为事实源、Runner 凭据走握手鉴权；修正表名 `ft_plan_execution_record` 与 `environment` 列类型改 UUID（不回填） |
 | V1.0 | 2026-11-28 | 按确认方案收口：显式 `scope`（all 不附 caseIds / selected 非空）与 `snapshotRevision` 过期重确认、重发排除 `actionOutcomeUnknown` 与零候选禁发 / 未知核实后手选；取消有界等待 / 暂停派发 / 迟到不改终态、多项 `expected` 独立取证、预置失败终止不生成用例判定、人工改判保留历史；批次动作 1–500 默认 500、只读禁 `evaluate`、目标账号只读或隔离副本、共享另行准入限同运维信任域；旧值以 `legacyEnvironmentText` 展示待绑定且 `environment_id` 不自动匹配；新库当前完整基线 / 旧库上一版基线 + 增量并测升级回退；原型单独确认后再 UI 编码，隔离联调固定页面与可控模型并覆盖并发抢占 / 丢回执 / 迟到 / 人工并发 / 敏感 / 截图清理 / 预算硬上限 / 模型单图能力，黄金集维持既有阈值且与迁移 / 共享准入分离、评测不过不默认启用（见 2.1、2.4.1、2.4.5–2.4.6、2.5、WP-1.1、WP-5.1、WP-6.1、WP-8.1–8.2、3.3–3.4、4） |
 | V1.0 | 2026-11-28 | 同步实现级契约共册：数据迁移补第五张表 `ai_runner_admission`（共享只读准入单一事实源）与 `ai_task.abort_meta`；`snapshotRevision` 落 SHA-256 规范序列并在提交事务内锁定重算、`actionOutcomeUnknown` 由 `abort_meta.unknownCaseIds` 派生且手选即核实；执行记录追加式、最新有效记录派生 `last_result`；precheck 分硬阻断 / 可纠正阻断并带回 `correctableActions`；`imageInput` 映射模型配置 `capabilities.vision`；新增本机执行端查询接口；模型调用前预留复用底座 `ExecutionControl.reserve/commit/release`；截图按 verdict 30 天 / 其他 7 天保留并清扫孤儿；错误码 1000011038 覆盖四类上限（见 2.4.1、2.4.5–2.4.7、WP-1.1） |
+| V1.0 | 2026-11-28 | 首次发布 V1.0 实施计划；开发计划已确认，Web、Server、Desktop、Runner 并行推进，各工作包仍遵守依赖与原型门禁。迁移演练、判定评测及共享执行端准入待独立验收。 |

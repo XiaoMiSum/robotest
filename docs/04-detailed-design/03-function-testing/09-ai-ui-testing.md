@@ -1,8 +1,8 @@
 # 软件测试平台——AI 执行与功能测试环境管理
 
 **文档版本**：V1.0  
-**日期**：2026-11-27  
-**状态**：起草中
+**日期**：2026-11-28
+**状态**：已发布
 
 ---
 
@@ -735,3 +735,4 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 | V1.0 | 2026-11-28 | 发起契约重构：`scope`（`all` 不附 `caseIds` / `selected` 非空且属于计划）取代空数组语义，precheck 返回 `snapshotRevision`、提交必填并原子比较（执行结果变化不改内容版本），用例新增 `actionOutcomeUnknown`（默认重发排除、核实后手选），零候选禁提交（1000011048–1000011050）；共享实例隔离试点单独准入（同运维信任域 / 最小权限 / 真实只读账号证明、写操作限隔离副本、`readOnly` 下 evaluate 强制关闭）；创建与抢占同事务、提交后握手有界等待 ready、按租约所有者条件释放；取消停派发有界等待、已派发无结果标未知、终态拒收写回、不自动重试未知；回写按 `snapshot_node_id`+`execution_id` 去重、人工较新改判不覆盖、区分历史与计划最新；批次动作 1–500 缺省 500、调用前预留后结算、拆解/重试/判定全计、图像能力前置（1000011051）；多项预期逐项举证、反证 fail、证据不足 block、预置失败 aborted 不写用例（1.3、3.7–3.11、4.1–4.6、5.3） |
 | V1.0 | 2026-11-28 | 环境绑定改为保留物理 `ft_plan.environment varchar` 历史列、新增 `environment_id uuid`（无物理外键）与索引 `idx_ft_plan_environment_id`，接口保留 `environmentId` 新值并新增 `legacyEnvironmentText` 只读展示、不自动匹配；明确新库全量基线 VS「上一版全量基线 + 增量」比对口径，回滚只删新列新索引、旧值不丢（2.2、3.9、5.5、6.2） |
 | V1.0 | 2026-11-28 | 补齐实现级契约：`snapshotRevision` 定义规范化字段、SHA-256 计算与提交事务内锁定重算；`actionOutcomeUnknown` 由 `abort_meta.unknownCaseIds` 派生且手选即核实；执行记录统一为追加式并由最新有效记录派生 `last_result`、人工较新时阻止 AI 追加；precheck 增加硬 / 可纠正阻断分级；共享执行端准入落 `ai_runner_admission` 单一事实源；预检 `imageInput` 映射模型配置 `vision` 能力；新增本机执行端查询接口；模型调用前预留复用 `ExecutionControl.reserve/commit/release`；截图明确保留期、孤儿回收与失败重试；错误码 1000011038 覆盖四类上限（1.3、2.1.4、2.2、2.4、3.7–3.12、4.1–4.6、5.3、6.2–6.3） |
+| V1.0 | 2026-11-28 | 首次发布 AI UI 执行与环境管理 V1.0 详细设计基线。 |

@@ -1,8 +1,8 @@
 # 软件测试平台——AI 执行与测试环境
 
 **文档版本**：V1.0  
-**日期**：2026-11-27  
-**状态**：起草中
+**日期**：2026-11-28
+**状态**：已发布
 
 ---
 
@@ -387,3 +387,4 @@ flowchart TD
 | V1.0 | 2026-11-27 | 收敛安全与状态口径：预置动作改为三态（继承 / 覆盖 / 禁用）；发起弹窗补批次上限、模型即执行模型、`runner_busy` 与 `environment_required` 分支、模型不可用提示；批次条补「已终止」态与 [重新发起]（默认仅重跑未执行与阻塞用例）；原因码补 `allowlist_violation` / `allow_evaluate_disabled` / `readonly_violation` / `budget_seq_mismatch` 与兜底文案；1.4 补需求引用 |
 | V1.0 | 2026-11-28 | 收口确认方案：用例范围显式 `scope=all`（不附 caseIds）/ `selected`（非空），precheck 返回并在提交携带 `snapshotRevision`、过期重确认；重发默认未执行 / 阻塞且排除 `actionOutcomeUnknown`、零候选禁发可手选、未知先核实目标状态；取消有界等待 / 暂停派发 / 迟到不改终态；多项 `expected` 独立取证、预置失败终止不生成用例判定、人工改判保留历史；批次动作 1–500 默认 500、只读禁 `evaluate`、目标账号只读或隔离副本、共享另行准入限同运维信任域；旧环境值以 `legacyEnvironmentText` 展示待绑定且新 `environment_id` 不自动匹配（见 2.1、2.3–2.6、3.1、5） |
 | V1.0 | 2026-11-28 | 补齐发起弹窗阻断分级：`blockType=hard/correctable` 决定弹窗是否保留、按 `correctableActions` 引导修正，补 `no_plan_cases` / `no_candidate` 与图像能力两种情形（2.3）；模型下拉 `imageInput` 映射底座 `capabilities.vision`（2.3）；本机执行端面板状态查询落 `GET /api/ai/runner-instances/mine` 并明确响应字段（2.7） |
+| V1.0 | 2026-11-28 | 首次发布 V1.0 交互设计基线；计划列表、计划详情、AI 任务中心和详情四页原型（adc47a97）已获用户确认。环境管理、预置动作编辑、桌面执行端面板及取消与重发的原型对齐仍按独立门禁验收。 |
