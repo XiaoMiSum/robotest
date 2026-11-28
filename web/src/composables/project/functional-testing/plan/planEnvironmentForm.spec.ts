@@ -1,12 +1,13 @@
 import { flushPromises } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const mocks = vi.hoisted(() => ({ fetchEnvironments: vi.fn() }))
+const mocks = vi.hoisted(() => ({ fetchFtEnvironments: vi.fn() }))
 
-vi.mock('@/services/project/api-testing/environment', () => ({
-  fetchEnvironments: mocks.fetchEnvironments,
+vi.mock('@/services/project/functional-testing/environment', () => ({
+  fetchFtEnvironments: mocks.fetchFtEnvironments,
 }))
 
+import formSource from './planEnvironmentForm.ts?raw'
 import {
   environmentHint,
   environmentIdForPayload,
@@ -66,20 +67,27 @@ describe('planEnvironmentForm', () => {
     ).toBe('旧文本值「UAT（旧文本）」不自动匹配环境，请手动绑定')
   })
 
+  it('表单候选锁定功能测试环境服务，防止回归到接口测试环境 mock', () => {
+    expect(formSource).toContain("from '@/services/project/functional-testing/environment'")
+    expect(formSource).not.toContain("from '@/services/project/api-testing/environment'")
+  })
+
   it('候选项加载失败降级为空列表且不抛出', async () => {
-    mocks.fetchEnvironments.mockRejectedValueOnce(new Error('网络错误'))
+    mocks.fetchFtEnvironments.mockRejectedValueOnce(new Error('网络错误'))
     const { options, loaded, loadEnvironmentOptions } = usePlanEnvironmentOptions()
     await loadEnvironmentOptions()
     await flushPromises()
+    expect(mocks.fetchFtEnvironments).toHaveBeenCalledOnce()
     expect(options.value).toEqual([])
     expect(loaded.value).toBe(true)
   })
 
   it('候选项加载成功映射为 id/name', async () => {
-    mocks.fetchEnvironments.mockResolvedValueOnce([{ id: 'env-2', name: 'production' }])
+    mocks.fetchFtEnvironments.mockResolvedValueOnce([{ id: 'env-2', name: 'production' }])
     const { options, loadEnvironmentOptions } = usePlanEnvironmentOptions()
     await loadEnvironmentOptions()
     await flushPromises()
+    expect(mocks.fetchFtEnvironments).toHaveBeenCalledOnce()
     expect(options.value).toEqual([{ id: 'env-2', name: 'production' }])
   })
 })

@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import { fetchEnvironments } from '@/services/project/api-testing/environment'
+import { fetchFtEnvironments } from '@/services/project/functional-testing/environment'
 import type { TestPlanEnvironment } from '@/types'
 
 export interface EnvironmentOption {
@@ -36,7 +36,7 @@ export function usePlanEnvironmentOptions() {
 
   async function loadEnvironmentOptions(): Promise<void> {
     try {
-      options.value = await fetchEnvironments()
+      options.value = await fetchFtEnvironments()
     } catch {
       // 候选加载失败降级为空列表，由表单提示承载，不阻塞计划保存
       options.value = []
