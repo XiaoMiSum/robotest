@@ -15,9 +15,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 安全规范 6.2 守卫（backlog SEC-011）：Bearer Header 场景默认不启用 CSRF，
- * 服务端不注册 CORS 通配配置；migoo 升级或自定义安全链改变默认时本测试失败，
- * 要求先重新评估 CSRF/CORS 适用边界并更新安全规范再放行。
+ * 安全规范 6.2 守卫（backlog SEC-011）：Bearer Header 场景默认不启用 CSRF；
+ * CORS 只允许 app://robotest 的窄例外，禁止通配 Origin、任意 Origin 与凭据模式；
+ * migoo 升级或自定义安全链改变默认时本测试失败，要求先重新评估适用边界并更新规范再放行。
  */
 class CsrfCorsBoundaryTest {
 
@@ -25,12 +25,16 @@ class CsrfCorsBoundaryTest {
     private static final String SECURITY_CHAIN_CLASS =
             "xyz/migoo/framework/security/config/MiGooWebSecurityFilterChainConfiguration.class";
 
-    /** Spring CORS 通配 Origin 写法：业务源码均不得出现（须改用明确白名单） */
+    /** 安全规范 6.2 已登记的桌面端精确 Origin */
+    private static final String DESKTOP_ORIGIN = "app://robotest";
+
+    /** Spring CORS 通配 / 任意 Origin 写法与凭据模式：业务源码均不得出现 */
     private static final List<String> CORS_WILDCARDS = List.of(
             "allowedOrigins(\"*\")",
-            "allowedOriginPatterns(\"*\")",
+            "allowedOriginPatterns(",
             "setAllowedOrigins(\"*\")",
-            "setAllowedOriginPatterns(\"*\")");
+            "setAllowedOriginPatterns(",
+            "setAllowCredentials(true)");
 
     @Test
     void frameworkSecurityChainDisablesCsrf() throws IOException {
@@ -53,9 +57,21 @@ class CsrfCorsBoundaryTest {
             String content = Files.readString(file);
             for (String wildcard : CORS_WILDCARDS) {
                 assertFalse(content.contains(wildcard),
-                        "禁止注册 CORS 通配 Origin（安全规范 6.2：须使用明确 Origin 白名单，禁止生产使用 *）：" + file);
+                        "禁止注册 CORS 通配 / 任意 Origin 或凭据模式（安全规范 6.2）：" + wildcard + " -> " + file);
             }
         }
+    }
+
+    @Test
+    void desktopCorsOriginIsExplicitlyDeclared() throws IOException {
+        boolean declared = false;
+        for (Path file : javaSources()) {
+            if (Files.readString(file).contains(DESKTOP_ORIGIN)) {
+                declared = true;
+                break;
+            }
+        }
+        assertTrue(declared, "桌面端 CORS 例外必须显式声明规范登记的精确 Origin：" + DESKTOP_ORIGIN);
     }
 
     @Test
