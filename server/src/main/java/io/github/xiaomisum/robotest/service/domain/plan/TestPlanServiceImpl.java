@@ -38,6 +38,7 @@ import io.github.xiaomisum.robotest.repository.tcase.TestCaseNodeMapper;
 import io.github.xiaomisum.robotest.repository.requirement.RequirementMapper;
 import io.github.xiaomisum.robotest.repository.workspace.ProjectMapper;
 import io.github.xiaomisum.robotest.repository.workspace.WorkspaceUserMapper;
+import io.github.xiaomisum.robotest.service.ai.ui.PlanSnapshotLock;
 import io.github.xiaomisum.robotest.service.domain.tcasedoc.TestCaseRequirementService;
 import io.github.xiaomisum.robotest.service.project.ProjectActivityService;
 import io.github.xiaomisum.robotest.repository.admin.SysUserMapper;
@@ -71,6 +72,8 @@ public class TestPlanServiceImpl implements TestPlanService {
     private TestPlanModuleSnapshotMapper planModuleSnapshotMapper;
     @Resource
     private TestPlanNodeSnapshotMapper planNodeSnapshotMapper;
+    @Resource
+    private PlanSnapshotLock planSnapshotLock;
     @Resource
     private TestPlanExecutionRecordMapper planExecutionRecordMapper;
     @Resource
@@ -454,6 +457,8 @@ public class TestPlanServiceImpl implements TestPlanService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void updatePlanCases(UUID projectId, UUID planId, UUID userId, TestPlanCasesUpdateReqDTO reqDTO) {
+        // 与 UI 批次快照版本复核共用同一把锁：防止提交重算后新插入的快照节点漏读
+        planSnapshotLock.lock(planId);
         TestPlan plan = requirePlan(projectId, planId, userId);
         requireNotBlocked(plan);
         // 未结束（待开始/进行中）才允许调整规划
@@ -673,6 +678,8 @@ public class TestPlanServiceImpl implements TestPlanService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void syncPlan(UUID projectId, UUID planId, UUID userId) {
+        // 与 UI 批次快照版本复核共用同一把锁：防止提交重算后新插入的快照节点漏读
+        planSnapshotLock.lock(planId);
         TestPlan plan = requirePlan(projectId, planId, userId);
         requireNotBlocked(plan);
         // 已结束的计划快照已定格，不再允许同步；待开始/进行中均允许
@@ -856,6 +863,8 @@ public class TestPlanServiceImpl implements TestPlanService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void deletePlan(UUID projectId, UUID planId, UUID userId) {
+        // 删除会清空快照结构，与 UI 批次版本复核共用计划级事务锁
+        planSnapshotLock.lock(planId);
         TestPlan plan = requirePlan(projectId, planId, userId);
         if (!userId.equals(plan.getExecutorId())) {
             throw ServiceExceptionUtil.get(ErrorCodeConstants.NO_PERMISSION);
@@ -1049,6 +1058,8 @@ public class TestPlanServiceImpl implements TestPlanService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void executeReplan(UUID projectId, UUID planId) {
+        // 与 UI 批次版本复核共用计划级锁，避免 replan 新插入快照节点在提交重算后漏读
+        planSnapshotLock.lock(planId);
         TestPlan plan = requireReplanTarget(projectId, planId);
         // 需求条目无物理删除，仍按当前项目过滤，避免历史脏 ID 使解析整体失败
         List<UUID> requirementIds = requirementMapper.listByIds(plan.getRequirementIds()).stream()

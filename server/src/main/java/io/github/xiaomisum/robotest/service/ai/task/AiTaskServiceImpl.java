@@ -3,6 +3,7 @@ package io.github.xiaomisum.robotest.service.ai.task;
 import io.github.xiaomisum.robotest.framework.common.Constants;
 import io.github.xiaomisum.robotest.framework.common.ErrorCodeConstants;
 import io.github.xiaomisum.robotest.framework.security.LoginUser;
+import io.github.xiaomisum.robotest.framework.security.ProjectAccessGuard;
 import io.github.xiaomisum.robotest.model.dto.request.ai.AiTaskConfirmReqDTO;
 import io.github.xiaomisum.robotest.model.dto.request.ai.AiTaskExecutionCreateReqDTO;
 import io.github.xiaomisum.robotest.model.dto.request.ai.AiTaskPageReqDTO;
@@ -19,11 +20,13 @@ import io.github.xiaomisum.robotest.model.dto.response.ai.AiTaskSplitSummaryResp
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiTaskTraceEventRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiTerminateReasonRespDTO;
 import io.github.xiaomisum.robotest.model.entity.ai.AiModelConfig;
+import io.github.xiaomisum.robotest.model.entity.ai.AiRunnerInstance;
 import io.github.xiaomisum.robotest.model.entity.ai.AiTask;
 import io.github.xiaomisum.robotest.model.entity.ai.AiTaskAdoption;
 import io.github.xiaomisum.robotest.model.entity.ai.AiTaskExecution;
 import io.github.xiaomisum.robotest.model.entity.ai.AiTaskProposal;
 import io.github.xiaomisum.robotest.model.entity.ai.AiTaskTraceEvent;
+import io.github.xiaomisum.robotest.repository.ai.AiRunnerInstanceMapper;
 import io.github.xiaomisum.robotest.repository.ai.AiTaskAdoptionMapper;
 import io.github.xiaomisum.robotest.repository.ai.AiTaskExecutionMapper;
 import io.github.xiaomisum.robotest.repository.ai.AiTaskMapper;
@@ -36,9 +39,13 @@ import io.github.xiaomisum.robotest.service.ai.task.core.TaskExecutionDispatcher
 import io.github.xiaomisum.robotest.service.ai.task.core.TraceRecorder;
 import io.github.xiaomisum.robotest.service.ai.task.type.TaskTypeAdapter;
 import io.github.xiaomisum.robotest.service.ai.task.type.TaskTypeAdapterRegistry;
+import io.github.xiaomisum.robotest.service.ai.ui.PlanSnapshotLock;
+import io.github.xiaomisum.robotest.service.ai.ui.UiExecutionSupport;
+import io.github.xiaomisum.robotest.service.websocket.runner.RunnerInstanceService;
 import jakarta.annotation.Resource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -121,6 +128,23 @@ public class AiTaskServiceImpl implements AiTaskService {
     private ExecutionLifecycle executionLifecycle;
     @Resource
     private PlatformTransactionManager transactionManager;
+    @Resource
+    private ProjectAccessGuard projectAccessGuard;
+    @Resource
+    private UiExecutionSupport uiExecutionSupport;
+    @Resource
+    private PlanSnapshotLock planSnapshotLock;
+    @Resource
+    private RunnerInstanceService runnerInstanceService;
+    @Resource
+    private AiRunnerInstanceMapper runnerInstanceMapper;
+
+    /**
+     * UI 批次执行端尚未落地（CLI 不消费批次、WP-5.2 主循环未实现）：默认关闭，提交 fail-closed，
+     * 不占用生产 Runner、不留无执行者的 running 批次。联调前须显式打开并完成 WP-4.1 / WP-5.2。
+     */
+    @Value("${robotest.ai.ui-execution.enabled:false}")
+    private boolean uiExecutionEnabled;
 
     // ---------- 3.6.2 提交（创建即启动） ----------
 
@@ -135,8 +159,81 @@ public class AiTaskServiceImpl implements AiTaskService {
         if (!settingsReader.settings().enabled()) {
             throw ServiceExceptionUtil.get(ErrorCodeConstants.AI_DISABLED);
         }
+        if (Constants.AiTaskType.UI_EXECUTION.equals(reqDTO.getType())) {
+            return submitUiExecution(reqDTO.getInput(), userId, activeProjectId, activeWorkspaceId, loginUser);
+        }
         return createTask(reqDTO.getType(), reqDTO.getInput(), reqDTO.getBudget(), waitSeconds,
                 userId, activeProjectId, activeWorkspaceId, loginUser);
+    }
+
+    /**
+     * UI 批次专用提交（详设 3.8）：纯校验 + 冻结 + 抢占同事务；不启动通用 Agent 执行循环。
+     * 默认关闭：CLI 不消费批次且 WP-5.2 主循环未落地，禁止留下无执行者的 running 批次。
+     */
+    private AiTaskRespDTO submitUiExecution(Map<String, Object> rawInput, UUID userId, UUID projectId,
+                                            UUID workspaceId, LoginUser loginUser) {
+        if (projectId == null || workspaceId == null) {
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.CONTEXT_HEADER_MISSING);
+        }
+        projectAccessGuard.requireProjectMember(projectId, workspaceId, userId);
+        if (!uiExecutionEnabled) {
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.RUNNER_NOT_AVAILABLE);
+        }
+        UiExecutionSupport.Validated validated = uiExecutionSupport.validate(rawInput, projectId);
+        UUID planId = validated.plan().getId();
+        if (taskMapper.findRunningUiByPlanId(projectId, planId) != null) {
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.FT_PLAN_AI_RUNNING);
+        }
+        Map<String, Object> budget = budgetGuard.sign(
+                validated.input().budgetDefaults(validated.cases().size()), null);
+        TransactionTemplate template = new TransactionTemplate(transactionManager);
+        CreatedRun created;
+        try {
+            created = template.execute(status -> {
+                planSnapshotLock.lock(planId);
+                if (taskMapper.findRunningUiByPlanId(projectId, planId) != null) {
+                    throw ServiceExceptionUtil.get(ErrorCodeConstants.FT_PLAN_AI_RUNNING);
+                }
+                if (!validated.snapshotRevision().equals(uiExecutionSupport.currentRevision(planId))) {
+                    throw ServiceExceptionUtil.get(ErrorCodeConstants.FT_SNAPSHOT_REVISION_MISMATCH);
+                }
+                Map<String, Object> frozen = uiExecutionSupport.freeze(validated, budget);
+                AiTask task = new AiTask();
+                task.setType(Constants.AiTaskType.UI_EXECUTION);
+                task.setTitle(AiTaskTitleResolver.resolve(Constants.AiTaskType.UI_EXECUTION,
+                        validated.plan().getName()));
+                task.setStatus(Constants.AiTaskFlowStatus.RUNNING);
+                task.setProjectId(projectId);
+                task.setWorkspaceId(workspaceId);
+                task.setSubmittedBy(userId);
+                task.setInput(frozen);
+                task.setTokensIn(0);
+                task.setTokensOut(0);
+                taskMapper.insert(task);
+                RunnerInstanceService.DispatchResult dispatch = runnerInstanceService.dispatch(
+                        new RunnerInstanceService.DispatchCommand(userId, task.getId(),
+                                validated.environment().getId(),
+                                uiExecutionSupport.credentialAliases(validated.environment()),
+                                uiExecutionSupport.readOnly(validated.environment())));
+                Map<String, Object> runnerInfo = new LinkedHashMap<>();
+                runnerInfo.put("runnerId", dispatch.runnerId());
+                runnerInfo.put("mode", dispatch.mode());
+                runnerInfo.put("leaseExpiresAt", dispatch.leaseExpiresAt() == null
+                        ? null : dispatch.leaseExpiresAt().toString());
+                frozen.put("runner", runnerInfo);
+                taskMapper.updateInput(task.getId(), frozen);
+                task.setInput(frozen);
+                AiTaskExecution execution = createExecution(task.getId(), userId,
+                        Constants.AiTaskType.UI_EXECUTION, validated.model().getId(), budget, null);
+                return new CreatedRun(task, execution);
+            });
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.FT_PLAN_AI_RUNNING);
+        }
+        if (created == null) {
+            throw new IllegalStateException("UI 批次创建事务未返回结果");
+        }
+        return buildSubmitResp(created.task(), created.execution());
     }
 
     @Override
@@ -151,6 +248,11 @@ public class AiTaskServiceImpl implements AiTaskService {
 
     private AiTaskRespDTO createTask(String type, Map<String, Object> input, Map<String, Object> budgetOverride,
             int waitSeconds, UUID userId, UUID projectId, UUID workspaceId, LoginUser loginUser) {
+        if (Constants.AiTaskType.UI_EXECUTION.equals(type)) {
+            // UI 批次只能由 submitUiExecution 在同事务内冻结结构并原子抢占执行端；
+            // 通用入口（含 submitInternal）一律不得创建无执行者的孤儿批次
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.AI_TASK_TYPE_UNSUPPORTED);
+        }
         TaskTypeAdapter adapter = adapterRegistry.get(type);
         if (adapter == null) {
             throw ServiceExceptionUtil.get(ErrorCodeConstants.AI_TASK_TYPE_UNSUPPORTED);
@@ -350,8 +452,23 @@ public class AiTaskServiceImpl implements AiTaskService {
     @Override
     @AuditLog(action = "ABORT:AiTask")
     public AiTaskRespDTO abort(UUID taskId, UUID executionId, LoginUser loginUser) {
-        requireVisible(taskId, loginUser);
+        AiTask task = requireVisible(taskId, loginUser);
         requireExecution(taskId, executionId);
+        if (Constants.AiTaskType.UI_EXECUTION.equals(task.getType())) {
+            Map<String, Object> abortMeta = new LinkedHashMap<>();
+            abortMeta.put("reason", "cancelled");
+            abortMeta.put("unknownCaseIds", List.of());
+            abortMeta.put("cancelledBy", loginUser.getId() == null ? null : loginUser.getId().toString());
+            if (!executionLifecycle.terminateWithAbortMeta(taskId, executionId,
+                    ErrorCodeConstants.AI_TASK_ABORTED_BY_USER.code(), ABORT_MSG, abortMeta)) {
+                throw ServiceExceptionUtil.get(ErrorCodeConstants.AI_EXECUTION_FINISHED);
+            }
+            AiRunnerInstance leased = runnerInstanceMapper.selectByCurrentTaskId(taskId);
+            if (leased != null) {
+                runnerInstanceService.release(leased.getRunnerId(), taskId);
+            }
+            return buildDetailResp(taskMapper.selectById(taskId), null, loginUser);
+        }
         if (!executionLifecycle.terminate(taskId, executionId,
                 ErrorCodeConstants.AI_TASK_ABORTED_BY_USER.code(), ABORT_MSG)) {
             throw ServiceExceptionUtil.get(ErrorCodeConstants.AI_EXECUTION_FINISHED);
@@ -374,7 +491,9 @@ public class AiTaskServiceImpl implements AiTaskService {
             throw ServiceExceptionUtil.get(ErrorCodeConstants.AI_TASK_TYPE_UNSUPPORTED);
         }
         // 助手消息禁止经通用「再次执行」重跑（分册 04 §4.1）：重新发送生成新消息与新任务
-        if (Constants.AiTaskType.ASSISTANT_PARSE.equals(task.getType())) {
+        // UI 批次重发同样走专用提交（3.8 scope=selected），不得复用通用 Agent 执行核
+        if (Constants.AiTaskType.ASSISTANT_PARSE.equals(task.getType())
+                || Constants.AiTaskType.UI_EXECUTION.equals(task.getType())) {
             throw ServiceExceptionUtil.get(ErrorCodeConstants.AI_TASK_TYPE_UNSUPPORTED);
         }
         // 同任务同时至多一个进行中执行（3.6.4）
@@ -625,6 +744,7 @@ public class AiTaskServiceImpl implements AiTaskService {
                 : requireExecution(task.getId(), executionId);
         resp.setLatestExecution(toExecutionResp(current));
         resp.setResultMeta(task.getResultMeta());
+        resp.setAbortMeta(task.getAbortMeta());
         resp.setDocumentMeta(documentMetaOf(task));
         if (current != null && (Constants.AiTaskFlowStatus.PROPOSALS_READY.equals(task.getStatus())
                 || Constants.AiTaskFlowStatus.CLOSED.equals(task.getStatus()))) {

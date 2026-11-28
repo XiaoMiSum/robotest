@@ -11,6 +11,7 @@ import io.github.xiaomisum.robotest.repository.plan.TestPlanNodeSnapshotMapper;
 import io.github.xiaomisum.robotest.service.ai.task.AdoptContext;
 import io.github.xiaomisum.robotest.service.ai.task.AdoptFixtures;
 import io.github.xiaomisum.robotest.service.ai.task.AdoptOutcome;
+import io.github.xiaomisum.robotest.service.ai.ui.PlanSnapshotLock;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -51,6 +52,8 @@ class PlanOrderAdopterTest {
     private TestPlanMapper testPlanMapper;
     @Mock
     private TestPlanNodeSnapshotMapper testPlanNodeSnapshotMapper;
+    @Mock
+    private PlanSnapshotLock planSnapshotLock;
 
     @InjectMocks
     private PlanOrderAdopter adopter;

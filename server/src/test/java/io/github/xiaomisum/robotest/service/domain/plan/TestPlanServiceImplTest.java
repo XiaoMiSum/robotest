@@ -38,6 +38,7 @@ import io.github.xiaomisum.robotest.repository.workspace.ProjectMapper;
 import io.github.xiaomisum.robotest.repository.workspace.WorkspaceUserMapper;
 import io.github.xiaomisum.robotest.service.project.ProjectActivityService;
 import io.github.xiaomisum.robotest.service.domain.tcasedoc.TestCaseRequirementService;
+import io.github.xiaomisum.robotest.service.ai.ui.PlanSnapshotLock;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -102,6 +103,8 @@ class TestPlanServiceImplTest {
         private ProjectMapper projectMapper;
         @Mock
         private WorkspaceUserMapper workspaceUserMapper;
+        @Mock
+        private PlanSnapshotLock planSnapshotLock;
         @Mock
         private TestPlanService self;
         @Spy

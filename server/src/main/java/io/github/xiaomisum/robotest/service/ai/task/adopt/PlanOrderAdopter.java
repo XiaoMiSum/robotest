@@ -9,6 +9,7 @@ import io.github.xiaomisum.robotest.repository.plan.TestPlanNodeSnapshotMapper;
 import io.github.xiaomisum.robotest.service.ai.task.AdoptContext;
 import io.github.xiaomisum.robotest.service.ai.task.AdoptOutcome;
 import io.github.xiaomisum.robotest.service.ai.task.ProposalAdopter;
+import io.github.xiaomisum.robotest.service.ai.ui.PlanSnapshotLock;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import xyz.migoo.framework.common.exception.ServiceExceptionUtil;
@@ -46,6 +47,8 @@ public class PlanOrderAdopter implements ProposalAdopter {
     private TestPlanMapper testPlanMapper;
     @Resource
     private TestPlanNodeSnapshotMapper testPlanNodeSnapshotMapper;
+    @Resource
+    private PlanSnapshotLock planSnapshotLock;
 
     @Override
     public String type() {
@@ -58,6 +61,8 @@ public class PlanOrderAdopter implements ProposalAdopter {
             return null;
         }
         UUID planId = requirePlanId(context);
+        // 采纳会改写 sortOrder（快照版本字段），与 UI 批次复核共用同一把计划级事务锁
+        planSnapshotLock.lock(planId);
         TestPlan plan = testPlanMapper.selectById(planId);
         if (plan == null || !context.projectId().equals(plan.getProjectId())) {
             throw ServiceExceptionUtil.get(ErrorCodeConstants.ASSISTED_PLAN_NOT_FOUND);
