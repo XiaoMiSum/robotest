@@ -21,7 +21,7 @@
     "id": "6f1a2c3e-8b41-4d2a-9c66-1a2b3c4d5e01",
     "name": "V1.4.2 回归测试",
     "status": "in_progress",
-    "environment": { "environmentId": "0b1f6c2e-1a34-4f5b-9c7d-2e8a0b1c3d4e", "environmentName": "staging" },
+    "environment": { "environmentId": "0b1f6c2e-1a34-4f5b-9c7d-2e8a0b1c3d4e", "environmentName": "staging", "legacyEnvironmentText": null },
     "startTime": "2026-09-20T00:00:00",
     "endTime": "2026-09-24T00:00:00",
     "executor": { "id": "6f1a2c3e-8b41-4d2a-9c66-1a2b3c4d5e10", "name": "张明" },
@@ -38,7 +38,7 @@
   ```
 
 - **进度字段口径**：`totalAssociated` 为关联 case 快照数，`passed` 为通过数；`progressPercent` =（总数 − 未执行数）/ 总数 × 100，`passRate` = 通过数 / 总数 × 100，均为 0–100 的百分数，后端四舍五入保留两位。后端按本页计划 ID 批量查询关联用例快照聚合计算，避免逐行 N+1。前端进度列取整显示百分比，通过率列保留一位小数，未开始（new）行通过率固定显示 `—`。`requirementCount` 为本页计划批量回填的关联需求数量，需求已删除时不计数。
-- **执行环境**：`environment` 返回 `{ environmentId, environmentName }`，环境已删除或关联不上时 `environmentName=null`。
+- **执行环境**：`environment` 返回 `{ environmentId, environmentName, legacyEnvironmentText }`。已绑定且可解析时展示环境名称；有关联 ID 但环境已删除时显示「已删除环境」；未绑定且历史文本非空时展示原值和「待绑定」；两者均为空时显示「未绑定」。`legacyEnvironmentText` 只读，不用于匹配或发起执行。
 - **状态取值**：`new`（未开始）/ `in_progress`（执行中）/ `completed`（已完成）/ `blocked`（已阻塞）/ `closed`（已关闭），展示文案映射见 `docs/05-interaction-design/03-function-testing/06-workspace-ui-test-plan.md` 1.1。
 - **前端调用**：计划列表页的查询、筛选与分页均走本接口（`status`、`keyword`、`pageNo`、`pageSize` 由页面维护）。
 
@@ -71,7 +71,7 @@
 ### 1.3 获取计划详情
 
 - **路径**：`GET /api/project/plans/:id`
-- **响应**：`{ "id", "name", "description", "status", "environment": { "environmentId", "environmentName" }, "startTime", "endTime", "executor": { "id", "name" }, "requirementIds", "requirements": [{ "id", "code", "title" }], "createdAt" }`；`environmentName` 由 `environmentId` 关联环境取名，关联不上（环境已删除）时为 `null`；`requirements` 按创建时所选顺序返回，需求已删除时跳过；`requirementIds` 为创建 / 最近一次编辑保存的关联需求原始 ID 列表（含已删除需求），供编辑表单判定关联需求是否变化。
+- **响应**：`{ "id", "name", "description", "status", "environment": { "environmentId", "environmentName", "legacyEnvironmentText" }, "startTime", "endTime", "executor": { "id", "name" }, "requirementIds", "requirements": [{ "id", "code", "title" }], "createdAt" }`；`environment` 口径同 1.1；`requirements` 按创建时所选顺序返回，需求已删除时跳过；`requirementIds` 为创建 / 最近一次编辑保存的关联需求原始 ID 列表（含已删除需求），供编辑表单判定关联需求是否变化。
 - **前端**：详情页首屏与进度、快照模块树并行加载（见 1.4、1.8）；标记执行结果后仅重拉详情与进度，避免整页重载导致脑图丢失选中态。
 
 ### 1.4 获取计划进度
@@ -325,7 +325,7 @@
 
 **数据库迁移说明（C5 / C9）**
 
-本节只涉及一处列类型变更：`ft_plan.environment` 由 `varchar(200)` 改为 `uuid`、存 `ft_environment.id`（DDL 见 `docs/04-detailed-design/03-function-testing/09-ai-ui-testing.md` 2.2，存量值统一置空、本期不回填）；执行记录来源列与结果枚举扩展见同文档 2.2；计划状态与负责人校验均在既有 `ft_plan` 字段上完成，无新增索引。
+保留 `ft_plan.environment` 的 `varchar(200)` 历史值，新增 `ft_plan.environment_id` 保存 `ft_environment.id`，不设置物理外键、不自动回填。新增关联列索引，计划状态与负责人沿用既有字段；DDL、执行记录来源及结果枚举见 `docs/04-detailed-design/03-function-testing/09-ai-ui-testing.md` 2.2。
 
 **测试要点（C8 ≥ 70%）**
 
@@ -369,3 +369,4 @@
 | V1.0 | 2026-11-24 | 项目原型目录由 `web/demos` 迁移为根目录 `prototype/`，并同步引用 |
 | V1.0 | 2026-11-25 | 执行环境改为环境引用（1.1–1.3、1.15）、进度与结果新增 `skipped`（1.4–1.6、2.2）、执行记录来源维度与手动拒绝跳过、创建表单环境下拉，保留关联需求语义 |
 | V1.0 | 2026-11-26 | 数据库迁移说明同步 `ft_plan.environment` 列类型由 `varchar(200)` 改 `uuid`（存量置空、本期不回填） |
+| V1.0 | 2026-11-28 | 同步保留式环境迁移与列表、详情的历史文本契约。 |

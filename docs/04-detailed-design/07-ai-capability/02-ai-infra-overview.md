@@ -748,7 +748,7 @@ CREATE INDEX idx_ai_vector_index_embedding ON ai_vector_index USING hnsw (embedd
 | mindmap_case_generation | 辅助 | `documentId`、`requirementId` | `mindmap_case_suggestion` | 脑图面板采纳（后端只记录状态） |
 | plan_order | 辅助 | `planId`、`round?` | `order_suggestion` | 计划排序采纳 |
 | review_case_review | 辅助 | `reviewId` | `review_suggestion` | 评审标记写回采纳服务 |
-| ui_execution | 功能测试（AI 执行） | `planId`、`caseIds`、`environmentId`（必填）、`modelId?`、`stepActionLimit?`、`batchActionLimit?`、`batchTokenLimit?`、`batchCostLimit?`（冻结的结构化用例数据写入 `ai_task.input`） | 无（判定结果不属生成物 / 提案；判定写执行记录，动作明细写 `ui_action_log`，终止原因写 `abort_meta`） | AI 执行服务（功能测试分册 09） |
+| ui_execution | 功能测试（AI 执行） | `planId`、`scope`、`snapshotRevision`、`environmentId` 必填；`caseIds` 仅在 `scope=selected` 时必填且非空；`modelId?`、`stepActionLimit?`、`batchActionLimit?`、`batchTokenLimit?`、`batchCostLimit?`（冻结的结构化用例数据写入 `ai_task.input`） | 无（判定结果不属生成物 / 提案；判定写执行记录，动作明细写 `ui_action_log`，终止原因写 `abort_meta`） | AI 执行服务（功能测试分册 09） |
 | bug_draft_suggest | 缺陷 | `title`、`steps?`、`moduleId?` | `bug_draft_suggestion` | 只读建议提案并默认采纳：按提交人写采纳记录，前端覆盖回填新建缺陷表单，不写缺陷业务数据、不调用人工提案确认 |
 | assistant_parse | 助手 | `messageId`（对话式工具调用循环，不走 Agent 循环，见分册 04 §4.1） | `intent_preview / answer` | 助手执行接口（分册 04） |
 | vector_reindex | 底座（系统） | `scope?`（`entityTypes` 数组：`requirement / testcase / bug`，缺省全量） | 无 | 向量索引重建 |
@@ -1193,3 +1193,4 @@ ALTER TABLE ai_usage_log ADD COLUMN cost numeric(14,6) NOT NULL DEFAULT 0;
 | V1.0 | 2026-11-26 | 3.6.4 明确 UI 执行不消费 WebSocket 推送、仅以轨迹 `afterSeq` 游标轮询取进度事件（`ui_progress` / `ui_decompose`） |
 | V1.0 | 2026-11-26 | 登记 UI 执行独立步进式策略例外（4.2）；明确动作明细事实源为 `ui_action_log`、通用轨迹仅承载摘要（3.6.4）；场景提示词在模型调用时传入、执行行 `promptScene` 沿用任务类型（2.5、3.6.1） |
 | V1.0 | 2026-11-27 | `ui_execution` 输入补批次上限、环境改为必填、`modelId` 生效；权限口径改为仅项目成员并登记已接受风险（3.6.1、3.8）；预算改专用 profile + 多维度先到者终止（3.6.1）；3.6.4 登记 `GET /api/ai/tasks/{taskId}/action-logs` 路径与职责 |
+| V1.0 | 2026-11-28 | 登记 UI 执行显式范围与快照版本必填契约。 |
