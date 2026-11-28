@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BRIDGE_KEY, INVOKE_METHODS } from '../src/shared/ipc-contract.mjs';
+import { BRIDGE_KEY, CONFIG_METHOD, INVOKE_METHODS, SUBSCRIBE_METHOD } from '../src/shared/ipc-contract.mjs';
 import { installNarrowBridge, isDesktopForm } from '../src/host/bootstrap.mjs';
 
 function host() {
@@ -20,7 +20,7 @@ test('全局桥安装为不可枚举、不可重写的单例', () => {
   assert.equal(descriptor.enumerable, false);
   assert.equal(descriptor.configurable, false);
   assert.equal(descriptor.writable, false);
-  assert.deepEqual(Object.keys(first), [...Object.keys(INVOKE_METHODS), 'subscribeRunnerState']);
+  assert.deepEqual(Object.keys(first), [...Object.keys(INVOKE_METHODS), SUBSCRIBE_METHOD, CONFIG_METHOD]);
 });
 
 test('形态判别仅检查全局桥存在', () => {

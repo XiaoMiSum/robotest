@@ -1,6 +1,6 @@
 # RoboTest Desktop（P0 安全壳与未签名测试打包）
 
-本目录交付桌面版壳的最小可运行骨架：Electron 主进程、沙箱 preload 适配、既有窄 IPC 桥，以及本机未签名测试打包流程。**不包含产品面板 UI、Runner 子进程托管或 ownerToken 处理**；本机执行端面板须待原型单独确认，真实托管待 `runner/` 接口与 WP-7.1 依赖就绪。
+本目录交付桌面版应用壳：Electron 主进程、沙箱 preload、窄 IPC 桥、开发期本机 Vite 加载、生产期 `app://robotest` 受控协议与同一次构建的 `web/dist` 打包。**不包含 Runner 子进程托管或 ownerToken 处理**；本机执行端面板须待原型单独确认，真实托管待 WP-7.1 依赖就绪。
 
 ## 依赖决议与版本
 
@@ -8,35 +8,74 @@
 
 | 依赖 | 固定版本 | 依据 |
 | ---- | -------- | ---- |
-| `electron` | `45.5.0` | 当前最新稳定版，Node 24.22.3 / Chromium 156，官方支持至 2027-04-27；不使用 46 alpha |
-| `electron-builder` | `26.18.1` | 当前最新稳定 v26 补丁；v27 仍为 alpha 且含破坏性变更，暂不采用 |
+| `electron` | `45.5.0` | 当前最新稳定版；不使用 46 alpha |
+| `electron-builder` | `26.18.1` | 当前最新稳定 v26 补丁；v27 仍为 alpha 且含破坏性变更 |
 
-`pnpm-workspace.yaml` 的 `allowBuilds` 只放行 `electron` 与 `electron-winstaller` 的安装脚本，满足 pnpm 供应链策略；未修改全局配置。
+`pnpm-workspace.yaml` 的 `allowBuilds` 只放行 `electron` 与 `electron-winstaller`，未修改全局配置。运行时零外部依赖。
+
+## 加载模型
+
+| 模式 | 入口 | 运行时配置 | 资源来源 |
+| ---- | ---- | ---------- | -------- |
+| `pnpm start:dev` | `http://127.0.0.1:5173`（或 `localhost:5173`） | `null`，Web 继续走 Vite 同源 `/api` / `/ws` | 本机 Vite |
+| `pnpm start` | `app://robotest/` | `runtime-config.json` 的冻结 HTTPS origin | 仓库 `../web/dist` |
+| 测试包 | `app://robotest/` | 打包进 `app.asar` 的 `runtime-config.json` | `Resources/web-dist` |
+
+`app://robotest` 在 `app.whenReady()` 前以 `standard` / `secure` / `supportFetchAPI` / `stream` 注册为特权 scheme；handler 注册在窗口实际使用的 `session.fromPartition('persist:robotest').protocol` 上（注册在全局 `protocol` 只覆盖默认 session，会导致 `ERR_FAILED (-2)`）。无扩展名路径回退 `index.html`，带扩展名资源缺失返回 404，解码后路径必须严格位于资源根目录内。
+
+生产配置只接受两个字段 `serverOrigin` / `publicOrigin`，均须为无凭据、无路径/查询/片段的 HTTPS origin；当前值是本机测试占位（`https://api.robotest.example.com` / `https://robotest.example.com`），正式发布前须由部署负责人替换为真实地址。
+
+## 给 Web 侧的桥契约
+
+- 键名：`window.electronBridge`，冻结对象，由沙箱 preload 注入；只暴露以下六个方法。
+- `getRuntimeConfig()`：同步返回 `{ serverOrigin: string, publicOrigin: string }` 或 `null`（开发模式）。生产值在 preload 内 `Object.freeze` 且经过 HTTPS/origin 校验；`contextBridge` 会结构化克隆返回值，**渲染侧拿到的对象不再保持 `Object.isFrozen === true`**，请按只读值使用，不要依赖冻结标记跨 world 传递。建议按 `web/src/utils/runtimeConfig.ts` 的现状自行缓存并再次校验。
+- `getRunnerState()` / `stopRunner()` / `startRunner()` / `getRunnerLogTail({ lines })`：异步返回 `{ ok, value | error }`；`startRunner` 在 WP-7.1 前以 `DESKTOP_HOST_FAILURE` 拒绝。
+- `subscribeRunnerState(listener)`：返回退订函数；仅 `runner:stateChanged` 通道。
+- 未授权调用、iframe / 外页 sender、非白名单 origin 一律拒绝，错误码 `DESKTOP_FORBIDDEN_FRAME` / `DESKTOP_INVALID_PAYLOAD` / `DESKTOP_HOST_FAILURE`，不回传内部细节。
 
 ## 本地命令
 
 ```bash
 cd desktop
 pnpm install
-pnpm run check            # 静态门禁：依赖白名单、IPC 白名单、无通用执行调用
+pnpm run check            # 静态门禁：依赖白名单、IPC 白名单、无通用执行调用、配置校验
 pnpm run test             # node:test + 覆盖率阈值（70%）
 pnpm run generate:preload # 由窄桥 ESM 源码生成单文件沙箱 preload（generated.cjs 不入库）
-pnpm run manifest         # 源码清单：.build/manifest.json
-pnpm start                # 启动 Electron 加载内部测试入口（非产品 UI）
-pnpm run smoke            # 启动并在 stdout 输出内部测试入口结果后退出
-pnpm run package:test     # 本机未签名测试打包：--mac --arm64 --dir → dist-test/
+pnpm run manifest         # 源码 + web/dist 哈希清单：.build/manifest.json
+pnpm run build            # 生成 preload + check + manifest
+pnpm run smoke            # app://robotest 生产烟测：桥/SPA/404/越界/真实 web 入口与脚本
+pnpm run smoke:local      # 本机受控回环 Server：dev 模式 config=null 与普通 fetch
+pnpm run cors:probe       # 自有回环服务，记录 Electron 实际 Origin 与简单/预检请求
+pnpm run package:test     # 未签名测试打包：--mac --arm64 --dir → dist-test/
 ```
 
-内部测试入口仅位于 `test-entry/index.html`，用于验证 `electronBridge` 注入、只读状态查询、日志尾部与非法载荷拒绝；不作为设置区面板，也不对接任何业务接口。
+打包后复验：
+
+```bash
+./dist-test/mac-arm64/RoboTestDesktop.app/Contents/MacOS/RoboTestDesktop --smoke
+```
+
+`test-entry/index.html` 与 `test-entry/cors-probe.html` 仅用于 smoke，不是产品页面，也不对接业务接口。
+
+## 实测 CORS / 安全策略（自有临时回环服务，未探测外部目标）
+
+`pnpm run cors:probe` 从 `app://robotest/__cors__` 向 `http://127.0.0.1:5201` 发普通 `fetch`，服务端不返回任何 CORS 响应头：
+
+| 请求 | 服务端实际收到 | 客户端结果 |
+| ---- | -------------- | ---------- |
+| 简单 GET `/simple` | `Origin: app://robotest`、`Sec-Fetch-Mode: cors`、`Sec-Fetch-Site: cross-site` | `TypeError: Failed to fetch`（缺少 `Access-Control-Allow-Origin`） |
+| 自定义头 `/preflight` | `OPTIONS`，`Origin: app://robotest`、`Access-Control-Request-Method: GET`、`Access-Control-Request-Headers: content-type,x-robotest-probe` | `TypeError: Failed to fetch`（预检未通过） |
+
+结论：**Origin 不是 `null`，而是精确的 `app://robotest`**，与代码推断一致；Server 侧当前无 CORS 响应头，真实生产桌面请求会被浏览器端拦截。真实业务 HTTP 接入待规范决议，本目录不加入任何绕过，也未关闭 `webSecurity` 或放宽证书信任。受控 TLS fixture 在未放宽证书信任的前提下会被 TLS 校验先行拒绝，因此本轮用回环 HTTP 观测 Origin 与请求类型。
 
 ## 安全边界
 
-- `BrowserWindow` 固定 `sandbox: true`、`contextIsolation: true`、`nodeIntegration: false`、`nodeIntegrationInWorker: false`、`webSecurity: true`、`webviewTag: false`；新窗口请求一律拒绝，导航仅允许 `file://` 内部入口。
-- `window.electronBridge` 只暴露 `getRunnerState` / `startRunner` / `stopRunner` / `getRunnerLogTail` / `subscribeRunnerState`；无论渲染进程传入何种方法名或命令/脚本字段，均在桥层拒绝，主进程只注册契约内的 `ipcMain.handle`。
-- 沙箱 preload 不支持 ESM import，因此 `scripts/generate-preload.mjs` 从 `src/shared/ipc-contract.mjs` 与 `src/host/narrow-bridge.mjs` 生成单文件 CommonJS preload，**复用同一份窄 IPC 源码**，不另写一套桥逻辑，也不关闭 sandbox。
-- `getRunnerState` 返回本机四态离线快照；`startRunner` 在 WP-7.1 前以统一错误拒绝（不会拉起进程）；`getRunnerLogTail` 返回空数组；不接触 ownerToken、sharedKey、环境凭据或配置路径。
-- 形态判别仅作呈现策略，不是授权边界；服务端仍按既有成员归属与执行端可用性校验。
-- 测试打包显式 `identity: null`、不启用 hardened runtime、不发布；产物仅本机验证，不能作为签名分发包。`desktop/` 纳入 `scripts/validate.mjs` 仍属 WP-8.3，本端脚本不替代全量门禁。
+- `BrowserWindow` 固定 `sandbox: true`、`contextIsolation: true`、`nodeIntegration: false`、`nodeIntegrationInWorker: false`、`webSecurity: true`、`webviewTag: false`。
+- IPC 检查 `event.senderFrame` 必须为无父帧且来源在白名单内；iframe / 外页 / 无帧调用被拒绝。
+- 导航仅允许同应用链接（生产 `app://robotest`，开发为本机 Vite）；外部 HTTPS 交系统浏览器；`file:` / `javascript:` / `data:` / 仿冒 `app://robotest.evil.com` 一律拒绝。下载路径经文件名净化。
+- 服务 origin 变化时清理 `persist:robotest` 会话存储，避免跨服务残留登录态。
+- `pnpm run manifest` 记录 `web/dist` 全部文件 SHA-256，供确认打包产物与 Web 提交一致；`web/dist` 由 Web 侧构建，本目录不改 `web/`。
+- 测试打包显式 `identity: null`、不启用 hardened runtime、不发布；产物仅本机验证。`desktop/` 纳入 `scripts/validate.mjs` 仍属 WP-8.3。
 
 ## 基线文档
 

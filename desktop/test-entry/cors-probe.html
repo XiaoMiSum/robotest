@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>RoboTest Desktop CORS 兼容探针（仅测试）</title>
+  </head>
+  <body>
+    <pre id="result">loading</pre>
+    <script>
+      (async () => {
+        const origin = `http://127.0.0.1:5201`;
+        const details = { pageOrigin: location.origin, pageHref: location.href, attempts: {} };
+
+        async function probe(name, url, options) {
+          try {
+            const response = await fetch(url, options);
+            details.attempts[name] = { sent: true, status: response.status, ok: response.ok };
+          } catch (error) {
+            details.attempts[name] = { sent: true, clientError: error.name + ': ' + error.message };
+          }
+        }
+
+        await probe('simple', `${origin}/simple`);
+        await probe(
+          'preflight',
+          `${origin}/preflight`,
+          { headers: { 'X-RoboTest-Probe': '1', 'Content-Type': 'application/json' } },
+        );
+
+        document.getElementById('result').textContent = JSON.stringify(details);
+        document.body.dataset.smoke = 'done';
+      })();
+    </script>
+  </body>
+</html>

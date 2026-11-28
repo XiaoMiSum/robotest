@@ -24,11 +24,14 @@ export const INVOKE_METHODS = Object.freeze({
 
 export const SUBSCRIBE_METHOD = 'subscribeRunnerState';
 
+export const CONFIG_METHOD = 'getRuntimeConfig';
+
 export const LOG_TAIL_LIMIT = Object.freeze({ min: 1, max: 200 });
 
 export const DESKTOP_ERRORS = Object.freeze({
   INVALID_PAYLOAD: 'DESKTOP_INVALID_PAYLOAD',
   HOST_FAILURE: 'DESKTOP_HOST_FAILURE',
+  FORBIDDEN_FRAME: 'DESKTOP_FORBIDDEN_FRAME',
 });
 
 export function validatePayload(kind, payload) {

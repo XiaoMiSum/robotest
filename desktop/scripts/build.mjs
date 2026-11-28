@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { INVOKE_METHODS, IPC_CHANNELS, SUBSCRIBE_METHOD } from '../src/shared/ipc-contract.mjs';
+import { CONFIG_METHOD, INVOKE_METHODS, IPC_CHANNELS, SUBSCRIBE_METHOD } from '../src/shared/ipc-contract.mjs';
+import { validateRuntimeConfig } from '../src/shared/runtime-config.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CHECK_ONLY = process.argv.includes('--check-only');
@@ -20,6 +21,19 @@ function collectSources(dir, found = []) {
     else if (entry.isFile() && /\.(?:mjs|cjs)$/.test(entry.name)) found.push(full);
   }
   return found;
+}
+
+function collectAllFiles(dir, found = []) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) collectAllFiles(full, found);
+    else if (entry.isFile()) found.push(full);
+  }
+  return found;
+}
+
+function sha256(filePath) {
+  return createHash('sha256').update(readFileSync(filePath)).digest('hex');
 }
 
 const failures = [];
@@ -52,8 +66,31 @@ for (const method of Object.keys(INVOKE_METHODS)) {
   if (!/^[a-z][a-zA-Z]+$/.test(method)) failures.push(`IPC 方法名非法: ${method}`);
 }
 if (SUBSCRIBE_METHOD !== 'subscribeRunnerState') failures.push('订阅方法名变更需重新评审窄接口');
+if (CONFIG_METHOD !== 'getRuntimeConfig') failures.push('配置桥方法名变更需与 Web 端重新约定');
 if (!Object.isFrozen(IPC_CHANNELS) || !Object.isFrozen(INVOKE_METHODS)) {
   failures.push('IPC 契约必须冻结');
+}
+
+const configPath = path.join(ROOT, 'runtime-config.json');
+let runtimeConfig = null;
+if (!existsSync(configPath)) {
+  failures.push('缺少 runtime-config.json');
+} else {
+  try {
+    const checked = validateRuntimeConfig(JSON.parse(readFileSync(configPath, 'utf8')));
+    if (!checked.ok) failures.push(`runtime-config.json 校验失败: ${checked.error}`);
+    else runtimeConfig = checked.value;
+  } catch (error) {
+    failures.push(`runtime-config.json 解析失败: ${error.message}`);
+  }
+}
+
+const webDist = path.join(ROOT, '../web/dist');
+const webDistExists = existsSync(path.join(webDist, 'index.html'));
+if (!webDistExists) {
+  const message = '缺少 web/dist/index.html，生产打包需同一次构建的 Web 产物';
+  if (CHECK_ONLY) console.warn(`⚠ ${message}`);
+  else failures.push(message);
 }
 
 if (failures.length > 0) {
@@ -61,24 +98,28 @@ if (failures.length > 0) {
   for (const failure of failures) console.error(`  - ${failure}`);
   process.exitCode = 1;
 } else if (CHECK_ONLY) {
-  console.log(`桌面壳检查通过：${sourceFiles.length} 个源文件，${Object.keys(INVOKE_METHODS).length + 1} 个窄桥方法`);
+  console.log(`桌面壳检查通过：${sourceFiles.length} 个源文件，${Object.keys(INVOKE_METHODS).length + 2} 个窄桥方法`);
 } else {
+  const webFiles = collectAllFiles(webDist).sort();
   const manifest = {
-    schemaVersion: 2,
+    schemaVersion: 3,
     package: 'robotest-desktop',
     electronPackaging: 'approved-unsigned-local-test',
-    files: sourceFiles.map((file) => ({
-      path: path.relative(ROOT, file),
-      sha256: createHash('sha256').update(readFileSync(file)).digest('hex'),
-    })),
+    protocol: { scheme: 'app', host: 'robotest', spaFallback: true, traversalGuard: true },
+    runtimeConfig,
+    files: sourceFiles.map((file) => ({ path: path.relative(ROOT, file), sha256: sha256(file) })),
+    webDist: {
+      root: '../web/dist',
+      files: webFiles.map((file) => ({ path: path.relative(ROOT, file), sha256: sha256(file) })),
+    },
     ipc: {
       channels: Object.values(IPC_CHANNELS),
-      methods: [...Object.keys(INVOKE_METHODS), SUBSCRIBE_METHOD],
+      methods: [...Object.keys(INVOKE_METHODS), SUBSCRIBE_METHOD, CONFIG_METHOD],
     },
   };
   const outputDir = path.join(ROOT, '.build');
   mkdirSync(outputDir, { recursive: true });
   writeFileSync(path.join(outputDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
-  console.log('桌面壳清单已生成：.build/manifest.json');
+  console.log(`桌面壳清单已生成：.build/manifest.json（web/dist ${webFiles.length} 个文件）`);
   console.log('Electron 测试打包请用 pnpm run package:test；本清单不是安装包。');
 }

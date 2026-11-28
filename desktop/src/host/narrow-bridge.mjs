@@ -1,4 +1,11 @@
-import { DESKTOP_ERRORS, INVOKE_METHODS, IPC_CHANNELS, SUBSCRIBE_METHOD, validatePayload } from '../shared/ipc-contract.mjs';
+import { CONFIG_METHOD, DESKTOP_ERRORS, INVOKE_METHODS, IPC_CHANNELS, SUBSCRIBE_METHOD, validatePayload } from '../shared/ipc-contract.mjs';
+
+const KNOWN_ERRORS = new Set(Object.values(DESKTOP_ERRORS));
+
+function normalizedError(reason) {
+  const message = reason !== null && typeof reason === 'object' ? reason.message : null;
+  return KNOWN_ERRORS.has(message) ? message : DESKTOP_ERRORS.HOST_FAILURE;
+}
 
 function rejected(error) {
   return Promise.resolve({ ok: false, error });
@@ -22,13 +29,13 @@ export function createNarrowBridge(host) {
       let pending;
       try {
         pending = host.invoke(spec.channel, checked.value);
-      } catch {
-        return rejected(DESKTOP_ERRORS.HOST_FAILURE);
+      } catch (error) {
+        return rejected(normalizedError(error));
       }
 
       return Promise.resolve(pending).then(
         (value) => ({ ok: true, value }),
-        () => ({ ok: false, error: DESKTOP_ERRORS.HOST_FAILURE }),
+        (error) => ({ ok: false, error: normalizedError(error) }),
       );
     };
   }
@@ -41,6 +48,8 @@ export function createNarrowBridge(host) {
       return () => {};
     }
   };
+
+  bridge[CONFIG_METHOD] = () => (typeof host.getRuntimeConfig === 'function' ? host.getRuntimeConfig() : null);
 
   return Object.freeze(bridge);
 }

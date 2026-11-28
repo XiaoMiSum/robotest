@@ -8,22 +8,74 @@
     <pre id="result">loading</pre>
     <script>
       (async () => {
+        const checks = {};
+        const details = {};
+        const emit = () => {
+          const failed = Object.values(checks).some((value) => value !== true);
+          document.getElementById('result').textContent = JSON.stringify({ failed, checks, details });
+          document.body.dataset.smoke = failed ? 'error' : 'done';
+        };
+
         try {
+          const mode = new URLSearchParams(location.search).get('mode') === 'dev' ? 'dev' : 'production';
+          details.mode = mode;
           const bridge = window.electronBridge;
           if (!bridge) throw new Error('electronBridge 未注入');
+          checks.bridgeFrozen = Object.isFrozen(bridge);
+          checks.configMethod = typeof bridge.getRuntimeConfig === 'function';
+
           const state = await bridge.getRunnerState();
+          checks.stateOffline = state.ok === true && state.value.status === 'offline';
           const logs = await bridge.getRunnerLogTail({ lines: 3 });
+          checks.logsEmpty = logs.ok === true && Array.isArray(logs.value) && logs.value.length === 0;
           const unsafeCall = await bridge.startRunner({ command: 'sh' });
-          const result = {
-            state,
-            logs,
-            unsafeCallRejected: unsafeCall.ok === false && unsafeCall.error === 'DESKTOP_INVALID_PAYLOAD',
-          };
-          document.getElementById('result').textContent = JSON.stringify(result);
-          document.body.dataset.smoke = result.unsafeCallRejected ? 'done' : 'error';
+          checks.payloadRejected = unsafeCall.ok === false && unsafeCall.error === 'DESKTOP_INVALID_PAYLOAD';
+          details.config = bridge.getRuntimeConfig();
+
+          if (mode === 'dev') {
+            checks.configNull = details.config === null;
+            const health = await fetch('/health');
+            const body = await health.json();
+            checks.localServer = health.status === 200 && body.ok === true;
+            details.localServer = body;
+          } else {
+            // contextBridge 会结构化克隆返回值，冻结状态无法跨 world 传递；
+            // 这里校验实际收到的契约形状，冻结在 preload 源码侧保证。
+            checks.configValid = details.config !== null &&
+              Object.keys(details.config).sort().join(',') === 'publicOrigin,serverOrigin' &&
+              /^https:\/\//.test(details.config.serverOrigin) &&
+              /^https:\/\//.test(details.config.publicOrigin);
+
+            const spa = await fetch('/some/deep/client/route');
+            checks.spaFallback = spa.status === 200 && (await spa.text()).includes('<html');
+            const missing = await fetch('/assets/definitely-missing.js');
+            checks.missingAsset = missing.status === 404;
+
+            const traversal = await fetch('/..%2f..%2fetc%2fpasswd');
+            checks.traversalBlocked = !(await traversal.text()).includes('root:');
+
+            // 页面回归：生产包必须真正提供同一次构建的 Web 入口与其脚本资源。
+            const shell = await fetch('/');
+            const shellHtml = await shell.text();
+            checks.webAppShell = shell.status === 200 &&
+              shellHtml.includes('<div id="app"></div>') &&
+              shellHtml.includes('软件测试平台');
+            const scriptMatch = shellHtml.match(/src="(\/assets\/[^"]+\.js)"/);
+            if (scriptMatch) {
+              const asset = await fetch(scriptMatch[1]);
+              checks.webAppAsset = asset.status === 200 &&
+                /javascript/.test(asset.headers.get('content-type') ?? '') &&
+                (await asset.text()).length > 0;
+              details.webAppAsset = scriptMatch[1];
+            } else {
+              checks.webAppAsset = false;
+            }
+          }
+          emit();
         } catch (error) {
-          document.getElementById('result').textContent = JSON.stringify({ error: error.message });
-          document.body.dataset.smoke = 'error';
+          details.error = error.message;
+          checks.exception = false;
+          emit();
         }
       })();
     </script>

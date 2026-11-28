@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  CONFIG_METHOD,
   DESKTOP_ERRORS,
   INVOKE_METHODS,
   IPC_CHANNELS,
@@ -31,7 +32,7 @@ function fakeHost(result = { ok: true }) {
 
 test('桥只暴露枚举方法，不提供通用命令或脚本入口', async () => {
   const bridge = createNarrowBridge(fakeHost());
-  assert.deepEqual(Object.keys(bridge), [...Object.keys(INVOKE_METHODS), SUBSCRIBE_METHOD]);
+  assert.deepEqual(Object.keys(bridge), [...Object.keys(INVOKE_METHODS), SUBSCRIBE_METHOD, CONFIG_METHOD]);
   for (const forbidden of ['invoke', 'send', 'exec', 'execCommand', 'spawn', 'run', 'evaluate']) {
     assert.equal(forbidden in bridge, false);
   }
@@ -129,4 +130,29 @@ test('host 适配器必须提供 invoke/subscribe', () => {
   assert.throws(() => createNarrowBridge({}), TypeError);
   assert.throws(() => createNarrowBridge({ invoke: () => {} }), TypeError);
   assert.throws(() => createNarrowBridge({ subscribe: () => {} }), TypeError);
+});
+
+test('配置读取同步返回 host 提供的冻结配置', () => {
+  const config = Object.freeze({ serverOrigin: 'https://api.example.com', publicOrigin: 'https://example.com' });
+  const host = fakeHost();
+  host.getRuntimeConfig = () => config;
+  assert.equal(createNarrowBridge(host).getRuntimeConfig(), config);
+  assert.equal(createNarrowBridge(fakeHost()).getRuntimeConfig(), null);
+});
+
+test('已知安全错误码透传，未知错误统一脱敏', async () => {
+  const host = fakeHost();
+  host.invoke = () => {
+    throw new Error(DESKTOP_ERRORS.FORBIDDEN_FRAME);
+  };
+  assert.deepEqual(await createNarrowBridge(host).getRunnerState(), {
+    ok: false,
+    error: DESKTOP_ERRORS.FORBIDDEN_FRAME,
+  });
+
+  host.invoke = () => Promise.reject(new Error('ownerToken=secret'));
+  assert.deepEqual(await createNarrowBridge(host).getRunnerState(), {
+    ok: false,
+    error: DESKTOP_ERRORS.HOST_FAILURE,
+  });
 });

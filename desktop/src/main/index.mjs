@@ -1,25 +1,90 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { app, BrowserWindow, ipcMain } from 'electron';
+import { app, BrowserWindow, ipcMain, protocol, session, shell } from 'electron';
 import { IPC_CHANNELS } from '../shared/ipc-contract.mjs';
+import { APP_ORIGIN, CORS_PROBE_ROUTE, DEV_ORIGINS, SMOKE_ORIGINS, SMOKE_ROUTE } from '../shared/origins.mjs';
+import { loadRuntimeConfig } from '../shared/runtime-config.mjs';
+import { installAppProtocol, registerAppScheme } from './app-protocol.mjs';
+import { NAVIGATION, classifyNavigation, safeDownloadFilename } from './navigation.mjs';
+import { isolateSessionForService } from './session-isolation.mjs';
 import { createIpcHandlers } from './handlers.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const PRELOAD = path.join(ROOT, 'src/preload/generated.cjs');
-const TEST_ENTRY = path.join(ROOT, 'test-entry/index.html');
-const SMOKE = process.argv.includes('--smoke');
+const SMOKE_ENTRY = path.join(ROOT, 'test-entry/index.html');
+const CORS_ENTRY = path.join(ROOT, 'test-entry/cors-probe.html');
+const WEB_DIST = app.isPackaged ? path.join(process.resourcesPath, 'web-dist') : path.join(ROOT, '../web/dist');
+
+const DEBUG = process.env.ROBOTEST_DESKTOP_DEBUG === '1';
+const debug = (message) => {
+  if (DEBUG) console.error(`[desktop:debug] ${message}`);
+};
+
+// 打包后的 argv 没有 `electron .` 的脚本位，标志位必须在完整 argv 中查找。
+const ARGS = process.argv;
+const SMOKE = ARGS.includes('--smoke');
+const SMOKE_DEV = ARGS.includes('--smoke-dev');
+const CORS_PROBE = ARGS.includes('--cors-probe');
+const DEV = ARGS.includes('--dev') || SMOKE_DEV;
+const MODE = DEV ? 'dev' : 'production';
+const CONFIG = loadRuntimeConfig(ROOT, MODE);
+const LOCAL_ORIGINS = DEV ? [...DEV_ORIGINS, ...(SMOKE_DEV ? SMOKE_ORIGINS : [])] : [];
+const TRUSTED_ORIGINS = DEV ? LOCAL_ORIGINS : [APP_ORIGIN];
+
+// 特权 scheme 注册必须在 app.whenReady() 之前，且是全局注册（对所有 session 生效）。
+registerAppScheme(protocol);
+
+function targetUrl() {
+  if (CORS_PROBE) return `${APP_ORIGIN}${CORS_PROBE_ROUTE}`;
+  if (SMOKE) return `${APP_ORIGIN}${SMOKE_ROUTE}?mode=production`;
+  if (SMOKE_DEV) return `${SMOKE_ORIGINS[0]}/smoke.html?mode=dev`;
+  if (DEV) return `${DEV_ORIGINS[0]}/`;
+  return `${APP_ORIGIN}/`;
+}
 
 function notifyStateChanged(state) {
   for (const window of BrowserWindow.getAllWindows()) {
-    if (!window.isDestroyed()) window.webContents.send(IPC_CHANNELS.STATE_CHANGED, state);
+    if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
+      window.webContents.send(IPC_CHANNELS.STATE_CHANGED, state);
+    }
   }
 }
 
+function applyNavigationPolicy(window) {
+  const context = { appOrigin: APP_ORIGIN, localOrigins: LOCAL_ORIGINS };
+
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    const kind = classifyNavigation(url, context);
+    if (kind === NAVIGATION.EXTERNAL_HTTPS) {
+      shell.openExternal(url).catch(() => {});
+      return { action: 'deny' };
+    }
+    return { action: kind === NAVIGATION.APP ? 'allow' : 'deny' };
+  });
+
+  window.webContents.on('will-navigate', (event, url) => {
+    const kind = classifyNavigation(url, context);
+    if (kind === NAVIGATION.EXTERNAL_HTTPS) {
+      event.preventDefault();
+      shell.openExternal(url).catch(() => {});
+      return;
+    }
+    if (kind !== NAVIGATION.APP) event.preventDefault();
+  });
+}
+
+function applyDownloadPolicy(appSession) {
+  appSession.on('will-download', (_event, item) => {
+    const downloads = app.getPath('downloads');
+    item.setSavePath(path.join(downloads, safeDownloadFilename(item.getFilename())));
+  });
+}
+
 function runSmoke(window) {
-  const deadline = Date.now() + 15000;
+  const deadline = Date.now() + 20000;
   const poll = async () => {
     try {
-      const status = await window.webContents.executeJavaScript('document.body.dataset.smoke');
+      const status = await window.webContents.executeJavaScript('document.body && document.body.dataset.smoke');
       if (status === 'done' || status === 'error') {
         const result = await window.webContents.executeJavaScript('document.getElementById("result").textContent');
         console.log(`[desktop-smoke] ${result}`);
@@ -39,15 +104,17 @@ function runSmoke(window) {
     }
     setTimeout(poll, 100);
   };
+  debug('smoke poller started');
   setTimeout(poll, 100);
 }
 
-function createWindow() {
+function createWindow(appSession) {
   const window = new BrowserWindow({
-    width: 720,
-    height: 480,
-    show: !SMOKE,
+    width: 1180,
+    height: 760,
+    show: !SMOKE && !SMOKE_DEV && !CORS_PROBE,
     webPreferences: {
+      session: appSession,
       preload: PRELOAD,
       sandbox: true,
       contextIsolation: true,
@@ -58,22 +125,48 @@ function createWindow() {
     },
   });
 
-  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  window.webContents.on('will-navigate', (event, url) => {
-    if (!url.startsWith('file://')) event.preventDefault();
+  applyNavigationPolicy(window);
+  debug(`loading ${targetUrl()}`);
+  window.webContents.on('did-fail-load', (_event, code, description, url) => {
+    console.error(`[desktop] 页面加载失败 ${code} ${description} ${url}`);
+    if (SMOKE || SMOKE_DEV || CORS_PROBE) app.exit(1);
   });
-  window.loadFile(TEST_ENTRY);
-  if (SMOKE) runSmoke(window);
+  window.loadURL(targetUrl()).catch((error) => {
+    console.error(`[desktop] loadURL 失败: ${error.message}`);
+    if (SMOKE || SMOKE_DEV || CORS_PROBE) app.exit(1);
+  });
+  if (SMOKE || SMOKE_DEV || CORS_PROBE) runSmoke(window);
   return window;
 }
 
-app.whenReady().then(() => {
-  createIpcHandlers(ipcMain, notifyStateChanged);
-  createWindow();
+debug(`startup packaged=${app.isPackaged} args=${JSON.stringify(ARGS)}`);
+
+app.whenReady().then(async () => {
+  debug('ready');
+  const appSession = session.fromPartition('persist:robotest');
+  // protocol.handle 作用于调用它的 session：窗口使用独立 partition，必须在同一 session 上注册。
+  installAppProtocol(appSession.protocol, {
+    webDist: WEB_DIST,
+    smokeEntry: SMOKE_ENTRY,
+    corsEntry: CORS_ENTRY,
+    smoke: SMOKE,
+    corsProbe: CORS_PROBE,
+  });
+  debug('protocol installed');
+  await isolateSessionForService(appSession, app.getPath('userData'), CONFIG?.serverOrigin ?? null);
+  debug('session isolated');
+  applyDownloadPolicy(appSession);
+  createIpcHandlers(ipcMain, notifyStateChanged, TRUSTED_ORIGINS);
+  debug('ipc registered');
+  createWindow(appSession);
+  debug('window created');
+}).catch((error) => {
+  console.error('[desktop] 启动失败:', error.message);
+  app.exit(1);
 });
 
 app.on('activate', () => {
-  if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  if (BrowserWindow.getAllWindows().length === 0) createWindow(session.fromPartition('persist:robotest'));
 });
 
 app.on('window-all-closed', () => app.quit());
