@@ -77,6 +77,9 @@
   .req-pick--dialog .req-pick__item:hover { background: var(--n-100); }
   .req-pick__empty { padding: 16px 8px; text-align: center; font-size: var(--font-size-sm); color: var(--n-400); }
   .plan-create__requirement-count, .plan-edit__requirement-count { margin-left: 8px; font-size: var(--font-size-xs); color: var(--n-400); }
+
+  /* 环境列降级态：旧文本待绑定用提示橙，已删除 / 未绑定沿用中性样式（交互 07 §2.6） */
+  .env-pending { color: var(--st-warning-strong); }
 </style>
 </head>
 <body data-shell="business" data-mode="project" data-active="ft" data-workspace="质量中台" data-project="电商核心系统">
@@ -169,11 +172,11 @@
                   <span class="op-link op-link--danger" data-op="delete">删除</span>
                 </td>
               </tr>
-              <tr data-status="new" data-req="1" data-owner="王芳" data-time="09-22 09:00" data-env="">
+              <tr data-status="new" data-req="1" data-owner="王芳" data-time="09-22 09:00" data-env="" data-env-none="1">
                 <td class="cell-main"><a href="plan-detail.html">营销活动冒烟</a><span class="cell-sub">关联用例 32 条</span></td>
                 <td>王芳</td>
                 <td class="num text-xs">09-22 09:00</td>
-                <td><span class="muted">—</span></td>
+                <td><span class="muted">未绑定</span></td>
                 <td class="status-cell"><span class="status status--neutral"><span class="dot"></span>未开始</span></td>
                 <td><div class="progress"><div class="progress__track"><div class="progress__fill" style="width:0%"></div></div><span class="progress__text">0%</span></div></td>
                 <td class="num rate-col rate-cell text-light">—</td>
@@ -185,11 +188,11 @@
                   <span class="op-link op-link--danger" data-op="delete">删除</span>
                 </td>
               </tr>
-              <tr data-status="completed" data-req="4" data-owner="周敏" data-time="09-10 ~ 09-16" data-env="staging">
+              <tr data-status="completed" data-req="4" data-owner="周敏" data-time="09-10 ~ 09-16" data-env="" data-env-legacy="UAT（旧文本）">
                 <td class="cell-main"><a href="plan-detail.html">履约链路回归</a><span class="cell-sub">关联用例 58 条</span></td>
                 <td>周敏</td>
                 <td class="num text-xs">09-10 ~ 09-16</td>
-                <td><span class="chip">staging</span></td>
+                <td><span class="muted env-pending" title="旧文本值不自动匹配环境">待绑定：UAT（旧文本）</span></td>
                 <td class="status-cell"><span class="status status--success"><span class="dot"></span>已完成</span></td>
                 <td><div class="progress"><div class="progress__track"><div class="progress__fill" style="width:100%"></div></div><span class="progress__text">100%</span></div></td>
                 <td class="num rate-col rate-cell text-success strong">96.5%</td>
@@ -213,11 +216,11 @@
                   <span class="op-link op-link--danger" data-op="delete">删除</span>
                 </td>
               </tr>
-              <tr data-status="closed" data-req="2" data-owner="赵磊" data-time="09-05 ~ 09-08" data-env="staging">
+              <tr data-status="closed" data-req="2" data-owner="赵磊" data-time="09-05 ~ 09-08" data-env="staging" data-env-missing="1">
                 <td class="cell-main"><a href="plan-detail.html">结算对账专项</a><span class="cell-sub">关联用例 64 条</span></td>
                 <td>赵磊</td>
                 <td class="num text-xs">09-05 ~ 09-08</td>
-                <td><span class="chip">staging</span></td>
+                <td><span class="tag tag--neutral" title="原绑定环境已删除">已删除环境</span></td>
                 <td class="status-cell"><span class="status status--neutral"><span class="dot"></span>已关闭</span></td>
                 <td><div class="progress"><div class="progress__track"><div class="progress__fill progress__fill--muted" style="width:72%"></div></div><span class="progress__text">72%</span></div></td>
                 <td class="num rate-col rate-cell">91.0%</td>
@@ -302,7 +305,12 @@
       </div>
       <div class="field">
         <label class="field__label" for="c-env">执行环境</label>
-        <input class="input" id="c-env" placeholder="如：staging / production">
+        <select class="select" id="c-env">
+          <option value="">请选择环境</option>
+          <option value="env-staging">staging</option>
+          <option value="env-production">production</option>
+        </select>
+        <div class="field__hint" id="c-env-hint" hidden></div>
       </div>
       <div class="field" style="margin-bottom:0">
         <span class="field__label">关联需求</span>
@@ -358,7 +366,12 @@
       </div>
       <div class="field">
         <label class="field__label" for="e-env">执行环境</label>
-        <input class="input" id="e-env" placeholder="如：staging / production">
+        <select class="select" id="e-env">
+          <option value="">请选择环境</option>
+          <option value="env-staging">staging</option>
+          <option value="env-production">production</option>
+        </select>
+        <div class="field__hint" id="e-env-hint" hidden></div>
       </div>
       <div class="field" style="margin-bottom:0">
         <span class="field__label">关联需求</span>
@@ -440,6 +453,18 @@
     return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
     });
+  }
+
+  // 环境列四态：有效关联 / 已删除 / 旧文本待绑定 / 未绑定（交互 07 §2.6）
+  function envCellHtml(row) {
+    var id = row.getAttribute('data-env-id') || '';
+    var missing = row.getAttribute('data-env-missing') === '1';
+    var legacy = row.getAttribute('data-env-legacy') || '';
+    var name = row.getAttribute('data-env') || '';
+    if (id && !missing) return '<span class="chip">' + escapeHtml(name || id) + '</span>';
+    if (missing) return '<span class="tag tag--neutral" title="原绑定环境已删除，展示降级">已删除环境</span>';
+    if (legacy) return '<span class="muted env-pending" title="旧文本值不自动匹配环境">待绑定：' + escapeHtml(legacy) + '</span>';
+    return '<span class="muted">未绑定</span>';
   }
 
   function nowText() {
@@ -714,6 +739,8 @@
     byId('c-start').value = '';
     byId('c-end').value = '';
     byId('c-env').value = '';
+    byId('c-env-hint').hidden = true;
+    byId('c-env-hint').textContent = '';
     committedReq.create = [];
     byId('c-count').hidden = true;
     byId('c-count').textContent = '';
@@ -801,7 +828,13 @@
     var range = (row.getAttribute('data-time') || '').split(' ~ ');
     byId('e-start').value = range[0] || '';
     byId('e-end').value = range[1] || '';
-    byId('e-env').value = row.getAttribute('data-env') || '';
+    // 旧文本只提示、不自动选中任何环境；已删除绑定提示重新选择
+    byId('e-env').value = row.getAttribute('data-env-id') || '';
+    var envHint = '';
+    if (row.getAttribute('data-env-missing') === '1') envHint = '原绑定环境已删除，请重新选择';
+    else if (row.getAttribute('data-env-legacy')) envHint = '旧文本值「' + row.getAttribute('data-env-legacy') + '」不自动匹配环境，请手动绑定';
+    byId('e-env-hint').textContent = envHint;
+    byId('e-env-hint').hidden = !envHint;
     var reqCount = Number(row.getAttribute('data-req') || 0);
     initialReqCodes = REQUIREMENTS.map(function (r) { return r.code; })
       .slice(0, Math.max(1, Math.min(reqCount, REQUIREMENTS.length)));
@@ -828,12 +861,16 @@
       row.querySelector('.cell-main a').textContent = name;
       row.setAttribute('data-owner', byId('e-owner').value);
       row.setAttribute('data-req', String(codes.length));
-      row.setAttribute('data-env', byId('e-env').value);
+      var envOpt = byId('e-env').selectedOptions[0];
+      row.setAttribute('data-env-id', byId('e-env').value);
+      row.setAttribute('data-env', envOpt && envOpt.value ? envOpt.textContent : '');
+      row.removeAttribute('data-env-missing');
+      row.removeAttribute('data-env-legacy');
       row.setAttribute('data-time', [byId('e-start').value, byId('e-end').value].filter(Boolean).join(' ~ '));
       var cells = row.children;
       cells[1].textContent = byId('e-owner').value || '—';
       cells[2].textContent = row.getAttribute('data-time') || '-';
-      cells[3].innerHTML = byId('e-env').value ? '<span class="chip">' + escapeHtml(byId('e-env').value) + '</span>' : '<span class="muted">—</span>';
+      cells[3].innerHTML = envCellHtml(row);
       var sub = cells[0].querySelector('.cell-sub');
       var caseText = sub.textContent.replace(/^关联需求 \d+ 项 · /, '');
       sub.textContent = '关联需求 ' + codes.length + ' 项 · ' + caseText;
@@ -921,13 +958,14 @@
     row.setAttribute('data-req', String(data.req));
     row.setAttribute('data-owner', escapeHtml(data.owner));
     row.setAttribute('data-time', escapeHtml(data.time));
-    row.setAttribute('data-env', escapeHtml(data.env));
+    row.setAttribute('data-env-id', escapeHtml(data.envId || ''));
+    row.setAttribute('data-env', escapeHtml(data.env || ''));
     row.innerHTML =
       '<td class="cell-main"><a href="plan-detail.html">' + escapeHtml(data.name) + '</a>' +
         '<span class="cell-sub">关联用例 0 条</span></td>' +
       '<td>' + (data.owner ? escapeHtml(data.owner) : '—') + '</td>' +
       '<td class="num text-xs">' + (data.time ? escapeHtml(data.time) : '-') + '</td>' +
-      '<td>' + (data.env ? '<span class="chip">' + escapeHtml(data.env) + '</span>' : '<span class="muted">—</span>') + '</td>' +
+      '<td>' + (data.env ? '<span class="chip">' + escapeHtml(data.env) + '</span>' : '<span class="muted">未绑定</span>') + '</td>' +
       '<td class="status-cell"><span class="status status--neutral"><span class="dot"></span>未开始</span></td>' +
       '<td><div class="progress"><div class="progress__track"><div class="progress__fill" style="width:0%"></div></div>' +
         '<span class="progress__text">0%</span></div></td>' +
@@ -951,11 +989,13 @@
       return;
     }
     var time = [byId('c-start').value, byId('c-end').value].filter(Boolean).join(' ~ ');
+    var envOpt = byId('c-env').selectedOptions[0];
     var row = createRow({
       name: name,
       owner: byId('c-owner').value,
       time: time,
-      env: byId('c-env').value.trim(),
+      envId: byId('c-env').value,
+      env: envOpt && envOpt.value ? envOpt.textContent : '',
       req: codes.length,
       createdAt: nowText()
     });
@@ -969,6 +1009,14 @@
     toast('计划已创建', 'success');
   });
 
+  // 静态行补齐环境关联 id（原型默认 staging / production），再统一渲染四态
+  rowList().forEach(function (row) {
+    var name = row.getAttribute('data-env') || '';
+    if (name && !row.hasAttribute('data-env-legacy') && !row.hasAttribute('data-env-missing')) {
+      row.setAttribute('data-env-id', name === 'production' ? 'env-production' : 'env-staging');
+    }
+    row.children[3].innerHTML = envCellHtml(row);
+  });
   markColumns();
   applyColumns();
   render();

@@ -122,6 +122,50 @@
 
   .empty-block { padding: 24px 16px; text-align: center; background: var(--n-0); border: 1px solid var(--n-200); border-radius: var(--radius-md); }
   .empty-block__text { margin: 0 0 12px; color: var(--n-500); font-size: var(--font-size-sm); }
+
+  /* UI 执行批次：四色计数 chip + 按用例/阶段分组的静态时间线（交互 07 §2.5） */
+  .ui-summary { display: flex; flex-wrap: wrap; gap: 8px; }
+  .ui-summary__chip {
+    display: inline-flex; align-items: center; height: 24px; padding: 0 10px;
+    border: 1px solid var(--n-300); border-radius: 999px; background: var(--n-0);
+    font-size: var(--font-size-xs); font-weight: 600;
+  }
+  .ui-summary__chip--pass { color: var(--st-success-strong); background: var(--st-success-light); border-color: var(--st-success-border); }
+  .ui-summary__chip--fail { color: var(--st-danger-strong); background: var(--st-danger-light); border-color: var(--st-danger-border); }
+  .ui-summary__chip--block { color: var(--n-600); background: var(--n-0); border-color: var(--n-300); }
+  /* 跳过沿用视觉设计自定义紫，非品牌蓝（交互 07 §4.1） */
+  .ui-summary__chip--skip { color: var(--node-case); background: var(--n-50); border-color: #d9c2ff; }
+
+  .ui-trace { padding: 8px 16px; background: var(--n-0); border: 1px solid var(--n-200); border-radius: var(--radius-md); }
+  .ui-trace__group { padding: 8px 0 10px; border-bottom: 1px solid var(--n-200); }
+  .ui-trace__group:last-child { border-bottom: 0; }
+  .ui-trace__group--failed { background: linear-gradient(90deg, var(--st-danger-light), transparent 60%); }
+  .ui-trace__group-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .ui-trace__case { color: var(--n-900); font-size: var(--font-size-sm); font-weight: 650; }
+  .ui-trace__phase { color: var(--n-500); font-size: var(--font-size-xs); }
+  .ui-trace__list { margin: 0; padding: 0; list-style: none; }
+  .ui-trace__item { padding: 4px 0 4px 12px; border-left: 2px solid var(--n-200); font-size: var(--font-size-sm); }
+  .ui-trace__item--failed { border-left-color: var(--st-danger); }
+  .ui-trace__item--verdict { border-left-color: var(--brand-500); }
+  .ui-trace__row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+  .ui-trace__seq { flex-shrink: 0; color: var(--n-400); font-variant-numeric: tabular-nums; }
+  .ui-trace__summary { flex: 1; min-width: 0; color: var(--n-700); overflow-wrap: anywhere; }
+  .ui-trace__time { flex-shrink: 0; color: var(--n-400); font-size: var(--font-size-xs); }
+  .ui-trace__detail { margin: 6px 0 0; padding: 8px; background: var(--n-50); border-radius: var(--radius-sm); }
+  .ui-trace__observe { margin: 4px 0; color: var(--n-600); font-size: var(--font-size-xs); }
+  .ui-trace__reason { color: var(--st-danger); }
+  .ui-trace__expected { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; margin-top: 4px; font-size: var(--font-size-xs); }
+  .ui-trace__expected-text { min-width: 160px; color: var(--n-700); }
+  .ui-trace__shots { display: inline-flex; gap: 6px; }
+  .ui-trace__shot { width: 64px; height: 44px; object-fit: cover; border: 1px solid var(--n-200); border-radius: var(--radius-sm); cursor: zoom-in; }
+  .ui-trace__note { color: var(--n-500); font-size: var(--font-size-xs); }
+  .ui-trace__code { margin-top: 6px; padding: 8px; background: var(--n-0); border: 1px solid var(--n-200); border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: 12px; white-space: pre-wrap; word-break: break-word; }
+  .ui-verdict { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; font-size: var(--font-size-2xs); font-weight: 600; }
+  .ui-verdict--pass { background: var(--st-success-light); color: var(--st-success-strong); }
+  .ui-verdict--fail { background: var(--st-danger-light); color: var(--st-danger-strong); }
+  .ui-verdict--block { background: var(--n-100); color: var(--n-600); }
+  .ui-verdict--skip { background: var(--n-50); color: var(--node-case); }
+  .ui-shot-dialog img { display: block; max-width: 100%; max-height: 70vh; margin: 0 auto; border-radius: var(--radius-sm); }
 </style>
 </head>
 <body data-shell="business" data-mode="project" data-workspace="质量中台" data-project="电商核心系统">
@@ -191,6 +235,16 @@
           </div>
         </section>
 
+        <section class="task-section" id="dt-ui-summary-section" hidden>
+          <h2 class="task-section__title">批次汇总</h2>
+          <div class="ui-summary">
+            <span class="ui-summary__chip ui-summary__chip--pass" id="dt-ui-pass">通过 0</span>
+            <span class="ui-summary__chip ui-summary__chip--fail" id="dt-ui-fail">失败 0</span>
+            <span class="ui-summary__chip ui-summary__chip--block" id="dt-ui-block">阻塞 0</span>
+            <span class="ui-summary__chip ui-summary__chip--skip" id="dt-ui-skip">跳过 0</span>
+          </div>
+        </section>
+
         <section class="task-section" id="dt-plan-section" hidden>
           <h2 class="task-section__title">计划步骤</h2>
           <ol class="plan-timeline" id="dt-plan-list"></ol>
@@ -208,6 +262,18 @@
                 <button class="btn btn--default btn--sm" type="button" id="dt-trace-load-more">加载更多</button>
               </div>
             </div>
+          </div>
+        </section>
+
+        <section class="task-section" id="dt-ui-trace-section" hidden>
+          <h2 class="task-section__title">执行轨迹（按用例 → 阶段）</h2>
+          <div class="ui-trace">
+            <div class="trace-events__head">
+              <span class="trace-events__section-title">静态时间线 · GET /api/ai/tasks/{taskId}/action-logs（100/页，seq 升序）</span>
+              <span class="trace-events__count" id="dt-ui-trace-count"></span>
+            </div>
+            <div id="dt-ui-trace-list" style="margin-top:8px"></div>
+            <div class="trace-events__empty" id="dt-ui-trace-empty" hidden>尚未产生轨迹</div>
           </div>
         </section>
 
@@ -259,16 +325,26 @@
 <div class="dialog-mask" id="dt-confirm-dialog" data-mask-close hidden>
   <div class="dialog" style="width:420px">
     <div class="dialog__header">
-      <span class="dialog__title">确认终止执行</span>
+      <span class="dialog__title" id="dt-confirm-title">确认终止执行</span>
       <button class="dialog__close" data-close="dt-confirm-dialog" aria-label="关闭"><span data-icon="x"></span></button>
     </div>
     <div class="dialog__body">
-      <p style="margin:0;color:var(--n-600)">终止后本任务停止执行，不产生任何落库数据，可再次执行。</p>
+      <p id="dt-confirm-body" style="margin:0;color:var(--n-600)">终止后本任务停止执行，不产生任何落库数据，可再次执行。</p>
     </div>
     <div class="dialog__footer">
       <button class="btn btn--default" type="button" data-close="dt-confirm-dialog">不终止</button>
       <button class="btn btn--primary" type="button" id="dt-confirm-ok">终止执行</button>
     </div>
+  </div>
+</div>
+
+<div class="dialog-mask" id="dt-ui-shot-dialog" data-mask-close hidden>
+  <div class="dialog ui-shot-dialog" style="width:720px" role="dialog" aria-modal="true" aria-label="证据截图大图">
+    <div class="dialog__header">
+      <span class="dialog__title">证据截图</span>
+      <button class="dialog__close" data-close="dt-ui-shot-dialog" aria-label="关闭"><span data-icon="x"></span></button>
+    </div>
+    <div class="dialog__body"><img id="dt-ui-shot-img" alt="证据截图"></div>
   </div>
 </div>
 
@@ -325,13 +401,15 @@
     running: { label: '执行中', cls: 'tag--primary' },
     proposals_ready: { label: '待采纳', cls: 'tag--warning' },
     closed: { label: '已结束', cls: 'tag--info' },
-    aborted: { label: '已终止', cls: 'tag--danger' }
+    aborted: { label: '已终止', cls: 'tag--danger' },
+    canceled: { label: '已取消', cls: 'tag--neutral' }
   };
   var EXEC_STATUS_META = {
     running: { label: '执行中', cls: 'tag--primary' },
     waiting_confirmation: { label: '挂起', cls: 'tag--info' },
     succeeded: { label: '已成功', cls: 'tag--success' },
-    aborted: { label: '已终止', cls: 'tag--danger' }
+    aborted: { label: '已终止', cls: 'tag--danger' },
+    canceled: { label: '已取消', cls: 'tag--neutral' }
   };
   var TYPE_META = {
     requirement_import: '需求导入',
@@ -340,7 +418,33 @@
     plan_order: '计划排序',
     review_case_review: 'AI 评审',
     assistant_parse: '助手解析',
-    vector_reindex: '向量索引重建'
+    vector_reindex: '向量索引重建',
+    ui_execution: 'AI 执行'
+  };
+  var VERDICT_META = {
+    pass: { label: '通过 🟢', cls: 'ui-verdict--pass' },
+    fail: { label: '失败 🔴', cls: 'ui-verdict--fail' },
+    block: { label: '阻塞 ⚪', cls: 'ui-verdict--block' },
+    skip: { label: '跳过 🟣', cls: 'ui-verdict--skip' }
+  };
+  // 证据截图在原型中用内联占位图，避免外部图片依赖；实际页为文件域对象 key
+  var SHOT_PLACEHOLDER = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="110"><rect width="160" height="110" fill="#f0f2f5"/>' +
+    '<rect x="12" y="14" width="136" height="16" fill="#dcdfe6"/><rect x="12" y="40" width="100" height="10" fill="#e4e7ed"/>' +
+    '<rect x="12" y="58" width="120" height="10" fill="#e4e7ed"/><rect x="12" y="82" width="52" height="16" fill="#409eff"/></svg>'
+  );
+  var REASON_CODE = {
+    not_visible: '元素不可见',
+    covered: '元素被遮挡，无法点击',
+    no_response: '点击后页面无响应',
+    not_found: '元素已不存在',
+    timeout: '动作超时',
+    evaluate_error: '脚本执行出错',
+    whitelist_violation: '导航目标超出允许范围',
+    allowlist_violation: '动作不在允许清单内',
+    allow_evaluate_disabled: '该环境未开启脚本执行',
+    readonly_violation: '只读模式下识别到破坏性动作',
+    budget_seq_mismatch: '执行序号异常（请联系管理员）'
   };
   var PROPOSAL_KIND = {
     requirement_suggestion: '需求建议',
@@ -443,6 +547,72 @@
         { key: 'c2', kind: 'case_optimize_suggestion', title: '重复优惠叠加用例', confirmStatus: 'rejected', note: '与既有 P0 用例重复', description: '模型建议新增的叠加边界用例与既有 P0 用例覆盖点一致。', fields: [], compare: [{ label: '前置条件', existing: '已有优惠券', suggested: '已有优惠券', changed: false }, { label: '操作步骤', existing: '提交订单', suggested: '提交订单并叠加两张券', changed: true }, { label: '预期结果', existing: '提示不可叠加', suggested: '提示不可叠加并记录日志', changed: true }], sourceRefs: [] }
       ]
     },
+    ui_execution: {
+      taskId: 'task-ui-001',
+      title: '电商下单回归 · AI 执行',
+      type: 'ui_execution',
+      status: 'running',
+      submitter: '张明',
+      createdAt: '2026-11-20T09:42:00Z',
+      execution: {
+        seq: 1, status: 'running', steps: 8, budget: { maxSteps: 12, maxTokens: 3000000, maxCost: 50 },
+        consumed: { durationMs: 184000, tokensIn: 12800, tokensOut: 3400, cost: 2.16 }, terminateReason: null
+      },
+      plan: ['读取计划快照与用例范围', '预置动作：登录（直接执行）', '逐步执行与取证', '逐项预期判定并写回执行记录'],
+      trace: [
+        { seq: 1, eventType: 'plan', summary: '冻结计划快照，12 条用例', createdAt: '2026-11-20T09:42:03Z' },
+        { seq: 2, eventType: 'status_change', summary: 'new → running', createdAt: '2026-11-20T09:42:04Z' }
+      ],
+      uiSummary: { pass: 8, fail: 2, block: 1, skip: 1 },
+      uiTrace: [
+        { caseTitle: '订单新建-正常流程', phase: 'precondition', failed: false, records: [
+          { type: 'action', seq: 1, summary: '▶ navigate · staging 入口', observe: '打开登录页', createdAt: '2026-11-20T09:42:08Z' },
+          { type: 'action', seq: 2, summary: '▶ fill · placeholder=用户名', observe: '{{credential:admin}}（密码字段恒显示占位符，页面无解密能力）', createdAt: '2026-11-20T09:42:10Z' },
+          { type: 'action', seq: 3, summary: '▶ fill · placeholder=密码', observe: '{{credential:admin}}（账号引用，不明文展示）', createdAt: '2026-11-20T09:42:11Z' },
+          { type: 'action', seq: 4, summary: '▶ press · Enter', observe: '登录成功，进入下单页', createdAt: '2026-11-20T09:42:14Z' }
+        ] },
+        { caseTitle: '订单新建-正常流程', phase: 'execute', failed: false, records: [
+          { type: 'note', seq: 5, summary: '无步骤用例拆解为 5 步（仅轨迹留痕，不回写用例）' },
+          { type: 'action', seq: 6, summary: '▶ click · 新建订单', observe: '进入订单表单，观察摘要可点击展开完整观察', createdAt: '2026-11-20T09:42:22Z' },
+          { type: 'action_failed', seq: 7, reasonCode: 'covered', summary: '▶ click · 提交订单', observe: '按钮被浮层遮挡，点击未生效', createdAt: '2026-11-20T09:42:28Z' },
+          { type: 'action', seq: 8, summary: '▶ evaluate · JS 逃生舱', params: 'return document.querySelector("#submit-btn").disabled;', observe: 'false', createdAt: '2026-11-20T09:42:31Z' },
+          { type: 'verdict', seq: 9, verdict: 'fail', evidence: '逐项预期取证完毕：出现反证判失败', expected: [
+            { text: '提交后提示下单成功', verdict: 'fail', evidence: '页面提示「库存不足」', shots: [SHOT_PLACEHOLDER] },
+            { text: '生成订单号', verdict: 'block', evidence: '未见订单号，证据不足', shots: [] }
+          ], createdAt: '2026-11-20T09:42:40Z' }
+        ] },
+        { caseTitle: '支付回调幂等', phase: 'execute', failed: false, records: [
+          { type: 'verdict', seq: 10, verdict: 'pass', evidence: '重复回调仅生成一笔订单，必要预期均有证据', expected: [
+            { text: '重复回调不重复建单', verdict: 'pass', evidence: '订单列表仅 1 条记录', shots: [SHOT_PLACEHOLDER] }
+          ], createdAt: '2026-11-20T09:43:02Z' },
+          { type: 'verdict', seq: 11, verdict: 'skip', evidence: '依赖文件上传能力，V1 不支持，主动跳过', expected: [], createdAt: '2026-11-20T09:43:06Z' }
+        ] }
+      ]
+    },
+    ui_execution_aborted: {
+      taskId: 'task-ui-002',
+      title: '电商下单回归 · AI 执行（预置失败）',
+      type: 'ui_execution',
+      status: 'aborted',
+      submitter: '张明',
+      createdAt: '2026-11-19T10:05:00Z',
+      execution: {
+        seq: 1, status: 'aborted', steps: 3, budget: { maxSteps: 12, maxTokens: 3000000, maxCost: 50 },
+        consumed: { durationMs: 12000, tokensIn: 0, tokensOut: 0, cost: 0 }, terminateReason: { code: 0, msg: '预置动作第 3 步失败：点击登录提交后页面无响应' }
+      },
+      plan: ['读取计划快照与用例范围', '预置动作：登录（直接执行）', '逐步执行与取证'],
+      trace: [
+        { seq: 1, eventType: 'status_change', summary: 'new → aborted（预置动作失败）', createdAt: '2026-11-19T10:05:12Z' }
+      ],
+      uiSummary: { pass: 0, fail: 0, block: 0, skip: 0 },
+      uiTrace: [
+        { caseTitle: '下单主流程', phase: 'precondition', failed: true, records: [
+          { type: 'action', seq: 1, summary: '▶ navigate · staging 入口', observe: '打开登录页', createdAt: '2026-11-19T10:05:04Z' },
+          { type: 'action_failed', seq: 2, reasonCode: 'no_response', summary: '▶ click · 登录提交', observe: '点击后页面无响应', createdAt: '2026-11-19T10:05:09Z' },
+          { type: 'note', seq: 3, summary: '预置动作阶段失败，整批终止（aborted），未生成任何用例判定；不消耗 AI 预算' }
+        ] }
+      ]
+    },
     not_found: { notFound: true },
     ai_unavailable: { aiUnavailable: true },
     load_error: { loadError: '加载任务详情失败' }
@@ -454,6 +624,8 @@
   var openTraceSeq = null;
   var compareFolded = true;
   var tracePage = 1;
+  var openUiSeq = null;
+  var confirmKind = 'abort';
   var copiedTraceKeys = {};
   var TRACE_PAGE_SIZE = 3;
 
@@ -638,6 +810,89 @@
     }).join('');
   }
 
+  function renderUiExecution(scene) {
+    var summarySection = byId('dt-ui-summary-section');
+    var traceSection = byId('dt-ui-trace-section');
+    if (scene.type !== 'ui_execution') {
+      summarySection.hidden = true;
+      traceSection.hidden = true;
+      return;
+    }
+    summarySection.hidden = false;
+    traceSection.hidden = false;
+    var counts = scene.uiSummary || { pass: 0, fail: 0, block: 0, skip: 0 };
+    byId('dt-ui-pass').textContent = '通过 🟢 ' + counts.pass;
+    byId('dt-ui-fail').textContent = '失败 🔴 ' + counts.fail;
+    byId('dt-ui-block').textContent = '阻塞 ⚪ ' + counts.block;
+    byId('dt-ui-skip').textContent = '跳过 🟣 ' + counts.skip;
+
+    var groups = scene.uiTrace || [];
+    var total = 0;
+    groups.forEach(function (g) { total += (g.records || []).length; });
+    byId('dt-ui-trace-count').textContent = '共 ' + total + ' 条（seq 升序）';
+    byId('dt-ui-trace-empty').hidden = total > 0;
+    var phaseLabel = { precondition: '预置动作（直接执行）', execute: '执行与取证', verdict: '判定' };
+    byId('dt-ui-trace-list').innerHTML = groups.map(function (group) {
+      var head = '<div class="ui-trace__group-head">' +
+        '<span class="ui-trace__case">' + esc(group.caseTitle || '用例') + '</span>' +
+        '<span class="tag tag--sm ' + (group.failed ? 'tag--danger' : 'tag--neutral') + '">' +
+        esc(phaseLabel[group.phase] || group.phase || '阶段') + '</span>' +
+        (group.failed ? '<span class="text-danger text-xs">预置失败即整批终止，不生成用例判定</span>' : '') +
+        '</div>';
+      var items = (group.records || []).map(function (r) {
+        var row = '<li class="ui-trace__item' +
+          (r.type === 'action_failed' ? ' ui-trace__item--failed' : r.type === 'verdict' ? ' ui-trace__item--verdict' : '') + '">' +
+          '<div class="ui-trace__row"><span class="ui-trace__seq">#' + r.seq + '</span>';
+        if (r.type === 'action_failed') {
+          var reason = REASON_CODE[r.reasonCode] || '未知原因码，请升级客户端';
+          row += '<span class="ui-trace__summary ui-trace__reason">✕ ' + esc(r.summary) + ' · ' + esc(reason) + '</span>' +
+            '<span class="tag tag--sm tag--danger" title="' + esc(r.reasonCode) + '">⚠ ' + esc(r.reasonCode) + '</span>';
+        } else if (r.type === 'verdict') {
+          var vm = VERDICT_META[r.verdict] || VERDICT_META.block;
+          row += '<span class="ui-verdict ' + vm.cls + '">' + esc(vm.label) + '</span>' +
+            '<span class="ui-trace__summary">' + esc(r.evidence || '—') + '</span>' +
+            '<button class="btn btn--link btn--sm" type="button" data-op="redecide">改判</button>';
+        } else if (r.type === 'note') {
+          row += '<span class="ui-trace__summary ui-trace__note">ℹ ' + esc(r.summary) + '</span>';
+        } else {
+          row += '<span class="ui-trace__summary">' + esc(r.summary || '—') + '</span>' +
+            (r.observe ? '<button class="btn btn--link btn--sm" type="button" data-ui-seq="' + r.seq + '">' +
+              (openUiSeq === r.seq ? '收起观察 ▴' : '展开观察 ▾') + '</button>' : '');
+        }
+        row += '<time class="ui-trace__time">' + esc(fmtTime(r.createdAt)) + '</time></div>';
+        if (r.type === 'action' && r.observe) {
+          row += '<div class="ui-trace__detail"' + (openUiSeq === r.seq ? '' : ' hidden') + '>' +
+            '<p class="ui-trace__observe">观察：' + esc(r.observe) + '</p></div>';
+        }
+        if (r.type === 'action_failed') {
+          row += '<div class="ui-trace__detail"><p class="ui-trace__observe">失败观察：' + esc(r.observe || '—') + '</p></div>';
+        }
+        if (r.type === 'action' && r.params) {
+          row += '<div class="ui-trace__code">' + esc(r.params) + '</div>';
+        }
+        if (r.type === 'verdict') {
+          var expected = (r.expected || []).map(function (x) {
+            var xm = VERDICT_META[x.verdict] || VERDICT_META.block;
+            var shots = (x.shots || []).map(function (src) {
+              return '<img class="ui-trace__shot" src="' + esc(src) + '" alt="证据截图" data-op="shot">';
+            }).join('');
+            return '<div class="ui-trace__expected"><span class="ui-verdict ' + xm.cls + '">' + esc(xm.label) + '</span>' +
+              '<span class="ui-trace__expected-text">预期：' + esc(x.text) + '</span>' +
+              '<span class="ui-trace__note">证据：' + esc(x.evidence || '—') + '</span>' +
+              (shots ? '<span class="ui-trace__shots">' + shots + '</span>' : '') + '</div>';
+          }).join('');
+          row += '<div class="ui-trace__detail">' +
+            '<p class="ui-trace__observe">判定依据：' + esc(r.evidence || '—') + '</p>' +
+            (expected || '<p class="ui-trace__note">无逐项预期（预置失败不产生判定）</p>') +
+            '<p class="ui-trace__note">人工改判保留原判定与证据历史，新判定追加留痕，不覆盖原记录</p></div>';
+        }
+        return row + '</li>';
+      }).join('');
+      return '<div class="ui-trace__group' + (group.failed ? ' ui-trace__group--failed' : '') + '">' + head +
+        '<ul class="ui-trace__list">' + items + '</ul></div>';
+    }).join('');
+  }
+
   function render(sceneKey, opts) {
     opts = opts || {};
     var scene = scenes[sceneKey] || scenes.proposals_ready;
@@ -648,6 +903,7 @@
       openTraceSeq = null;
       compareFolded = true;
       tracePage = 1;
+      openUiSeq = null;
       copiedTraceKeys = {};
     }
 
@@ -677,9 +933,14 @@
 
     var actions = byId('dt-actions');
     var canAbort = scene.execution && (scene.execution.status === 'running' || scene.execution.status === 'waiting_confirmation');
-    var canReExecute = scene.status === 'aborted';
-    actions.innerHTML = (canAbort ? '<button class="btn btn--text btn--text-warning" type="button" data-action="abort">终止</button>' : '') +
-      (canReExecute ? '<button class="btn btn--text btn--text-primary" type="button" data-action="reexecute">再次执行</button>' : '');
+    var canReExecute = scene.status === 'aborted' || scene.status === 'canceled';
+    var isUi = scene.type === 'ui_execution';
+    actions.innerHTML = (canAbort
+      ? '<button class="btn btn--text btn--text-warning" type="button" data-action="' + (isUi ? 'cancel' : 'abort') + '">' + (isUi ? '取消' : '终止') + '</button>'
+      : '') +
+      (canReExecute
+        ? '<button class="btn btn--text btn--text-primary" type="button" data-action="' + (isUi ? 'relaunch' : 'reexecute') + '">' + (isUi ? '重新发起' : '再次执行') + '</button>'
+        : '');
 
     var taskMeta = taskStatusMeta(scene.status, scene.execution && scene.execution.status);
     var execTaskStatus = byId('dt-exec-task-status');
@@ -708,6 +969,7 @@
     renderPlan(scene);
     renderTrace(scene);
     renderProposal(scene);
+    renderUiExecution(scene);
 
     var showEmpty = scene.status === 'proposals_ready' && !(scene.proposals && scene.proposals.length);
     byId('dt-empty-proposals').hidden = !showEmpty;
@@ -721,7 +983,20 @@
     if (action) {
       var kind = action.getAttribute('data-action');
       if (kind === 'abort') {
+        confirmKind = 'abort';
+        byId('dt-confirm-title').textContent = '确认终止执行';
+        byId('dt-confirm-body').textContent = '终止后本任务停止执行，不产生任何落库数据，可再次执行。';
+        byId('dt-confirm-ok').textContent = '终止执行';
         byId('dt-confirm-dialog').hidden = false;
+      } else if (kind === 'cancel') {
+        confirmKind = 'cancel';
+        byId('dt-confirm-title').textContent = '取消 AI 执行';
+        byId('dt-confirm-body').textContent = '取消后已写入的执行结果保留，已发出的动作可能已生效。';
+        byId('dt-confirm-ok').textContent = '确认取消';
+        byId('dt-confirm-dialog').hidden = false;
+      } else if (kind === 'relaunch') {
+        window.RTUX.toast('已按未执行 / 阻塞且结果已知的用例新建独立批次（原型演示）', { type: 'success' });
+        location.href = 'plan-detail.html';
       } else if (kind === 'reexecute') {
         var reScene = scenes[currentScene];
         reScene.status = 'running';
@@ -756,6 +1031,24 @@
       renderTrace(scenes[currentScene]);
       return;
     }
+    var uiSeq = e.target.closest('[data-ui-seq]');
+    if (uiSeq) {
+      var uiSeqNo = Number(uiSeq.getAttribute('data-ui-seq'));
+      openUiSeq = openUiSeq === uiSeqNo ? null : uiSeqNo;
+      renderUiExecution(scenes[currentScene]);
+      return;
+    }
+    var shot = e.target.closest('[data-op="shot"]');
+    if (shot) {
+      byId('dt-ui-shot-img').src = shot.getAttribute('src');
+      byId('dt-ui-shot-dialog').hidden = false;
+      return;
+    }
+    if (e.target.closest('[data-op="redecide"]')) {
+      window.RTUX.toast('跳转计划详情的执行记录入口改判（原型演示：不内嵌改判表单）');
+      location.href = 'plan-detail.html';
+      return;
+    }
     var copyTrace = e.target.closest('[data-copy-trace]');
     if (copyTrace) {
       var copyKey = copyTrace.getAttribute('data-copy-trace');
@@ -785,17 +1078,23 @@
   byId('dt-confirm-ok').addEventListener('click', function () {
     byId('dt-confirm-dialog').hidden = true;
     var abortScene = scenes[currentScene];
-    abortScene.status = 'aborted';
-    abortScene.execution.status = 'aborted';
-    abortScene.execution.terminateReason = { code: 1000018210, msg: '用户手动终止' };
+    var isCancel = confirmKind === 'cancel';
+    abortScene.status = isCancel ? 'canceled' : 'aborted';
+    abortScene.execution.status = isCancel ? 'canceled' : 'aborted';
+    abortScene.execution.terminateReason = isCancel
+      ? { code: 0, msg: '用户取消' }
+      : { code: 1000018210, msg: '用户手动终止' };
     abortScene.trace.push({
       seq: nextTraceSeq(abortScene), eventType: 'status_change',
-      summary: 'running → aborted（用户手动终止）', createdAt: new Date().toISOString()
+      summary: 'running → ' + abortScene.status + (isCancel ? '（用户取消）' : '（用户手动终止）'), createdAt: new Date().toISOString()
     });
     render(currentScene, { preserveView: true });
+    if (isCancel) window.RTUX.toast('正在取消', { type: 'warning' });
   });
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape') byId('dt-confirm-dialog').hidden = true;
+    if (e.key !== 'Escape') return;
+    byId('dt-confirm-dialog').hidden = true;
+    byId('dt-ui-shot-dialog').hidden = true;
   });
   byId('dt-confirm-dialog').addEventListener('click', function (e) {
     if (e.target === this) this.hidden = true;

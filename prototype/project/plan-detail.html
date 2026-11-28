@@ -6,6 +6,7 @@
 <title>计划详情 · 功能测试 · RoboTest</title>
 <link rel="stylesheet" href="../assets/tokens.css">
 <link rel="stylesheet" href="../assets/base.css">
+<link rel="stylesheet" href="../assets/ux.css">
 <style>
   /* 弹层靠 hidden 开关，会被类里的 display 覆盖，需强制生效 */
   [hidden] { display: none !important; }
@@ -35,6 +36,8 @@
   .detail-stat--pass { color: var(--st-success); }
   .detail-stat--fail { color: var(--st-danger); }
   .detail-stat--blocked { color: var(--st-blocked); }
+  /* 跳过为 AI 专属五态之一，沿用视觉设计自定义紫（交互 07 §2.6 / §4.1） */
+  .detail-stat--skipped { color: var(--node-case); }
   .detail-actions {
     display: flex; align-items: center; gap: var(--space-sm);
     padding-left: var(--space-lg); border-left: 1px solid var(--n-200);
@@ -58,6 +61,42 @@
     color: var(--n-400);
   }
   .btn-tip-wrap { display: inline-flex; }
+
+  /* AI 执行批次条：页头下方通栏，状态分支见交互 07 §2.4 */
+  .ai-batch {
+    display: flex; align-items: center; gap: var(--space-md);
+    padding: var(--space-sm) var(--space-md); margin-bottom: var(--space-sm);
+    border: 1px solid var(--st-warning-border); border-left-width: 3px;
+    border-radius: var(--radius-md); background: var(--st-warning-light);
+  }
+  .ai-batch--success { border-color: var(--st-success-border); border-left-width: 3px; background: var(--st-success-light); }
+  .ai-batch--danger { border-color: var(--st-danger-border); border-left-width: 3px; background: var(--st-danger-light); }
+  .ai-batch--muted { border-color: var(--n-300); border-left-width: 3px; background: var(--n-50); }
+  .ai-batch__main { display: flex; flex-direction: column; gap: 4px; min-width: 300px; }
+  .ai-batch__title { display: inline-flex; align-items: center; gap: 6px; font-size: var(--font-size-sm); font-weight: 600; color: var(--n-800); }
+  .ai-batch__title [data-icon] svg { width: 15px; height: 15px; color: var(--ai-badge); }
+  .ai-batch__meta { font-size: var(--font-size-xs); color: var(--n-600); }
+  .ai-batch__sub { font-size: var(--font-size-xs); color: var(--n-500); }
+  .ai-batch__progress { flex: 1; min-width: 140px; max-width: 320px; }
+  .ai-batch__actions { display: flex; align-items: center; gap: var(--space-xs); margin-left: auto; }
+  .ai-batch-demo {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    margin: calc(-1 * var(--space-xs)) 0 var(--space-sm); font-size: var(--font-size-2xs); color: var(--n-400);
+  }
+  .ai-batch-demo label { white-space: nowrap; }
+  .dialog--ai-exec { width: 620px; }
+  .ai-exec-demo {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding-bottom: var(--space-sm); margin-bottom: var(--space-sm); border-bottom: 1px solid var(--n-200);
+    font-size: var(--font-size-2xs); color: var(--n-400);
+  }
+  .ai-exec-demo label { white-space: nowrap; }
+  .ai-exec-scope-tree {
+    max-height: 132px; overflow: auto; padding: 6px 10px;
+    border: 1px solid var(--n-200); border-radius: var(--radius-sm); background: var(--n-25);
+  }
+  .ai-exec-scope-tree label { display: block; padding: 3px 0; font-size: var(--font-size-xs); color: var(--n-700); }
+  .ai-exec-revision { font-family: var(--font-mono); }
 
   /* 状态标签：对齐 el-tag size="small" effect="light" round */
   .plan-status-tag {
@@ -140,6 +179,8 @@
   .mm-badge--pass { background: #f0f9eb; color: #67c23a; }
   .mm-badge--fail { background: #fef0f0; color: #f56c6c; }
   .mm-badge--block { background: #f9eeee; color: #c45656; }
+  /* 跳过为 AI 专属态，沿用视觉设计自定义紫（交互 07 §2.6 / §4.1） */
+  .mm-badge--skip { background: var(--n-50); color: var(--node-case); }
 
   /* 快照树：目录行的展开箭头（对应 el-tree 展开图标） */
   .tree__caret svg { width: 12px; height: 12px; color: var(--n-400); }
@@ -246,6 +287,7 @@
           <span class="detail-stat detail-stat--pass">通过 <span id="stat-pass">5</span></span>
           <span class="detail-stat detail-stat--fail">失败 <span id="stat-fail">2</span></span>
           <span class="detail-stat detail-stat--blocked">阻塞 <span id="stat-block">2</span></span>
+          <span class="detail-stat detail-stat--skipped">跳过 <span id="stat-skipped">0</span></span>
           <span class="detail-stat">待执行 <span id="stat-untested">6</span></span>
           <span class="detail-stat">共 <span id="stat-total">15</span></span>
         </div>
@@ -258,11 +300,42 @@
         <span class="btn-tip-wrap" id="act-order-wrap" title="按 AI 建议调整计划执行顺序">
           <button class="btn btn--plain btn--sm" id="act-order" title="执行顺序建议" aria-label="执行顺序建议"><span data-icon="ai" aria-hidden="true"></span></button>
         </span>
+        <span class="btn-tip-wrap" id="act-ai-exec-wrap" title="由 AI 按计划用例执行 UI 测试（Web / 桌面版一致）">
+          <button class="btn btn--plain btn--sm" id="act-ai-exec"><span data-icon="ai" aria-hidden="true"></span>AI 执行</button>
+        </span>
         <button class="btn btn--plain btn--sm" id="act-sync"><span data-icon="refresh"></span>同步用例</button>
         <button class="btn btn--plain btn--sm" id="act-block" hidden><span data-icon="pause"></span>阻塞</button>
         <button class="btn btn--plain btn--sm" id="act-resume" hidden><span data-icon="play"></span>恢复</button>
         <button class="btn btn--primary btn--sm" id="act-complete"><span data-icon="check-circle"></span>完成执行</button>
       </div>
+    </div>
+  </div>
+
+  <!-- AI 执行批次条：页头下方通栏；六种状态分支见交互 07 §2.4，轮询周期 2 秒（原型用静态演示） -->
+  <div class="ai-batch-demo" id="ai-batch-demo">
+    <span>原型演示：</span>
+    <label><input type="radio" name="ai-batch-demo" value="none"> 无批次</label>
+    <label><input type="radio" name="ai-batch-demo" value="running" checked> 进行中</label>
+    <label><input type="radio" name="ai-batch-demo" value="success"> 已完成</label>
+    <label><input type="radio" name="ai-batch-demo" value="failed"> 已失败</label>
+    <label><input type="radio" name="ai-batch-demo" value="canceled"> 已取消</label>
+    <label><input type="radio" name="ai-batch-demo" value="aborted"> 已终止</label>
+  </div>
+  <div class="ai-batch" id="ai-batch" hidden>
+    <div class="ai-batch__main" id="ai-batch-main">
+      <span class="ai-batch__title" id="ai-batch-title"><span data-icon="ai" aria-hidden="true"></span><span id="ai-batch-title-text">AI 执行中</span></span>
+      <span class="ai-batch__meta" id="ai-batch-meta">3/12 · 订单新建-正常流程 · 步骤 2/5 · 已 15 动作</span>
+      <span class="ai-batch__sub" id="ai-batch-sub" hidden></span>
+    </div>
+    <div class="progress ai-batch__progress" id="ai-batch-progress">
+      <div class="progress__track"><div class="progress__fill progress__fill--warning" id="ai-batch-fill" style="width:42%"></div></div>
+      <span class="progress__text" id="ai-batch-percent">42%</span>
+    </div>
+    <div class="ai-batch__actions">
+      <button class="btn btn--plain btn--sm" id="ai-batch-detail">查看详情</button>
+      <button class="btn btn--plain btn--sm" id="ai-batch-cancel">取消</button>
+      <button class="btn btn--plain btn--sm" id="ai-batch-relaunch" hidden>重新发起</button>
+      <button class="btn btn--text btn--sm" id="ai-batch-close" hidden>关闭</button>
     </div>
   </div>
 
@@ -370,6 +443,82 @@
     </div>
   </div>
 
+<!-- AI 执行发起确认：precheck 前置 + 阻断分级（交互 07 §2.3，双端一致） -->
+<div class="dialog-mask" id="ai-exec-dialog" data-mask-close hidden>
+  <div class="dialog dialog--ai-exec" role="dialog" aria-modal="true" aria-labelledby="ai-exec-title">
+    <div class="dialog__header">
+      <span class="dialog__title" id="ai-exec-title">AI 执行</span>
+      <button class="dialog__close" id="ai-exec-close" aria-label="关闭"><span data-icon="x"></span></button>
+    </div>
+    <div class="dialog__body">
+      <div class="ai-exec-demo">
+        <span>原型演示（precheck）：</span>
+        <label><input type="radio" name="ai-exec-demo" value="runnable" checked> 可发起</label>
+        <label><input type="radio" name="ai-exec-demo" value="duplicate_running"> 重复批次</label>
+        <label><input type="radio" name="ai-exec-demo" value="no_plan_cases"> 无计划用例</label>
+        <label><input type="radio" name="ai-exec-demo" value="image_capability_required"> 无图像模型</label>
+        <label><input type="radio" name="ai-exec-demo" value="image_capability_correctable"> 模型不支持图像</label>
+        <label><input type="radio" name="ai-exec-demo" value="no_runner"> 无执行端</label>
+        <label><input type="radio" name="ai-exec-demo" value="runner_busy"> 执行端忙</label>
+        <label><input type="radio" name="ai-exec-demo" value="environment_required"> 环境未配置</label>
+        <label><input type="radio" name="ai-exec-demo" value="no_candidate"> 无重发候选</label>
+      </div>
+      <div class="alert alert--warning" id="ai-exec-block" hidden>
+        <span data-icon="alert-triangle" aria-hidden="true"></span>
+        <span id="ai-exec-block-text" style="flex:1"></span>
+        <button class="btn btn--text btn--sm" id="ai-exec-block-action" hidden>重试</button>
+        <button class="btn btn--text btn--sm" id="ai-exec-block-jump" hidden>查看详情</button>
+      </div>
+      <div class="field">
+        <label class="field__label" for="ai-exec-model">模型</label>
+        <select class="select" id="ai-exec-model">
+          <option value="default" data-image="true">系统默认模型（支持图像）</option>
+          <option value="vision" data-image="true">视觉增强模型（支持图像）</option>
+          <option value="text" data-image="false">纯文本模型（不支持图像）</option>
+        </select>
+        <div class="field__hint" id="ai-exec-model-hint">所选即本批次实际执行模型；UI 执行要求模型支持图像输入</div>
+      </div>
+      <div class="field">
+        <span class="field__label">用例范围</span>
+        <label style="margin-right:16px"><input type="radio" name="ai-exec-scope" value="all" id="ai-exec-scope-all" checked> 全部（scope=all）</label>
+        <label><input type="radio" name="ai-exec-scope" value="selected" id="ai-exec-scope-selected"> 所选（scope=selected）</label>
+        <div class="ai-exec-scope-tree" id="ai-exec-tree" hidden>
+          <label><input type="checkbox" checked> 下单主流程 · 订单新建-正常流程</label>
+          <label><input type="checkbox"> 下单主流程 · 优惠券叠加</label>
+          <label><input type="checkbox"> 支付回调 · 幂等重放</label>
+        </div>
+        <div class="field__hint">计划快照 <span class="ai-exec-revision" id="ai-exec-revision">r-s-20261128-8f3a</span>：过期须重新确认范围；未同步的脑图修改不进本次执行</div>
+      </div>
+      <div class="field">
+        <label class="field__label" for="ai-exec-env">执行环境</label>
+        <select class="select" id="ai-exec-env">
+          <option value="staging" selected>staging（计划绑定）</option>
+          <option value="production">production</option>
+        </select>
+        <div class="field__hint" id="ai-exec-env-hint">必填，回显计划绑定环境；旧文本值不自动匹配</div>
+      </div>
+      <div class="field">
+        <label class="field__label" for="ai-exec-step-limit">步级动作上限（1–200）</label>
+        <input class="input" id="ai-exec-step-limit" type="number" min="1" max="200" value="50" style="max-width:180px">
+      </div>
+      <div class="field">
+        <span class="field__label">批次上限</span>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <input class="input" id="ai-exec-action-limit" type="number" min="1" max="500" value="500" title="动作数 1–500" style="max-width:140px">
+          <input class="input" id="ai-exec-token-limit" type="number" value="3000000" title="token 上限（只允许下调）" style="max-width:140px">
+          <input class="input" id="ai-exec-cost-limit" type="number" value="50" title="成本上限（只允许下调）" style="max-width:100px">
+        </div>
+        <div class="field__hint">动作数默认 500（1–500）；token / 成本默认取平台参数，只允许下调，留空取默认</div>
+      </div>
+    </div>
+    <div class="dialog__footer">
+      <span class="text-xs muted" id="ai-exec-runner-hint" style="margin-right:auto">将由共享执行端执行</span>
+      <button class="btn btn--default btn--sm" id="ai-exec-cancel">取消</button>
+      <button class="btn btn--primary btn--sm" id="ai-exec-start">开始执行</button>
+    </div>
+  </div>
+</div>
+
 <script src="../assets/icons.js"></script>
 <script src="../assets/shell.js"></script>
 <script src="../assets/ux.js"></script>
@@ -396,6 +545,8 @@
     pass: { label: '✅通过', badge: '✓ 通过', cls: 'mm-badge--pass', action: 'node-action--pass' },
     fail: { label: '❌失败', badge: '✕ 失败', cls: 'mm-badge--fail', action: 'node-action--fail' },
     block: { label: '❓阻塞', badge: '⚠ 阻塞', cls: 'mm-badge--block', action: 'node-action--block' },
+    // 跳过仅由 AI 执行产生，手动标记工具栏不提供该按钮（交互 07 §2.6）
+    skipped: { label: '↷跳过', badge: '↷ 跳过', cls: 'mm-badge--skip', action: '' },
     untested: { label: '🔄待执行', badge: '', cls: '', action: 'node-action--untested' }
   };
   var TYPE = { precondition: '前置', step: '步骤', expected: '预期' };
@@ -569,7 +720,7 @@
     tag.className = 'plan-status-tag ' + meta.cls;
     tag.textContent = meta.label;
 
-    var counts = { pass: 0, fail: 0, block: 0, untested: 0, total: 0 };
+    var counts = { pass: 0, fail: 0, block: 0, skipped: 0, untested: 0, total: 0 };
     Object.keys(DOCS).forEach(function (key) {
       DOCS[key].cases.forEach(function (c) {
         counts[c.result] += 1;
@@ -579,6 +730,7 @@
     byId('stat-pass').textContent = counts.pass;
     byId('stat-fail').textContent = counts.fail;
     byId('stat-block').textContent = counts.block;
+    byId('stat-skipped').textContent = counts.skipped;
     byId('stat-untested').textContent = counts.untested;
     byId('stat-total').textContent = counts.total;
 
@@ -615,6 +767,14 @@
     orderWrap.hidden = !active;
     orderBtn.disabled = counts.total === 0;
     orderWrap.title = counts.total === 0 ? '计划关联用例为空，无法推荐执行顺序' : '按 AI 建议调整计划执行顺序';
+
+    // AI 执行入口：活跃态显示，空用例时禁用（后端仍独立复核）
+    var aiBtn = byId('act-ai-exec');
+    var aiWrap = byId('act-ai-exec-wrap');
+    aiBtn.hidden = !active;
+    aiWrap.hidden = !active;
+    aiBtn.disabled = counts.total === 0;
+    aiWrap.title = counts.total === 0 ? '当前计划没有关联用例，请先同步用例' : '由 AI 按计划用例执行 UI 测试';
   }
 
   // ==================== 快照文档树 ====================
@@ -727,6 +887,168 @@
   });
   byId('confirm-cancel').addEventListener('click', closeConfirm);
   byId('confirm-close').addEventListener('click', closeConfirm);
+
+  // ==================== AI 执行批次条（交互 07 §2.4，轮询周期 2 秒仅作静态演示） ====================
+  var BATCH_STATE = {
+    running: { cls: '', title: 'AI 执行中', meta: '3/12 · 订单新建-正常流程 · 步骤 2/5 · 已 15 动作', pct: 42, progress: true, cancel: true },
+    success: { cls: 'ai-batch--success', title: 'AI 执行完成 · 通过 8 · 失败 2 · 阻塞 1 · 跳过 1', meta: '批次 b-20261120-001 · 12 条用例', close: true },
+    failed: { cls: 'ai-batch--danger', title: 'AI 执行失败', meta: '过程补充记录可在任务详情回看' },
+    canceled: { cls: 'ai-batch--muted', title: 'AI 执行已取消', meta: '已写入的执行结果保留' },
+    aborted: { cls: 'ai-batch--muted', title: 'AI 执行已终止', meta: '批次 b-20261119-003', sub: '中断原因：预算耗尽（1000018117）', relaunch: true }
+  };
+  function currentBatchState() {
+    var el = document.querySelector('input[name="ai-batch-demo"]:checked');
+    return el ? el.value : 'none';
+  }
+  function renderAiBatch() {
+    var key = currentBatchState();
+    var cfg = BATCH_STATE[key];
+    var bar = byId('ai-batch');
+    bar.hidden = !cfg;
+    if (!cfg) return;
+    bar.className = 'ai-batch' + (cfg.cls ? ' ' + cfg.cls : '');
+    byId('ai-batch-title-text').textContent = cfg.title;
+    byId('ai-batch-meta').textContent = cfg.meta;
+    var sub = byId('ai-batch-sub');
+    sub.hidden = !cfg.sub;
+    sub.textContent = cfg.sub || '';
+    var progress = byId('ai-batch-progress');
+    progress.hidden = !cfg.progress;
+    byId('ai-batch-fill').style.width = (cfg.pct || 100) + '%';
+    byId('ai-batch-percent').textContent = (cfg.pct || 100) + '%';
+    byId('ai-batch-cancel').hidden = !cfg.cancel;
+    byId('ai-batch-relaunch').hidden = !cfg.relaunch;
+    byId('ai-batch-close').hidden = !cfg.close;
+  }
+  function setBatchState(key) {
+    var el = document.querySelector('input[name="ai-batch-demo"][value="' + key + '"]');
+    if (el) { el.checked = true; renderAiBatch(); }
+  }
+  document.querySelectorAll('input[name="ai-batch-demo"]').forEach(function (el) {
+    el.addEventListener('change', renderAiBatch);
+  });
+  byId('ai-batch-detail').addEventListener('click', function () {
+    location.href = 'ai-task-detail.html?scene=' + (currentBatchState() === 'aborted' ? 'ui_execution_aborted' : 'ui_execution');
+  });
+  byId('ai-batch-cancel').addEventListener('click', function () {
+    askConfirm('取消 AI 执行', '取消后已写入的执行结果保留，已发出的动作可能已生效。', function () {
+      toast('正在取消', 'warning');
+      setBatchState('canceled');
+    }, true);
+  });
+  byId('ai-batch-relaunch').addEventListener('click', function () { openAiExecDialog(true); });
+  byId('ai-batch-close').addEventListener('click', function () { setBatchState('none'); });
+
+  // ==================== AI 执行发起弹窗（交互 07 §2.3） ====================
+  var AI_BLOCK = {
+    duplicate_running: { tone: 'warning', text: '该计划已有进行中的批次', jump: '查看进行中批次' },
+    no_plan_cases: { tone: 'warning', text: '当前计划没有关联用例，请先同步用例', jump: '去同步用例' },
+    image_capability_required: { tone: 'danger', text: '请先在 AI 配置中心启用支持图像输入的模型' },
+    image_capability_correctable: { tone: 'warning', text: '所选模型不支持图像输入，请改选', retry: true },
+    no_runner: { tone: 'danger', text: '无可用执行端（共享与本机均未在线）', retry: true },
+    runner_busy: { tone: 'warning', text: '执行端忙，请稍后重试', retry: true },
+    environment_required: { tone: 'warning', text: '请先选择已配置入口 URL 的执行环境', jump: '去创建环境' },
+    no_candidate: { tone: 'warning', text: '当前没有默认重发候选，请手动勾选用例' }
+  };
+  function currentAiDemoState() {
+    var el = document.querySelector('input[name="ai-exec-demo"]:checked');
+    return el ? el.value : 'runnable';
+  }
+  function setAiDemoState(key) {
+    var el = document.querySelector('input[name="ai-exec-demo"][value="' + key + '"]');
+    if (el) { el.checked = true; applyAiExecPrecheck(); }
+  }
+  function applyAiExecPrecheck() {
+    var key = currentAiDemoState();
+    var cfg = AI_BLOCK[key];
+    var block = byId('ai-exec-block');
+    var start = byId('ai-exec-start');
+    var runnerHint = byId('ai-exec-runner-hint');
+    var modelHint = byId('ai-exec-model-hint');
+    // 重置上一次演示残留
+    byId('ai-exec-scope-all').checked = true;
+    byId('ai-exec-tree').hidden = true;
+    block.hidden = !cfg;
+    block.className = 'alert ' + (cfg ? 'alert--' + cfg.tone : 'alert--info');
+    byId('ai-exec-block-text').textContent = cfg ? cfg.text : '';
+    byId('ai-exec-block-action').hidden = !(cfg && cfg.retry);
+    byId('ai-exec-block-jump').hidden = !(cfg && cfg.jump);
+    byId('ai-exec-block-jump').textContent = cfg ? (cfg.jump || '') : '';
+    byId('ai-exec-env-hint').textContent = '必填，回显计划绑定环境；旧文本值不自动匹配';
+    runnerHint.textContent = '将由共享执行端执行';
+    modelHint.textContent = '所选即本批次实际执行模型；UI 执行要求模型支持图像输入';
+    byId('ai-exec-model').style.borderColor = '';
+    start.disabled = false;
+    if (key === 'image_capability_required' || key === 'image_capability_correctable') {
+      byId('ai-exec-model').value = 'text';
+      byId('ai-exec-model').style.borderColor = 'var(--st-warning)';
+      modelHint.textContent = '所选模型不支持图像输入，请改选支持图像的模型';
+    }
+    if (!cfg) return;
+    start.disabled = true;
+    if (key === 'no_runner') runnerHint.textContent = '共享与本机执行端均未在线';
+    if (key === 'runner_busy') runnerHint.textContent = '执行端忙，请稍后重试';
+    if (key === 'environment_required') byId('ai-exec-env-hint').textContent = '请先创建执行环境并配置入口 URL';
+    if (key === 'no_candidate') {
+      byId('ai-exec-scope-selected').checked = true;
+      byId('ai-exec-tree').hidden = false;
+      byId('ai-exec-tree').querySelectorAll('input[type="checkbox"]').forEach(function (c) { c.checked = false; });
+    }
+  }
+  function openAiExecDialog(relaunch) {
+    setAiDemoState('runnable');
+    byId('ai-exec-dialog').hidden = false;
+    if (relaunch) {
+      byId('ai-exec-scope-selected').checked = true;
+      byId('ai-exec-tree').hidden = false;
+      byId('ai-exec-tree').querySelectorAll('input[type="checkbox"]').forEach(function (c, i) { c.checked = i < 2; });
+      toast('停批后重发：默认预勾选未执行 / 阻塞且结果已知的用例（原型演示）');
+    } else {
+      byId('ai-exec-scope-all').checked = true;
+      byId('ai-exec-tree').hidden = true;
+    }
+    if (window.RTIcons) window.RTIcons.hydrate(byId('ai-exec-dialog'));
+  }
+  function closeAiExecDialog() { byId('ai-exec-dialog').hidden = true; }
+  document.querySelectorAll('input[name="ai-exec-demo"]').forEach(function (el) {
+    el.addEventListener('change', applyAiExecPrecheck);
+  });
+  document.querySelectorAll('input[name="ai-exec-scope"]').forEach(function (el) {
+    el.addEventListener('change', function () {
+      byId('ai-exec-tree').hidden = byId('ai-exec-scope-all').checked;
+    });
+  });
+  byId('ai-exec-tree').addEventListener('change', function () {
+    if (currentAiDemoState() !== 'no_candidate') return;
+    var any = Array.prototype.some.call(byId('ai-exec-tree').querySelectorAll('input[type="checkbox"]'), function (c) { return c.checked; });
+    if (any) { byId('ai-exec-block').hidden = true; byId('ai-exec-start').disabled = false; }
+  });
+  byId('ai-exec-model').addEventListener('change', function () {
+    var opt = byId('ai-exec-model').selectedOptions[0];
+    if (opt && opt.getAttribute('data-image') === 'false') setAiDemoState('image_capability_correctable');
+    else if (currentAiDemoState() === 'image_capability_correctable') setAiDemoState('runnable');
+  });
+  byId('ai-exec-block-action').addEventListener('click', function () { setAiDemoState('runnable'); });
+  byId('ai-exec-block-jump').addEventListener('click', function () {
+    var key = currentAiDemoState();
+    closeAiExecDialog();
+    if (key === 'duplicate_running') { setBatchState('running'); toast('已定位进行中的批次'); }
+    else if (key === 'no_plan_cases') toast('请先同步用例（原型演示）', 'warning');
+    else if (key === 'environment_required') location.href = 'functional-testing.html?tab=ft-environments';
+  });
+  byId('act-ai-exec').addEventListener('click', function () { openAiExecDialog(false); });
+  byId('ai-exec-close').addEventListener('click', closeAiExecDialog);
+  byId('ai-exec-cancel').addEventListener('click', closeAiExecDialog);
+  byId('ai-exec-dialog').addEventListener('click', function (e) {
+    if (e.target === byId('ai-exec-dialog')) closeAiExecDialog();
+  });
+  byId('ai-exec-start').addEventListener('click', function () {
+    if (byId('ai-exec-start').disabled) return;
+    closeAiExecDialog();
+    setBatchState('running');
+    toast('AI 执行已开始', 'success');
+  });
+  renderAiBatch();
 
   // ==================== 调整用例（CaseSelector 简化稿） ====================
   function collectCaseGroups() {
@@ -1208,6 +1530,7 @@
     hidePopover();
     if (!byId('order-dialog').hidden) closeOrderDialog();
     if (!byId('case-dialog').hidden) closeCaseDialog();
+    if (!byId('ai-exec-dialog').hidden) closeAiExecDialog();
     if (!byId('confirm-dialog').hidden) closeConfirm();
   });
 
