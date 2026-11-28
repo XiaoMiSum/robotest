@@ -168,6 +168,30 @@ describe('useMindmapYjs', () => {
       )
     })
 
+    it('桌面配置存在时 WebSocket 使用 serverOrigin', () => {
+      Object.defineProperty(window, 'electronBridge', {
+        configurable: true,
+        value: {
+          getRuntimeConfig: () => ({
+            serverOrigin: 'https://api.example.com',
+            publicOrigin: 'https://www.example.com',
+          }),
+        },
+      })
+      try {
+        const { sut } = makeSut()
+        sut.setupYjs('doc-123')
+        expect(WebsocketProvider).toHaveBeenCalledWith(
+          'wss://api.example.com/ws/documents',
+          'doc-123',
+          expect.anything(),
+          { params: { token: 'test-token' } },
+        )
+      } finally {
+        Reflect.deleteProperty(window, 'electronBridge')
+      }
+    })
+
     it('token 为 null 时传空字符串', () => {
       vi.mocked(getAccessToken).mockReturnValueOnce(null)
       const { sut } = makeSut()

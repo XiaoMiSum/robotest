@@ -1,4 +1,5 @@
 import { getContextHeaders, getAccessToken } from '@/services'
+import { resolveServerUrl } from '@/services/runtimeConfig'
 import { createSseFrameParser as createFrameParser, parseSseFrame as parseFrame } from '@/utils/sse'
 import type { AiAssistantSseEvent, AiAssistantSendMessagePayload } from '@/types'
 
@@ -87,7 +88,7 @@ export async function streamAssistantMessage(
 
   let response: Response
   try {
-    response = await fetch(`/api${path}`, {
+    response = await fetch(resolveServerUrl(`/api${path}`), {
       method: 'POST',
       headers,
       body: JSON.stringify(payload),

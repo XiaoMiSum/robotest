@@ -6,6 +6,7 @@
 import { ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { getAccessToken } from '@/services'
+import { resolveServerWebSocketUrl } from '@/services/runtimeConfig'
 import * as Y from 'yjs'
 import { WebsocketProvider } from 'y-websocket'
 import {
@@ -75,7 +76,7 @@ export function useMindmapYjs(
   function setupYjs(docId: string) {
     destroyYjs()
     ydoc = new Y.Doc()
-    const wsUrl = `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/ws/documents`
+    const wsUrl = resolveServerWebSocketUrl('/ws/documents')
     wsProvider = new WebsocketProvider(wsUrl, docId, ydoc, {
       params: { token: getAccessToken() ?? '' },
     })

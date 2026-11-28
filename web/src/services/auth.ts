@@ -1,5 +1,6 @@
 import axios from 'axios'
 import api from '@/services/index'
+import { resolveServerUrl } from '@/services/runtimeConfig'
 
 export async function fetchPermissions(): Promise<string[]> {
   return api.post('/auth/permissions') as unknown as Promise<string[]>
@@ -19,7 +20,7 @@ export async function revokeSession(
   accessToken: string | null,
   refreshToken: string | null,
 ): Promise<void> {
-  await axios.post('/api/auth/logout', null, {
+  await axios.post(resolveServerUrl('/api/auth/logout'), null, {
     headers: {
       ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
       ...(refreshToken ? { 'X-Refresh-Token': refreshToken } : {}),

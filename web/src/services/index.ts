@@ -1,8 +1,9 @@
 import axios, { type AxiosRequestConfig } from 'axios'
 import type { Result } from '@/types'
+import { resolveServerUrl } from '@/services/runtimeConfig'
 
 const api = axios.create({
-  baseURL: '/api',
+  baseURL: resolveServerUrl('/api'),
   timeout: 15000,
   headers: { 'Content-Type': 'application/json' },
 })
@@ -315,7 +316,7 @@ async function handleUnauthorized(
       if (current !== refreshToken) return
 
       // 刷新接口匿名可达（仅信任请求头中的 refresh token），直接调用且绕过拦截器，避免循环 401
-      const response = await axios.post<Result<unknown>>('/api/auth/refresh', null, {
+      const response = await axios.post<Result<unknown>>(resolveServerUrl('/api/auth/refresh'), null, {
         headers: { 'X-Refresh-Token': current },
       })
 
