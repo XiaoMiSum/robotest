@@ -155,8 +155,9 @@ ENV_SECRET_KEY
 
 - **CSRF**：认证仅依赖 `Authorization` Bearer Header，不依赖浏览器自动携带的认证 Cookie，因此全站默认不启用 CSRF——服务端安全链显式关闭（migoo 框架 `MiGooWebSecurityFilterChainConfiguration`），属决策而非疏漏；业务接口不得改用 Cookie 承载凭证。
 - **Cookie 场景**：若未来引入 Cookie 会话或双提交 Cookie，必须先更新本文，启用 CSRF 防护（同步令牌或双重提交）并重新评估 CORS 与同源约束，之后才可编码。
-- **CORS**：前端开发经 Vite 代理、生产为前后端同源部署，服务端不注册任何 CORS 配置，跨源响应默认不开放；确有跨源需求时必须使用明确 Origin 白名单，禁止生产使用 `*` Origin。
-- **公共接口**（登录、邀请、公开分享、WebSocket）：限流按 6.1 执行，Origin 约束按上述 CORS 白名单口径执行，一次性 Token 采用 DEC-007 方案 B（实现状态见第 9 节），并保留操作审计；WebSocket Origin 白名单已随 SEC-005 取消。
+- **CORS**：前端开发经 Vite 代理、生产为前后端同源部署，默认跨源响应不开放。受控桌面端直连 Server 时，白名单仅放行实测的精确 Origin `app://robotest`，并显式处理 `OPTIONS` 预检及实际请求头（`Content-Type`、`Authorization`、`X-Active-Workspace`、`X-Active-Project`）；不得放行 `*` 或 `null`，不得启用凭据模式。
+- **桌面端 CORS 例外**：范围为桌面应用经 HTTPS 访问的业务 HTTP 接口，不改变 Bearer 认证、会话刷新、上下文隔离和服务端授权；例外原因是 Electron 内置前端使用 `app://robotest` 协议，无法沿用同源部署。责任人为桌面端负责人；当桌面端改为代理同源或不再使用该协议时，必须移除该白名单。
+- **公共接口**（登录、邀请、公开分享、WebSocket）：限流按 6.1 执行，Origin 约束按上述 CORS 白名单口径执行，一次性 Token 采用 DEC-007 方案 B（实现状态见第 9 节），并保留操作审计；WebSocket Origin 白名单已随 SEC-005 取消， Runner 独立通道另按实时协议约束。
 
 ### 6.3 SSRF 和文件上传
 
@@ -246,6 +247,7 @@ changes
 | --- | --- | --- |
 | V1.0 | 2026-11-12 | 补建修改记录；Access/Refresh Token 存储位置调整为 `localStorage`，明确多标签页共享登录态、跨标签刷新单飞与登出同步约束 |
 | V1.0 | 2026-11-18 | 新增 §3.4 业务模块免 RBAC 权限码例外登记，明确 5 个业务模块不做权限码校验、保留成员归属隔离，管理域与隔离要求继续适用 |
+| V1.0 | 2026-11-28 | 明确受控桌面端的精确 HTTP CORS 白名单、预检请求头、例外责任人与失效条件；继续禁止通配 Origin、凭据模式和 WebSocket 白名单口径变更 |
 
 ---
 
