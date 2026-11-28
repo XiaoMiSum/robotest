@@ -1,0 +1,176 @@
+import type { ExecutionAction, PresetStep } from './action.js';
+import type { ActionParams } from './action.js';
+import type { Observation } from './observation.js';
+import type { ReasonCode } from './reason-code.js';
+import type { SessionErrorCode } from './session-error-code.js';
+
+export interface Frame<T extends string, P> {
+  type: T;
+  payload: P;
+  ts: string;
+}
+
+export type RunnerMode = 'desktop-hosted' | 'cli';
+
+export interface ExecParams {
+  viewport?: { width: number; height: number };
+  actionTimeout?: number;
+  allowEvaluate?: boolean;
+  readOnly?: boolean;
+}
+
+/** 缺省口径见详设 6.2：readOnly 缺省 false，allowEvaluate 缺省 false。 */
+export interface ResolvedExecParams {
+  viewport?: { width: number; height: number };
+  actionTimeout: number;
+  allowEvaluate: boolean;
+  readOnly: boolean;
+}
+
+export interface SessionStartPayload {
+  batchToken: string;
+  leaseTtlSec?: number;
+  caseCount: number;
+  originWhitelist: string[];
+  execParams: ExecParams;
+  /** 服务端下发的上传授权，Runner 视为不透明串，不解析不落盘。 */
+  uploadGrant?: string;
+  budgetSeq: number;
+}
+
+export interface ResolvedSessionStart {
+  batchToken: string;
+  leaseTtlSec: number;
+  caseCount: number;
+  originWhitelist: readonly string[];
+  execParams: ResolvedExecParams;
+  uploadGrant?: string;
+  budgetSeq: number;
+}
+
+export interface CredentialGrantPayload {
+  caseId: string;
+  expiresAt: string;
+  credentials: Record<string, string>;
+}
+
+export interface InitialActionsExecutePayload {
+  steps: PresetStep[];
+  presetSource: 'project' | 'environment';
+}
+
+export interface ActionExecutePayload {
+  action: ExecutionAction;
+  params: ActionParams;
+  budgetSeq: number;
+}
+
+export interface ObservePayload {
+  reason: 'stale' | 'verify' | 'manual';
+}
+
+export interface SessionEndPayload {
+  reason: 'done' | 'cancelled' | 'timeout';
+}
+
+export interface RegisterAckPayload {
+  runnerId: string;
+  owner: string | null;
+  protocolVersion: string;
+}
+
+export type ServerFrame =
+  | Frame<'register.ack', RegisterAckPayload>
+  | Frame<'session.start', SessionStartPayload>
+  | Frame<'credential.grant', CredentialGrantPayload>
+  | Frame<'initial_actions.execute', InitialActionsExecutePayload>
+  | Frame<'action.execute', ActionExecutePayload>
+  | Frame<'observe', ObservePayload>
+  | Frame<'session.end', SessionEndPayload>;
+
+export interface RegisterPayload {
+  mode: RunnerMode;
+  protocolVersion: string;
+  runnerId?: string;
+}
+
+/** 就绪摘要只含别名，不含密码原文（详设 3.2.2）。 */
+export interface ResolvedSummary {
+  accountAliases: string[];
+}
+
+export interface SessionReadyPayload {
+  resolved: ResolvedSummary;
+}
+
+export interface ActionResultPayload {
+  budgetSeq: number;
+  ok: boolean;
+  observation?: Observation;
+  reasonCode?: ReasonCode;
+  stale: boolean;
+  screenshotRef?: string;
+}
+
+export interface InitialActionsResultPayload {
+  ok: boolean;
+  failedStep?: number;
+  reasonCode?: ReasonCode;
+  observation?: Observation;
+}
+
+export interface ObserveResultPayload {
+  observation: Observation;
+  screenshotRef?: string;
+}
+
+export interface TrajectoryHintPayload {
+  kind: 'credential_leak';
+  masked: string;
+}
+
+export interface HeartbeatPayload {
+  runnerId: string;
+  status: 'idle' | 'busy';
+  caseIdx?: number;
+  stepIdx?: number;
+  actionSeq?: number;
+}
+
+export interface ErrorPayload {
+  code: SessionErrorCode;
+  message: string;
+}
+
+export type RunnerFrame =
+  | Frame<'register', RegisterPayload>
+  | Frame<'session.ready', SessionReadyPayload>
+  | Frame<'initial_actions.result', InitialActionsResultPayload>
+  | Frame<'action.result', ActionResultPayload>
+  | Frame<'observe.result', ObserveResultPayload>
+  | Frame<'trajectory.hint', TrajectoryHintPayload>
+  | Frame<'heartbeat', HeartbeatPayload>
+  | Frame<'error', ErrorPayload>
+  | Frame<'session.closed', Record<string, never>>;
+
+export const SERVER_FRAME_TYPES = [
+  'register.ack',
+  'session.start',
+  'credential.grant',
+  'initial_actions.execute',
+  'action.execute',
+  'observe',
+  'session.end',
+] as const;
+
+export const RUNNER_FRAME_TYPES = [
+  'register',
+  'session.ready',
+  'initial_actions.result',
+  'action.result',
+  'observe.result',
+  'trajectory.hint',
+  'heartbeat',
+  'error',
+  'session.closed',
+] as const;

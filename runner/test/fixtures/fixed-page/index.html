@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>RoboTest Runner 固定契约页</title>
+  </head>
+  <body>
+    <h1 data-testid="page-title" role="heading">订单管理</h1>
+
+    <form data-testid="login-form" role="form">
+      <label for="username">用户名</label>
+      <input id="username" data-testid="username" placeholder="请输入用户名" autocomplete="off" />
+      <label for="password">密码</label>
+      <input id="password" data-testid="password" type="password" placeholder="请输入密码" value="fixture-secret-value" />
+      <button data-testid="login-submit" type="button">登录</button>
+    </form>
+
+    <div data-testid="status" role="status">初始状态</div>
+    <ul data-testid="orders" role="list">
+      <li>订单 A</li>
+      <li>订单 B</li>
+    </ul>
+  </body>
+</html>

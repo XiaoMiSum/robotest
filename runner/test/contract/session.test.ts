@@ -1,0 +1,220 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import type { RunnerMode } from '../../src/protocol/frames.js';
+import { SessionController } from '../../src/session/controller.js';
+import { LoopbackChannel } from '../helpers/loopback-channel.js';
+import { serverFrame, sessionStart } from '../helpers/frames.js';
+import { makeObservation, StubExecutor } from '../helpers/stub-executor.js';
+
+const SECRET = 'correct-horse-battery';
+
+function create(mode: RunnerMode = 'cli') {
+  const channel = new LoopbackChannel();
+  const executor = new StubExecutor();
+  const controller = new SessionController(channel, executor, {
+    mode,
+    runnerId: 'runner-1',
+    now: () => Date.parse('2026-11-28T00:00:00.000Z'),
+  });
+  return { channel, executor, controller };
+}
+
+describe('会话帧契约（详设 3.1 / 3.2 / 4.5）', () => {
+  it('注册首帧只声明模式与协议版本，不携带凭据', () => {
+    const { channel, controller } = create();
+    controller.start();
+    const frame = channel.last();
+    assert.equal(frame?.type, 'register');
+    if (frame?.type === 'register') {
+      assert.equal(frame.payload.mode, 'cli');
+      assert.equal(frame.payload.protocolVersion, 'v1');
+      assert.equal(JSON.stringify(frame).includes('sharedKey'), false);
+    }
+    controller.stop();
+  });
+
+  it('session.start 校验通过后尽快回 session.ready，摘要不含密码', async () => {
+    const { channel, controller } = create();
+    await controller.handle(serverFrame('session.start', sessionStart()));
+    const frame = channel.last();
+    assert.equal(frame?.type, 'session.ready');
+    assert.equal(JSON.stringify(frame).includes(SECRET), false);
+  });
+
+  it('evaluate 默认关闭，回传 budgetSeq 原样带回', async () => {
+    const { channel, controller } = create();
+    await controller.handle(serverFrame('session.start', sessionStart()));
+    channel.clearSent();
+    await controller.handle(
+      serverFrame('action.execute', { action: 'evaluate', params: { source: 'document.title' }, budgetSeq: 5 }),
+    );
+    const frame = channel.last();
+    assert.equal(frame?.type, 'action.result');
+    if (frame?.type === 'action.result') {
+      assert.equal(frame.payload.ok, false);
+      assert.equal(frame.payload.budgetSeq, 5);
+      assert.equal(frame.payload.reasonCode, 'allow_evaluate_disabled');
+    }
+  });
+
+  it('readOnly=true 时 allowEvaluate=true 仍被强制关闭', async () => {
+    const { channel, controller } = create();
+    await controller.handle(
+      serverFrame('session.start', sessionStart({ execParams: { readOnly: true, allowEvaluate: true } })),
+    );
+    channel.clearSent();
+    await controller.handle(
+      serverFrame('action.execute', { action: 'evaluate', params: { source: 'document.title' }, budgetSeq: 6 }),
+    );
+    const frame = channel.last();
+    assert.equal(frame?.type, 'action.result');
+    if (frame?.type === 'action.result') assert.equal(frame.payload.reasonCode, 'allow_evaluate_disabled');
+  });
+
+  it('越界导航拒收并阻断后续动作', async () => {
+    const { channel, controller } = create();
+    await controller.handle(serverFrame('session.start', sessionStart()));
+    channel.clearSent();
+    await controller.handle(
+      serverFrame('action.execute', { action: 'navigate', params: { url: 'https://evil.example.net/' }, budgetSeq: 1 }),
+    );
+    const frame = channel.last();
+    assert.equal(frame?.type, 'action.result');
+    if (frame?.type === 'action.result') assert.equal(frame.payload.reasonCode, 'whitelist_violation');
+    channel.clearSent();
+    await controller.handle(
+      serverFrame('action.execute', { action: 'click', params: { ref: 'e1' }, budgetSeq: 2 }),
+    );
+    assert.equal(channel.sent().length, 0);
+  });
+
+  it('预置动作通道含 evaluate 即以 allowlist_violation 拒收', async () => {
+    const { channel, controller } = create();
+    await controller.handle(serverFrame('session.start', sessionStart()));
+    channel.clearSent();
+    await controller.handle(
+      serverFrame('initial_actions.execute', {
+        steps: [{ action: 'evaluate', params: { source: 'window.location' } }],
+        presetSource: 'project',
+      }),
+    );
+    const frame = channel.last();
+    assert.equal(frame?.type, 'initial_actions.result');
+    if (frame?.type === 'initial_actions.result') {
+      assert.equal(frame.payload.ok, false);
+      assert.equal(frame.payload.failedStep, 0);
+      assert.equal(frame.payload.reasonCode, 'allowlist_violation');
+    }
+  });
+
+  it('fill 占位符仅内存替换，明文不进回传帧', async () => {
+    const { channel, executor, controller } = create();
+    await controller.handle(serverFrame('session.start', sessionStart()));
+    await controller.handle(
+      serverFrame('credential.grant', {
+        caseId: 'case-1',
+        expiresAt: '2026-11-28T00:10:00.000Z',
+        credentials: { qaLogin: SECRET },
+      }),
+    );
+    channel.clearSent();
+    await controller.handle(
+      serverFrame('action.execute', { action: 'fill', params: { ref: 'e12', value: '{{qaLogin}}' }, budgetSeq: 3 }),
+    );
+    assert.equal(executor.calls.at(-1)?.params.value, SECRET);
+    assert.equal(executor.calls.at(-1)?.action, 'fill');
+    assert.equal(JSON.stringify(channel.sent()).includes(SECRET), false);
+  });
+
+  it('用例切换与过期立即清零旧凭据映射', async () => {
+    const { executor, controller } = create();
+    await controller.handle(serverFrame('session.start', sessionStart()));
+    await controller.handle(
+      serverFrame('credential.grant', {
+        caseId: 'case-1',
+        expiresAt: '2026-11-28T00:10:00.000Z',
+        credentials: { qaLogin: SECRET },
+      }),
+    );
+    await controller.handle(
+      serverFrame('credential.grant', {
+        caseId: 'case-2',
+        expiresAt: '2026-11-28T00:10:00.000Z',
+        credentials: { opsLogin: 'another-secret-1' },
+      }),
+    );
+    await controller.handle(
+      serverFrame('action.execute', { action: 'fill', params: { value: '{{qaLogin}}' }, budgetSeq: 1 }),
+    );
+    assert.equal(executor.calls.at(-1)?.params.value, '{{qaLogin}}');
+
+    await controller.handle(
+      serverFrame('credential.grant', {
+        caseId: 'case-3',
+        expiresAt: '2026-11-27T00:00:00.000Z',
+        credentials: { qaLogin: SECRET },
+      }),
+    );
+    await controller.handle(
+      serverFrame('action.execute', { action: 'fill', params: { value: '{{qaLogin}}' }, budgetSeq: 2 }),
+    );
+    assert.equal(executor.calls.at(-1)?.params.value, '{{qaLogin}}');
+  });
+
+  it('观察含明文凭据时留痕 trajectory.hint 并回传脱敏结果', async () => {
+    const { channel, executor, controller } = create();
+    executor.observation = makeObservation({
+      semantic: { pageType: 'form', toasts: [`token ${SECRET}`], dialogs: [] },
+    });
+    await controller.handle(serverFrame('session.start', sessionStart()));
+    await controller.handle(
+      serverFrame('credential.grant', {
+        caseId: 'case-1',
+        expiresAt: '2026-11-28T00:10:00.000Z',
+        credentials: { qaLogin: SECRET },
+      }),
+    );
+    channel.clearSent();
+    await controller.handle(serverFrame('observe', { reason: 'verify' }));
+    assert.ok(channel.sent().some((frame) => frame.type === 'trajectory.hint'));
+    const result = channel.sent().find((frame) => frame.type === 'observe.result');
+    assert.equal(JSON.stringify(result).includes(SECRET), false);
+  });
+
+  it('session.end 清凭据、回 session.closed 并停止后续执行', async () => {
+    const { channel, controller } = create();
+    await controller.handle(serverFrame('session.start', sessionStart()));
+    await controller.handle(
+      serverFrame('credential.grant', {
+        caseId: 'case-1',
+        expiresAt: '2026-11-28T00:10:00.000Z',
+        credentials: { qaLogin: SECRET },
+      }),
+    );
+    channel.clearSent();
+    await controller.handle(serverFrame('session.end', { reason: 'done' }));
+    assert.equal(channel.last()?.type, 'session.closed');
+    channel.clearSent();
+    await controller.handle(serverFrame('action.execute', { action: 'click', params: { ref: 'e1' }, budgetSeq: 1 }));
+    assert.equal(channel.sent().length, 0);
+  });
+
+  it('心跳携带实例标识与忙闲状态；错误帧消息脱敏', async () => {
+    const { channel, controller } = create();
+    await controller.handle(serverFrame('session.start', sessionStart()));
+    controller.heartbeat({ caseIdx: 1, stepIdx: 2, actionSeq: 3 });
+    const heartbeat = channel.last();
+    assert.equal(heartbeat?.type, 'heartbeat');
+    if (heartbeat?.type === 'heartbeat') {
+      assert.equal(heartbeat.payload.runnerId, 'runner-1');
+      assert.equal(heartbeat.payload.status, 'busy');
+    }
+    controller.sendError('BROWSER_CRASHED', 'Authorization: Bearer abcdefghijk');
+    const error = channel.last();
+    assert.equal(error?.type, 'error');
+    if (error?.type === 'error') {
+      assert.equal(error.payload.code, 'BROWSER_CRASHED');
+      assert.equal(error.payload.message.includes('Bearer ***'), true);
+    }
+  });
+});

@@ -1,0 +1,34 @@
+export interface ObservationElement {
+  ref: string;
+  depth: number;
+  text: string;
+  role: string;
+  name?: string;
+  placeholder?: string;
+  interactable?: boolean;
+}
+
+export interface ObservationTab {
+  handle: string;
+  url: string;
+  title: string;
+  active: boolean;
+}
+
+export interface ObservationSemantic {
+  pageType: string;
+  toasts: string[];
+  dialogs: string[];
+}
+
+/** 详设 3.2.3：观察对象统一结构，二进制截图不走帧、只以对象 key 引用。 */
+export interface Observation {
+  frameId: string;
+  url: string;
+  title: string;
+  semantic: ObservationSemantic;
+  tabs: ObservationTab[];
+  elements: ObservationElement[];
+  truncated: boolean;
+  screenshotRef?: string;
+}
