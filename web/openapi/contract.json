@@ -7,7 +7,7 @@
   },
   "servers": [
     {
-      "url": "http://localhost:58080",
+      "url": "http://127.0.0.1:58081",
       "description": "Generated server url"
     }
   ],
@@ -1425,12 +1425,190 @@
         }
       }
     },
+    "/api/project/ft-preset-actions": {
+      "get": {
+        "tags": [
+          "ft-preset-actions-controller"
+        ],
+        "operationId": "get",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultFtPresetActionsRespDTO"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "ft-preset-actions-controller"
+        ],
+        "operationId": "save",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FtPresetActionsSaveReqDTO"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultBoolean"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/project/ft-environments/{id}": {
+      "get": {
+        "tags": [
+          "ft-environment-controller"
+        ],
+        "operationId": "detail_2",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultFtEnvironmentDetailRespDTO"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "ft-environment-controller"
+        ],
+        "operationId": "update_4",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FtEnvironmentSaveReqDTO"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultFtEnvironmentDetailRespDTO"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "ft-environment-controller"
+        ],
+        "operationId": "delete_4",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultBoolean"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/project/ft-environments/{id}/default": {
+      "put": {
+        "tags": [
+          "ft-environment-controller"
+        ],
+        "operationId": "setDefault",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultBoolean"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/project/environments/{id}": {
       "get": {
         "tags": [
           "api-environment-controller"
         ],
-        "operationId": "detail_2",
+        "operationId": "detail_3",
         "parameters": [
           {
             "name": "id",
@@ -1459,7 +1637,7 @@
         "tags": [
           "api-environment-controller"
         ],
-        "operationId": "update_4",
+        "operationId": "update_5",
         "parameters": [
           {
             "name": "id",
@@ -1498,7 +1676,7 @@
         "tags": [
           "api-environment-controller"
         ],
-        "operationId": "delete_4",
+        "operationId": "delete_5",
         "parameters": [
           {
             "name": "id",
@@ -1568,7 +1746,7 @@
         "tags": [
           "api-debug-controller"
         ],
-        "operationId": "delete_5",
+        "operationId": "delete_6",
         "parameters": [
           {
             "name": "id",
@@ -1599,7 +1777,7 @@
         "tags": [
           "common-component-controller"
         ],
-        "operationId": "update_5",
+        "operationId": "update_6",
         "parameters": [
           {
             "name": "id",
@@ -1638,7 +1816,7 @@
         "tags": [
           "common-component-controller"
         ],
-        "operationId": "delete_6",
+        "operationId": "delete_7",
         "parameters": [
           {
             "name": "id",
@@ -1879,7 +2057,7 @@
         "tags": [
           "api-scene-controller"
         ],
-        "operationId": "update_6",
+        "operationId": "update_7",
         "parameters": [
           {
             "name": "id",
@@ -1918,7 +2096,7 @@
         "tags": [
           "api-scene-controller"
         ],
-        "operationId": "delete_7",
+        "operationId": "delete_8",
         "parameters": [
           {
             "name": "id",
@@ -2196,7 +2374,7 @@
         "tags": [
           "AI 全局配置"
         ],
-        "operationId": "get",
+        "operationId": "get_1",
         "responses": {
           "200": {
             "description": "OK",
@@ -2214,7 +2392,7 @@
         "tags": [
           "AI 全局配置"
         ],
-        "operationId": "update_7",
+        "operationId": "update_8",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2272,7 +2450,7 @@
         "tags": [
           "AI 场景提示词"
         ],
-        "operationId": "save",
+        "operationId": "save_1",
         "parameters": [
           {
             "name": "scene",
@@ -2312,7 +2490,7 @@
         "tags": [
           "AI 模型配置"
         ],
-        "operationId": "update_8",
+        "operationId": "update_9",
         "parameters": [
           {
             "name": "modelId",
@@ -2351,7 +2529,7 @@
         "tags": [
           "AI 模型配置"
         ],
-        "operationId": "delete_8",
+        "operationId": "delete_9",
         "parameters": [
           {
             "name": "modelId",
@@ -2382,7 +2560,7 @@
         "tags": [
           "AI 向量配置"
         ],
-        "operationId": "get_1",
+        "operationId": "get_2",
         "responses": {
           "200": {
             "description": "OK",
@@ -2400,7 +2578,7 @@
         "tags": [
           "AI 向量配置"
         ],
-        "operationId": "save_1",
+        "operationId": "save_2",
         "requestBody": {
           "content": {
             "application/json": {
@@ -4662,7 +4840,7 @@
         "tags": [
           "api-git-repo-controller"
         ],
-        "operationId": "get_2",
+        "operationId": "get_3",
         "responses": {
           "200": {
             "description": "OK",
@@ -4901,12 +5079,60 @@
         }
       }
     },
+    "/api/project/ft-environments": {
+      "get": {
+        "tags": [
+          "ft-environment-controller"
+        ],
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultListFtEnvironmentListItemRespDTO"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "ft-environment-controller"
+        ],
+        "operationId": "create_4",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FtEnvironmentSaveReqDTO"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultFtEnvironmentDetailRespDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/project/environments": {
       "get": {
         "tags": [
           "api-environment-controller"
         ],
-        "operationId": "list",
+        "operationId": "list_1",
         "parameters": [
           {
             "name": "keyword",
@@ -4934,7 +5160,7 @@
         "tags": [
           "api-environment-controller"
         ],
-        "operationId": "create_4",
+        "operationId": "create_5",
         "requestBody": {
           "content": {
             "application/json": {
@@ -5166,7 +5392,7 @@
         "tags": [
           "common-component-controller"
         ],
-        "operationId": "list_1",
+        "operationId": "list_2",
         "parameters": [
           {
             "name": "pageParam",
@@ -5226,7 +5452,7 @@
         "tags": [
           "common-component-controller"
         ],
-        "operationId": "create_5",
+        "operationId": "create_6",
         "requestBody": {
           "content": {
             "application/json": {
@@ -5549,7 +5775,7 @@
         "tags": [
           "api-scene-controller"
         ],
-        "operationId": "create_6",
+        "operationId": "create_7",
         "requestBody": {
           "content": {
             "application/json": {
@@ -6419,7 +6645,7 @@
         "tags": [
           "AI 模型配置"
         ],
-        "operationId": "list_2",
+        "operationId": "list_3",
         "responses": {
           "200": {
             "description": "OK",
@@ -6437,7 +6663,7 @@
         "tags": [
           "AI 模型配置"
         ],
-        "operationId": "create_7",
+        "operationId": "create_8",
         "requestBody": {
           "content": {
             "application/json": {
@@ -7306,7 +7532,7 @@
         "tags": [
           "api-environment-controller"
         ],
-        "operationId": "setDefault",
+        "operationId": "setDefault_1",
         "parameters": [
           {
             "name": "id",
@@ -8208,7 +8434,7 @@
         "tags": [
           "api-report-controller"
         ],
-        "operationId": "detail_3",
+        "operationId": "detail_4",
         "parameters": [
           {
             "name": "id",
@@ -8237,7 +8463,7 @@
         "tags": [
           "api-report-controller"
         ],
-        "operationId": "delete_9",
+        "operationId": "delete_10",
         "parameters": [
           {
             "name": "id",
@@ -9245,7 +9471,7 @@
         "tags": [
           "AI 场景提示词"
         ],
-        "operationId": "list_3",
+        "operationId": "list_4",
         "responses": {
           "200": {
             "description": "OK",
@@ -9589,7 +9815,7 @@
         "tags": [
           "file-controller"
         ],
-        "operationId": "delete_10",
+        "operationId": "delete_11",
         "parameters": [
           {
             "name": "id",
@@ -10353,8 +10579,9 @@
             "type": "string",
             "format": "date-time"
           },
-          "environment": {
-            "type": "string"
+          "environmentId": {
+            "type": "string",
+            "format": "uuid"
           },
           "requirementIds": {
             "type": "array",
@@ -10412,7 +10639,7 @@
             "type": "string"
           },
           "environment": {
-            "type": "string"
+            "$ref": "#/components/schemas/TestPlanEnvironmentRespDTO"
           },
           "startTime": {
             "type": "string",
@@ -10441,6 +10668,21 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "TestPlanEnvironmentRespDTO": {
+        "type": "object",
+        "properties": {
+          "environmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "environmentName": {
+            "type": "string"
+          },
+          "legacyEnvironmentText": {
+            "type": "string"
           }
         }
       },
@@ -10802,6 +11044,298 @@
           "name",
           "script"
         ]
+      },
+      "FtPresetActionDTO": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "minLength": 1
+          },
+          "params": {
+            "type": "object",
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "FtPresetActionsSaveReqDTO": {
+        "type": "object",
+        "properties": {
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FtPresetActionDTO"
+            }
+          }
+        }
+      },
+      "AccountReqDTO": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "alias": {
+            "type": "string",
+            "minLength": 1
+          },
+          "password": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "alias"
+        ]
+      },
+      "EntryUrlReqDTO": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "url": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "name",
+          "url"
+        ]
+      },
+      "ExecParamsReqDTO": {
+        "type": "object",
+        "properties": {
+          "viewport": {
+            "$ref": "#/components/schemas/ViewportReqDTO"
+          },
+          "actionTimeoutMs": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "allowEvaluate": {
+            "type": "boolean"
+          },
+          "readOnly": {
+            "type": "boolean"
+          }
+        }
+      },
+      "FtEnvironmentSaveReqDTO": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string"
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "entryUrls": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EntryUrlReqDTO"
+            }
+          },
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountReqDTO"
+            }
+          },
+          "dataState": {
+            "type": "string"
+          },
+          "tips": {
+            "type": "string"
+          },
+          "presetMode": {
+            "type": "string"
+          },
+          "initialActions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FtPresetActionDTO"
+            }
+          },
+          "execParams": {
+            "$ref": "#/components/schemas/ExecParamsReqDTO"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "ViewportReqDTO": {
+        "type": "object",
+        "properties": {
+          "width": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "height": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "AccountInfo": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "alias": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "passwordSet": {
+            "type": "boolean"
+          }
+        }
+      },
+      "EntryUrl": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      },
+      "ExecParams": {
+        "type": "object",
+        "properties": {
+          "viewport": {
+            "$ref": "#/components/schemas/Viewport"
+          },
+          "actionTimeoutMs": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "allowEvaluate": {
+            "type": "boolean"
+          },
+          "readOnly": {
+            "type": "boolean"
+          }
+        }
+      },
+      "FtEnvironmentDetailRespDTO": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "entryUrls": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EntryUrl"
+            }
+          },
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountInfo"
+            }
+          },
+          "dataState": {
+            "type": "string"
+          },
+          "tips": {
+            "type": "string"
+          },
+          "presetMode": {
+            "type": "string"
+          },
+          "initialActions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PresetAction"
+            }
+          },
+          "execParams": {
+            "$ref": "#/components/schemas/ExecParams"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PresetAction": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "params": {
+            "type": "object",
+            "additionalProperties": {}
+          }
+        }
+      },
+      "ResultFtEnvironmentDetailRespDTO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "data": {
+            "$ref": "#/components/schemas/FtEnvironmentDetailRespDTO"
+          },
+          "msg": {
+            "type": "string"
+          }
+        }
+      },
+      "Viewport": {
+        "type": "object",
+        "properties": {
+          "width": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "height": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
       },
       "ApiEnvironmentSaveReqDTO": {
         "type": "object",
@@ -12494,8 +13028,9 @@
             "type": "string",
             "format": "date-time"
           },
-          "environment": {
-            "type": "string"
+          "environmentId": {
+            "type": "string",
+            "format": "uuid"
           },
           "requirementIds": {
             "type": "array",
@@ -16807,7 +17342,7 @@
             "type": "string"
           },
           "environment": {
-            "type": "string"
+            "$ref": "#/components/schemas/TestPlanEnvironmentRespDTO"
           },
           "startTime": {
             "type": "string",
@@ -16881,6 +17416,10 @@
             "format": "int64"
           },
           "untested": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "skipped": {
             "type": "integer",
             "format": "int64"
           },
@@ -17548,6 +18087,87 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ApiBuiltinFunctionGroupRespDTO"
+            }
+          },
+          "msg": {
+            "type": "string"
+          }
+        }
+      },
+      "FtPresetActionsRespDTO": {
+        "type": "object",
+        "properties": {
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PresetAction"
+            }
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ResultFtPresetActionsRespDTO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "data": {
+            "$ref": "#/components/schemas/FtPresetActionsRespDTO"
+          },
+          "msg": {
+            "type": "string"
+          }
+        }
+      },
+      "FtEnvironmentListItemRespDTO": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string"
+          },
+          "entryCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "accountCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "presetMode": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ResultListFtEnvironmentListItemRespDTO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FtEnvironmentListItemRespDTO"
             }
           },
           "msg": {

@@ -340,7 +340,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/project/environments/{id}": {
+    "/api/project/ft-preset-actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get"];
+        put: operations["save"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/project/ft-environments/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -356,6 +372,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/project/ft-environments/{id}/default": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["setDefault"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/project/environments/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["detail_3"];
+        put: operations["update_5"];
+        post?: never;
+        delete: operations["delete_5"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/project/debug-records/{id}": {
         parameters: {
             query?: never;
@@ -366,7 +414,7 @@ export interface paths {
         get?: never;
         put: operations["rename"];
         post?: never;
-        delete: operations["delete_5"];
+        delete: operations["delete_6"];
         options?: never;
         head?: never;
         patch?: never;
@@ -380,9 +428,9 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put: operations["update_5"];
+        put: operations["update_6"];
         post?: never;
-        delete: operations["delete_6"];
+        delete: operations["delete_7"];
         options?: never;
         head?: never;
         patch?: never;
@@ -444,9 +492,9 @@ export interface paths {
             cookie?: never;
         };
         get: operations["getDetail"];
-        put: operations["update_6"];
+        put: operations["update_7"];
         post?: never;
-        delete: operations["delete_7"];
+        delete: operations["delete_8"];
         options?: never;
         head?: never;
         patch?: never;
@@ -523,8 +571,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["get"];
-        put: operations["update_7"];
+        get: operations["get_1"];
+        put: operations["update_8"];
         post?: never;
         delete?: never;
         options?: never;
@@ -540,7 +588,7 @@ export interface paths {
             cookie?: never;
         };
         get: operations["getDetail_1"];
-        put: operations["save"];
+        put: operations["save_1"];
         post?: never;
         delete?: never;
         options?: never;
@@ -556,9 +604,9 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put: operations["update_8"];
+        put: operations["update_9"];
         post?: never;
-        delete: operations["delete_8"];
+        delete: operations["delete_9"];
         options?: never;
         head?: never;
         patch?: never;
@@ -571,8 +619,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["get_1"];
-        put: operations["save_1"];
+        get: operations["get_2"];
+        put: operations["save_2"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1307,7 +1355,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["get_2"];
+        get: operations["get_3"];
         put?: never;
         post: operations["create_3"];
         delete?: never;
@@ -1396,7 +1444,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/project/environments": {
+    "/api/project/ft-environments": {
         parameters: {
             query?: never;
             header?: never;
@@ -1406,6 +1454,22 @@ export interface paths {
         get: operations["list"];
         put?: never;
         post: operations["create_4"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/project/environments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_1"];
+        put?: never;
+        post: operations["create_5"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1499,9 +1563,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_1"];
+        get: operations["list_2"];
         put?: never;
-        post: operations["create_5"];
+        post: operations["create_6"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1549,7 +1613,7 @@ export interface paths {
         };
         get: operations["fetchPage"];
         put?: never;
-        post: operations["create_6"];
+        post: operations["create_7"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1883,9 +1947,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_2"];
+        get: operations["list_3"];
         put?: never;
-        post: operations["create_7"];
+        post: operations["create_8"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2149,7 +2213,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch: operations["setDefault"];
+        patch: operations["setDefault_1"];
         trace?: never;
     };
     "/api/project/components/{id}/toggle": {
@@ -2511,10 +2575,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["detail_3"];
+        get: operations["detail_4"];
         put?: never;
         post?: never;
-        delete: operations["delete_9"];
+        delete: operations["delete_10"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2995,7 +3059,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list_3"];
+        get: operations["list_4"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3158,7 +3222,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        delete: operations["delete_10"];
+        delete: operations["delete_11"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3431,7 +3495,8 @@ export interface components {
             startTime?: string;
             /** Format: date-time */
             endTime?: string;
-            environment?: string;
+            /** Format: uuid */
+            environmentId?: string;
             requirementIds?: string[];
             replan?: boolean;
         };
@@ -3452,7 +3517,7 @@ export interface components {
             name?: string;
             description?: string;
             status?: string;
-            environment?: string;
+            environment?: components["schemas"]["TestPlanEnvironmentRespDTO"];
             /** Format: date-time */
             startTime?: string;
             /** Format: date-time */
@@ -3462,6 +3527,12 @@ export interface components {
             requirementIds?: string[];
             /** Format: date-time */
             createdAt?: string;
+        };
+        TestPlanEnvironmentRespDTO: {
+            /** Format: uuid */
+            environmentId?: string;
+            environmentName?: string;
+            legacyEnvironmentText?: string;
         };
         TestPlanCasesUpdateReqDTO: {
             selectedNodes: components["schemas"]["SelectedNode"][];
@@ -3580,6 +3651,105 @@ export interface components {
             paramsDesc?: string;
             script: string;
             scope?: string;
+        };
+        FtPresetActionDTO: {
+            action: string;
+            params?: {
+                [key: string]: unknown;
+            };
+        };
+        FtPresetActionsSaveReqDTO: {
+            steps?: components["schemas"]["FtPresetActionDTO"][];
+        };
+        AccountReqDTO: {
+            username?: string;
+            alias: string;
+            password?: string;
+            role?: string;
+            note?: string;
+        };
+        EntryUrlReqDTO: {
+            name: string;
+            url: string;
+        };
+        ExecParamsReqDTO: {
+            viewport?: components["schemas"]["ViewportReqDTO"];
+            /** Format: int32 */
+            actionTimeoutMs?: number;
+            allowEvaluate?: boolean;
+            readOnly?: boolean;
+        };
+        FtEnvironmentSaveReqDTO: {
+            name: string;
+            description?: string;
+            isDefault?: boolean;
+            entryUrls?: components["schemas"]["EntryUrlReqDTO"][];
+            accounts?: components["schemas"]["AccountReqDTO"][];
+            dataState?: string;
+            tips?: string;
+            presetMode?: string;
+            initialActions?: components["schemas"]["FtPresetActionDTO"][];
+            execParams?: components["schemas"]["ExecParamsReqDTO"];
+        };
+        ViewportReqDTO: {
+            /** Format: int32 */
+            width?: number;
+            /** Format: int32 */
+            height?: number;
+        };
+        AccountInfo: {
+            username?: string;
+            alias?: string;
+            role?: string;
+            note?: string;
+            passwordSet?: boolean;
+        };
+        EntryUrl: {
+            name?: string;
+            url?: string;
+        };
+        ExecParams: {
+            viewport?: components["schemas"]["Viewport"];
+            /** Format: int32 */
+            actionTimeoutMs?: number;
+            allowEvaluate?: boolean;
+            readOnly?: boolean;
+        };
+        FtEnvironmentDetailRespDTO: {
+            /** Format: uuid */
+            id?: string;
+            name?: string;
+            description?: string;
+            isDefault?: boolean;
+            entryUrls?: components["schemas"]["EntryUrl"][];
+            accounts?: components["schemas"]["AccountInfo"][];
+            dataState?: string;
+            tips?: string;
+            presetMode?: string;
+            initialActions?: components["schemas"]["PresetAction"][];
+            execParams?: components["schemas"]["ExecParams"];
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: date-time */
+            updatedAt?: string;
+        };
+        PresetAction: {
+            action?: string;
+            params?: {
+                [key: string]: unknown;
+            };
+        };
+        ResultFtEnvironmentDetailRespDTO: {
+            /** Format: int32 */
+            code?: number;
+            data?: components["schemas"]["FtEnvironmentDetailRespDTO"];
+            msg?: string;
+        };
+        Viewport: {
+            /** Format: int32 */
+            width?: number;
+            /** Format: int32 */
+            height?: number;
         };
         ApiEnvironmentSaveReqDTO: {
             name: string;
@@ -4154,7 +4324,8 @@ export interface components {
             startTime?: string;
             /** Format: date-time */
             endTime?: string;
-            environment?: string;
+            /** Format: uuid */
+            environmentId?: string;
             requirementIds?: string[];
             selectedNodes?: components["schemas"]["SelectedNode"][];
         };
@@ -5766,7 +5937,7 @@ export interface components {
             id?: string;
             name?: string;
             status?: string;
-            environment?: string;
+            environment?: components["schemas"]["TestPlanEnvironmentRespDTO"];
             /** Format: date-time */
             startTime?: string;
             /** Format: date-time */
@@ -5802,6 +5973,8 @@ export interface components {
             blocked?: number;
             /** Format: int64 */
             untested?: number;
+            /** Format: int64 */
+            skipped?: number;
             /** Format: double */
             progressPercent?: number;
         };
@@ -6066,6 +6239,37 @@ export interface components {
             /** Format: int32 */
             code?: number;
             data?: components["schemas"]["ApiBuiltinFunctionGroupRespDTO"][];
+            msg?: string;
+        };
+        FtPresetActionsRespDTO: {
+            steps?: components["schemas"]["PresetAction"][];
+            /** Format: date-time */
+            updatedAt?: string;
+        };
+        ResultFtPresetActionsRespDTO: {
+            /** Format: int32 */
+            code?: number;
+            data?: components["schemas"]["FtPresetActionsRespDTO"];
+            msg?: string;
+        };
+        FtEnvironmentListItemRespDTO: {
+            /** Format: uuid */
+            id?: string;
+            name?: string;
+            isDefault?: boolean;
+            description?: string;
+            /** Format: int32 */
+            entryCount?: number;
+            /** Format: int32 */
+            accountCount?: number;
+            presetMode?: string;
+            /** Format: date-time */
+            updatedAt?: string;
+        };
+        ResultListFtEnvironmentListItemRespDTO: {
+            /** Format: int32 */
+            code?: number;
+            data?: components["schemas"]["FtEnvironmentListItemRespDTO"][];
             msg?: string;
         };
         ApiEnvironmentListItemRespDTO: {
@@ -8090,7 +8294,143 @@ export interface operations {
             };
         };
     };
+    get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ResultFtPresetActionsRespDTO"];
+                };
+            };
+        };
+    };
+    save: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FtPresetActionsSaveReqDTO"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ResultBoolean"];
+                };
+            };
+        };
+    };
     detail_2: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ResultFtEnvironmentDetailRespDTO"];
+                };
+            };
+        };
+    };
+    update_4: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FtEnvironmentSaveReqDTO"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ResultFtEnvironmentDetailRespDTO"];
+                };
+            };
+        };
+    };
+    delete_4: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ResultBoolean"];
+                };
+            };
+        };
+    };
+    setDefault: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ResultBoolean"];
+                };
+            };
+        };
+    };
+    detail_3: {
         parameters: {
             query?: never;
             header?: never;
@@ -8112,7 +8452,7 @@ export interface operations {
             };
         };
     };
-    update_4: {
+    update_5: {
         parameters: {
             query?: never;
             header?: never;
@@ -8138,7 +8478,7 @@ export interface operations {
             };
         };
     };
-    delete_4: {
+    delete_5: {
         parameters: {
             query?: never;
             header?: never;
@@ -8186,7 +8526,7 @@ export interface operations {
             };
         };
     };
-    delete_5: {
+    delete_6: {
         parameters: {
             query?: never;
             header?: never;
@@ -8208,7 +8548,7 @@ export interface operations {
             };
         };
     };
-    update_5: {
+    update_6: {
         parameters: {
             query?: never;
             header?: never;
@@ -8234,7 +8574,7 @@ export interface operations {
             };
         };
     };
-    delete_6: {
+    delete_7: {
         parameters: {
             query?: never;
             header?: never;
@@ -8400,7 +8740,7 @@ export interface operations {
             };
         };
     };
-    update_6: {
+    update_7: {
         parameters: {
             query?: never;
             header?: never;
@@ -8426,7 +8766,7 @@ export interface operations {
             };
         };
     };
-    delete_7: {
+    delete_8: {
         parameters: {
             query?: never;
             header?: never;
@@ -8598,7 +8938,7 @@ export interface operations {
             };
         };
     };
-    get: {
+    get_1: {
         parameters: {
             query?: never;
             header?: never;
@@ -8618,7 +8958,7 @@ export interface operations {
             };
         };
     };
-    update_7: {
+    update_8: {
         parameters: {
             query?: never;
             header?: never;
@@ -8664,7 +9004,7 @@ export interface operations {
             };
         };
     };
-    save: {
+    save_1: {
         parameters: {
             query?: never;
             header?: never;
@@ -8690,7 +9030,7 @@ export interface operations {
             };
         };
     };
-    update_8: {
+    update_9: {
         parameters: {
             query?: never;
             header?: never;
@@ -8716,7 +9056,7 @@ export interface operations {
             };
         };
     };
-    delete_8: {
+    delete_9: {
         parameters: {
             query?: never;
             header?: never;
@@ -8738,7 +9078,7 @@ export interface operations {
             };
         };
     };
-    get_1: {
+    get_2: {
         parameters: {
             query?: never;
             header?: never;
@@ -8758,7 +9098,7 @@ export interface operations {
             };
         };
     };
-    save_1: {
+    save_2: {
         parameters: {
             query?: never;
             header?: never;
@@ -10283,7 +10623,7 @@ export interface operations {
             };
         };
     };
-    get_2: {
+    get_3: {
         parameters: {
             query?: never;
             header?: never;
@@ -10469,6 +10809,50 @@ export interface operations {
     };
     list: {
         parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ResultListFtEnvironmentListItemRespDTO"];
+                };
+            };
+        };
+    };
+    create_4: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FtEnvironmentSaveReqDTO"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ResultFtEnvironmentDetailRespDTO"];
+                };
+            };
+        };
+    };
+    list_1: {
+        parameters: {
             query?: {
                 keyword?: string;
             };
@@ -10489,7 +10873,7 @@ export interface operations {
             };
         };
     };
-    create_4: {
+    create_5: {
         parameters: {
             query?: never;
             header?: never;
@@ -10644,7 +11028,7 @@ export interface operations {
             };
         };
     };
-    list_1: {
+    list_2: {
         parameters: {
             query: {
                 pageParam: components["schemas"]["PageParam"];
@@ -10670,7 +11054,7 @@ export interface operations {
             };
         };
     };
-    create_5: {
+    create_6: {
         parameters: {
             query?: never;
             header?: never;
@@ -10828,7 +11212,7 @@ export interface operations {
             };
         };
     };
-    create_6: {
+    create_7: {
         parameters: {
             query?: never;
             header?: never;
@@ -11433,7 +11817,7 @@ export interface operations {
             };
         };
     };
-    list_2: {
+    list_3: {
         parameters: {
             query?: never;
             header?: never;
@@ -11453,7 +11837,7 @@ export interface operations {
             };
         };
     };
-    create_7: {
+    create_8: {
         parameters: {
             query?: never;
             header?: never;
@@ -12015,7 +12399,7 @@ export interface operations {
             };
         };
     };
-    setDefault: {
+    setDefault_1: {
         parameters: {
             query?: never;
             header?: never;
@@ -12580,7 +12964,7 @@ export interface operations {
             };
         };
     };
-    detail_3: {
+    detail_4: {
         parameters: {
             query?: never;
             header?: never;
@@ -12602,7 +12986,7 @@ export interface operations {
             };
         };
     };
-    delete_9: {
+    delete_10: {
         parameters: {
             query?: never;
             header?: never;
@@ -13274,7 +13658,7 @@ export interface operations {
             };
         };
     };
-    list_3: {
+    list_4: {
         parameters: {
             query?: never;
             header?: never;
@@ -13503,7 +13887,7 @@ export interface operations {
             };
         };
     };
-    delete_10: {
+    delete_11: {
         parameters: {
             query?: never;
             header?: never;
