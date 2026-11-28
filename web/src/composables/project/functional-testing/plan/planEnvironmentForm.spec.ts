@@ -78,6 +78,7 @@ describe('planEnvironmentForm', () => {
     expect(showEnvironmentCreateEntry(false, '', 0)).toBe(false)
     expect(showEnvironmentCreateEntry(true, '网络错误', 0)).toBe(false)
     expect(showEnvironmentCreateEntry(true, '', 1)).toBe(false)
+    expect(showEnvironmentCreateEntry(true, '', 0, true)).toBe(false)
     expect(showEnvironmentCreateEntry(true, '', 0)).toBe(true)
   })
 

@@ -22,8 +22,9 @@ export function showEnvironmentCreateEntry(
   loaded: boolean,
   loadError: string,
   optionCount: number,
+  loading = false,
 ): boolean {
-  return loaded && !loadError && optionCount === 0
+  return loaded && !loadError && !loading && optionCount === 0
 }
 
 /** 下拉提示只说明缺口，历史文本不自动选中任何环境（原型 c-env-hint / e-env-hint） */

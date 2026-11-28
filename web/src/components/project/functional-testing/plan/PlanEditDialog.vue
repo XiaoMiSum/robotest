@@ -30,6 +30,7 @@ const { memberOptions, loadMemberOptions } = useMemberOptions()
 const {
   options: environmentOptions,
   loaded: environmentLoaded,
+  loading: environmentLoading,
   loadError: environmentLoadError,
   loadEnvironmentOptions,
 } = usePlanEnvironmentOptions()
@@ -39,6 +40,7 @@ const canGoCreateEnvironment = computed(() =>
     environmentLoaded.value,
     environmentLoadError.value,
     environmentOptions.value.length,
+    environmentLoading.value,
   ),
 )
 

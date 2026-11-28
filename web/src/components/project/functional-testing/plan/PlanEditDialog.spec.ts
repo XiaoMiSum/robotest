@@ -17,7 +17,7 @@ describe('PlanEditDialog environment binding', () => {
 
   it('无环境去创建只在加载成功且确实为空时出现，失败给重试', () => {
     expect(dialogSource).toContain(
-      'showEnvironmentCreateEntry(\n    environmentLoaded.value,\n    environmentLoadError.value,\n    environmentOptions.value.length,\n  )',
+      'showEnvironmentCreateEntry(\n    environmentLoaded.value,\n    environmentLoadError.value,\n    environmentOptions.value.length,\n    environmentLoading.value,\n  )',
     )
     expect(dialogSource).toContain('v-if="environmentLoadError"')
     expect(dialogSource).toContain('@click="loadEnvironmentOptions">重试')
