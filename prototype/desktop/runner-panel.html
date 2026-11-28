@@ -1,0 +1,696 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>桌面版 · 设置 / 执行端 · RoboTest</title>
+<link rel="stylesheet" href="../assets/tokens.css">
+<link rel="stylesheet" href="../assets/base.css">
+<link rel="stylesheet" href="../assets/ux.css">
+<style>
+  /* 演示控件与产品模拟分区：避免把原型开关误认为产品功能 */
+  .demo-bar {
+    max-width: 1180px;
+    margin: var(--float-gap) auto 0;
+    padding: 16px 20px;
+    background: var(--n-900);
+    color: #fff;
+    border-radius: var(--radius-xl);
+    box-shadow: var(--shadow-md);
+  }
+  .demo-bar__head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .demo-bar__badge {
+    font-size: var(--font-size-2xs);
+    letter-spacing: 0.04em;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+  }
+  .demo-bar__title { margin: 0; font-size: var(--font-size-lg); font-weight: 650; }
+  .demo-bar__hint { margin: 8px 0 0; font-size: var(--font-size-xs); color: rgba(255, 255, 255, 0.66); line-height: 1.6; }
+  .demo-bar__row { display: flex; gap: 16px 24px; flex-wrap: wrap; margin-top: 14px; }
+  .demo-bar__group { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .demo-bar__label { font-size: var(--font-size-xs); color: rgba(255, 255, 255, 0.6); }
+  .demo-choices { display: flex; gap: 6px; flex-wrap: wrap; }
+  .demo-choice {
+    padding: 5px 10px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: var(--radius-md);
+    background: rgba(255, 255, 255, 0.07);
+    color: rgba(255, 255, 255, 0.86);
+    font-family: inherit;
+    font-size: var(--font-size-sm);
+    cursor: pointer;
+    transition: background var(--transition-fast), color var(--transition-fast);
+  }
+  .demo-choice:hover { background: rgba(255, 255, 255, 0.16); color: #fff; }
+  .demo-choice[aria-pressed="true"] { background: #fff; color: var(--n-900); font-weight: 600; }
+  .demo-choice:focus-visible,
+  .btn:focus-visible,
+  .settings-tab:focus-visible,
+  .drawer__close:focus-visible,
+  .dialog__close:focus-visible {
+    outline: 2px solid var(--brand-500);
+    outline-offset: 2px;
+  }
+
+  /* 虚线框仅用于原型分区，不属于产品视觉 */
+  .product-frame {
+    max-width: 1180px;
+    margin: var(--block-gap) auto;
+    padding: 18px;
+    background: var(--n-100);
+    border: 1px dashed var(--n-300);
+    border-radius: var(--radius-xl);
+  }
+  .product-frame__label { margin-bottom: 10px; font-size: var(--font-size-xs); color: var(--n-500); }
+  .desktop-window {
+    min-height: 560px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--n-0);
+    border: 1px solid var(--n-200);
+    border-radius: var(--radius-xl);
+    box-shadow: var(--shadow-float);
+  }
+  .appbar {
+    height: var(--header-height);
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 0 18px;
+    background: var(--shell-bg);
+    border-bottom: 1px solid var(--shell-border);
+  }
+  .appbar__logo { display: flex; align-items: center; gap: 8px; font-size: var(--font-size-base); font-weight: 700; color: var(--n-900); }
+  .appbar__logo-mark {
+    width: 22px; height: 22px; border-radius: 5px;
+    background: var(--brand-500); color: #fff;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .appbar__logo-mark svg { width: 14px; height: 14px; }
+  .appbar__tag {
+    font-size: var(--font-size-2xs);
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--brand-50);
+    color: var(--brand-700);
+    border: 1px solid var(--brand-100);
+  }
+  .appbar__spacer { flex: 1; }
+  .appbar__user { display: flex; align-items: center; gap: 8px; font-size: var(--font-size-sm); color: var(--n-700); }
+
+  .appbody { display: flex; flex: 1; min-height: 0; }
+  .settings-nav {
+    width: 200px;
+    flex-shrink: 0;
+    padding: 18px 10px;
+    background: var(--n-25);
+    border-right: 1px solid var(--n-200);
+  }
+  .settings-nav__title {
+    padding: 0 12px 10px;
+    font-size: var(--font-size-2xs);
+    letter-spacing: 0.08em;
+    color: var(--n-400);
+  }
+  .settings-tabs { display: flex; flex-direction: column; gap: 4px; }
+  .settings-tab {
+    width: 100%;
+    height: 38px;
+    padding: 0 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border: 0;
+    border-radius: var(--radius-lg);
+    background: transparent;
+    color: var(--n-600);
+    font-family: inherit;
+    font-size: var(--font-size-sm);
+    text-align: left;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .settings-tab svg { width: 15px; height: 15px; }
+  .settings-tab:hover { background: var(--n-100); color: var(--n-900); }
+  .settings-tab[aria-selected="true"] { background: var(--brand-50); color: var(--brand-700); font-weight: 600; }
+  .settings-main { flex: 1; min-width: 0; padding: 24px 28px; }
+  .panel-head { margin-bottom: var(--block-gap); }
+  .panel-head h2 { margin: 0; font-size: var(--font-size-2xl); font-weight: 650; color: var(--n-900); }
+  .panel-head p { margin: 4px 0 0; font-size: var(--font-size-sm); color: var(--n-500); }
+  .panel-head__row { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+
+  .runner-card { max-width: 760px; }
+  .runner-card .card__header { padding: 14px 20px; }
+  .runner-card .card__body { padding: 20px; }
+  .runner-status-row {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; flex-wrap: wrap;
+    padding-bottom: 16px; border-bottom: 1px solid var(--n-100);
+  }
+  .runner-desc { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 24px; margin: 16px 0 0; }
+  .runner-desc__item { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .runner-desc__label { font-size: var(--font-size-xs); color: var(--n-500); }
+  .runner-desc__value { margin: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: var(--font-size-base); color: var(--n-900); }
+  .runner-desc__value .mono { font-size: var(--font-size-sm); }
+  .runner-actions {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--n-100);
+  }
+  .runner-note { margin-left: auto; font-size: var(--font-size-xs); color: var(--n-500); }
+  .runner-inline-alert { margin-top: 16px; }
+  .runner-skeleton { padding: 4px 0; }
+  .runner-skeleton__line { height: 12px; margin-bottom: 14px; }
+  .runner-tip { max-width: 760px; margin-top: 16px; }
+
+  /* 抽屉沿用项目原型的遮罩 + 右侧抽屉惯例；窄窗口下占满宽度 */
+  .drawer-mask { position: fixed; inset: 0; z-index: 200; background: rgba(15, 15, 17, 0.45); display: flex; justify-content: flex-end; }
+  .drawer { width: 640px; max-width: 100vw; height: 100%; display: flex; flex-direction: column; background: var(--n-0); box-shadow: var(--shadow-lg); }
+  .drawer__header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--n-100); }
+  .drawer__title { font-size: var(--font-size-lg); font-weight: 600; color: var(--n-900); }
+  .drawer__close { display: inline-flex; padding: 4px; border: 0; background: transparent; color: var(--n-400); cursor: pointer; }
+  .drawer__close:hover { color: var(--n-700); }
+  .drawer__close svg { width: 18px; height: 18px; }
+  .drawer__body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 16px 20px; }
+  .drawer__footer { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--n-100); }
+  .log-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: var(--font-size-xs); color: var(--n-500); }
+  .log-lines {
+    flex: 1; min-height: 0; overflow: auto;
+    margin: 0; padding: 12px; list-style: none;
+    background: var(--n-50); border: 1px solid var(--n-200); border-radius: var(--radius-md);
+    font-family: var(--font-mono); font-size: var(--font-size-xs); line-height: 1.65;
+  }
+  .log-line { display: flex; gap: 10px; white-space: pre-wrap; word-break: break-all; }
+  .log-line__time { flex-shrink: 0; color: var(--n-400); }
+  .log-line__level { width: 54px; flex-shrink: 0; color: var(--n-600); }
+  .log-line--info .log-line__level { color: var(--st-success-strong); }
+  .log-line--warn .log-line__level { color: var(--st-warning-strong); }
+  .log-line__msg { min-width: 0; color: var(--n-700); }
+  .log-line__msg .mask { color: var(--st-danger-strong); font-weight: 600; }
+
+  @media (max-width: 900px) {
+    .appbody { flex-direction: column; }
+    .settings-nav { width: 100%; padding: 10px; border-right: 0; border-bottom: 1px solid var(--n-200); }
+    .settings-tabs { flex-direction: row; overflow-x: auto; }
+    .settings-tab { width: auto; }
+    .settings-main { padding: 18px; }
+    .runner-desc { grid-template-columns: minmax(0, 1fr); }
+    .runner-note { margin-left: 0; width: 100%; }
+  }
+  @media (max-width: 560px) {
+    .demo-bar { margin: 10px; padding: 14px; }
+    .product-frame { margin: 10px; padding: 10px; }
+    .drawer { width: 100vw; }
+    .dialog-mask { align-items: center; padding: 12px; }
+    .dialog { width: calc(100vw - 24px) !important; }
+    .runner-actions .btn { flex: 1 1 auto; }
+    .log-line { flex-wrap: wrap; gap: 4px 8px; }
+  }
+</style>
+</head>
+<body data-shell="bare">
+
+<section class="demo-bar" aria-labelledby="demo-title">
+  <div class="demo-bar__head">
+    <span class="demo-bar__badge">原型演示控件 · 非产品界面</span>
+    <h1 class="demo-bar__title" id="demo-title">桌面 Runner 面板 · 静态状态演示</h1>
+  </div>
+  <p class="demo-bar__hint">下方虚线框内为产品界面模拟。切换到「Web 版」可验证「执行端」页签不渲染；切换状态可查看启停、二次确认、失败重试与脱敏日志抽屉。本页不调用任何 API 或 IPC。</p>
+  <div class="demo-bar__row">
+    <div class="demo-bar__group">
+      <span class="demo-bar__label" id="ff-label">客户端形态</span>
+      <div class="demo-choices" role="group" aria-labelledby="ff-label">
+        <button type="button" class="demo-choice" data-form-factor="desktop" aria-pressed="true">桌面版</button>
+        <button type="button" class="demo-choice" data-form-factor="web" aria-pressed="false">Web 版</button>
+      </div>
+    </div>
+    <div class="demo-bar__group">
+      <span class="demo-bar__label" id="state-label">面板状态</span>
+      <div class="demo-choices" role="group" aria-labelledby="state-label">
+        <button type="button" class="demo-choice" data-demo-state="online-idle" aria-pressed="true">在线 · 空闲</button>
+        <button type="button" class="demo-choice" data-demo-state="online-busy" aria-pressed="false">在线 · 忙</button>
+        <button type="button" class="demo-choice" data-demo-state="offline" aria-pressed="false">离线 / 未启动</button>
+        <button type="button" class="demo-choice" data-demo-state="registering" aria-pressed="false">注册中</button>
+        <button type="button" class="demo-choice" data-demo-state="failed" aria-pressed="false">启动失败</button>
+        <button type="button" class="demo-choice" data-demo-state="query-loading" aria-pressed="false">查询中 · 骨架</button>
+        <button type="button" class="demo-choice" data-demo-state="query-error" aria-pressed="false">查询失败</button>
+      </div>
+    </div>
+    <div class="demo-bar__group">
+      <span class="demo-bar__label">复位</span>
+      <button type="button" class="demo-choice" id="demo-reset">恢复默认</button>
+    </div>
+  </div>
+</section>
+
+<section class="product-frame" aria-labelledby="product-title">
+  <div class="product-frame__label" id="product-title">产品界面模拟 · 桌面版设置区（以下控件不属于演示控制区）</div>
+  <div class="desktop-window">
+    <header class="appbar">
+      <div class="appbar__logo"><span class="appbar__logo-mark"><span data-icon="zap"></span></span><span>RoboTest</span></div>
+      <span class="appbar__tag" id="form-tag">桌面版</span>
+      <span class="appbar__spacer"></span>
+      <span class="appbar__user"><span class="avatar avatar--brand avatar--sm">张</span><span>张明</span></span>
+    </header>
+    <div class="appbody">
+      <aside class="settings-nav" aria-label="设置导航">
+        <div class="settings-nav__title">设置</div>
+        <div class="settings-tabs" role="tablist" aria-label="设置页签" aria-orientation="vertical">
+          <button type="button" class="settings-tab" role="tab" id="tab-general" aria-controls="panel-general" aria-selected="true" tabindex="0"><span data-icon="settings"></span>常规</button>
+          <button type="button" class="settings-tab" role="tab" id="tab-notice" aria-controls="panel-notice" aria-selected="false" tabindex="-1"><span data-icon="bell"></span>通知</button>
+          <button type="button" class="settings-tab" role="tab" id="tab-runner" aria-controls="panel-runner" aria-selected="false" tabindex="-1"><span data-icon="cpu"></span>执行端</button>
+        </div>
+      </aside>
+      <div class="settings-main">
+        <section id="panel-general" role="tabpanel" aria-labelledby="tab-general">
+          <header class="panel-head"><h2>常规</h2><p>其他设置项不受执行端状态影响，可独立操作。</p></header>
+          <div class="card" style="max-width:720px">
+            <div class="card__body">
+              <div class="field">
+                <label class="field__label" for="gen-name">客户端名称</label>
+                <input class="input" id="gen-name" value="张明的 RoboTest" maxlength="50">
+              </div>
+              <div class="field">
+                <label class="field__label" for="gen-home">默认启动页</label>
+                <select class="select" id="gen-home">
+                  <option>我的空间</option>
+                  <option>项目工作台</option>
+                  <option>AI 任务中心</option>
+                </select>
+              </div>
+              <button type="button" class="btn btn--default" data-ux-feedback="原型演示：常规设置可独立操作" data-ux-feedback-type="success">测试反馈</button>
+            </div>
+          </div>
+        </section>
+        <section id="panel-notice" role="tabpanel" aria-labelledby="tab-notice" hidden>
+          <header class="panel-head"><h2>通知</h2><p>执行端状态查询失败不阻塞此处设置。</p></header>
+          <div class="card" style="max-width:720px"><div class="card__body">
+            <div class="field"><label class="field__label" for="notice-mail">通知邮箱</label><input class="input" id="notice-mail" value="zhangming@example.test"></div>
+            <div class="alert alert--info"><span data-icon="info-filled"></span><span>示例账号与地址均为虚构内容。</span></div>
+          </div></div>
+        </section>
+        <section id="panel-runner" role="tabpanel" aria-labelledby="tab-runner" hidden>
+          <header class="panel-head">
+            <div class="panel-head__row">
+              <div><h2>本机执行端</h2><p>仅桌面版可见；状态来自服务端注册表，面板不与 Runner 直连。</p></div>
+              <span class="tag tag--info">桌面版专用</span>
+            </div>
+          </header>
+          <div class="card runner-card">
+            <div class="card__header"><h3 class="card__title">执行端状态</h3><span class="text-xs muted">每 5 秒刷新（静态模拟）</span></div>
+            <div class="card__body" id="runner-body" aria-live="polite"></div>
+          </div>
+          <div class="alert alert--info runner-tip"><span data-icon="info-filled"></span><span>日志经统一脱敏过滤器处理；本面板不提供通道配置与日志导出。</span></div>
+        </section>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="dialog-mask" id="stop-dialog" hidden>
+  <div class="dialog" style="width:440px" role="alertdialog" aria-modal="true" aria-labelledby="stop-title" aria-describedby="stop-desc">
+    <div class="dialog__header">
+      <h3 class="dialog__title" id="stop-title">停止本机执行端</h3>
+      <button type="button" class="dialog__close" aria-label="关闭弹窗" data-stop-cancel><span data-icon="x"></span></button>
+    </div>
+    <div class="dialog__body">
+      <div class="alert alert--warning"><span data-icon="alert-triangle"></span><span id="stop-desc">停止后本人批次将分派至共享执行端（若可用）</span></div>
+      <p class="text-sm muted" style="margin:12px 0 0">将结束本机 Runner 子进程，状态转为离线。</p>
+    </div>
+    <div class="dialog__footer">
+      <button type="button" class="btn btn--default" data-stop-cancel>取消</button>
+      <button type="button" class="btn btn--danger" id="stop-confirm">确认停止</button>
+    </div>
+  </div>
+</div>
+
+<div class="drawer-mask" id="log-drawer" hidden>
+  <div class="drawer" role="dialog" aria-modal="true" aria-labelledby="log-title">
+    <div class="drawer__header">
+      <span class="drawer__title" id="log-title">本机执行端日志</span>
+      <button type="button" class="drawer__close" aria-label="关闭日志抽屉" data-log-close><span data-icon="x"></span></button>
+    </div>
+    <div class="drawer__body">
+      <div class="log-meta">
+        <span class="tag tag--neutral tag--sm">默认尾部 200 行</span>
+        <span class="tag tag--success tag--sm">实时追加中</span>
+        <span>敏感字段已统一脱敏为 <span class="mask">***</span></span>
+        <span class="muted" id="log-count">200 行</span>
+      </div>
+      <ol class="log-lines" id="log-lines" aria-label="本地日志尾部（脱敏）" aria-live="polite" aria-relevant="additions"></ol>
+    </div>
+    <div class="drawer__footer"><button type="button" class="btn btn--default" data-log-close>关闭</button></div>
+  </div>
+</div>
+
+<script src="../assets/ux.js"></script>
+<script src="../assets/icons.js"></script>
+<script>
+(function () {
+  function byId(id) { return document.getElementById(id); }
+  function pad(n) { return n < 10 ? '0' + n : String(n); }
+  function pad3(n) { return ('000' + n).slice(-3); }
+
+  var STATES = {
+    'online-idle': {
+      label: '在线 · 空闲', tagClass: 'tag--success', icon: 'check-circle',
+      statusText: '在线（本机执行端）', heartbeatMs: 3000, task: null,
+      note: '共享实例优先分派；无在线共享时本人实例兜底。'
+    },
+    'online-busy': {
+      label: '在线 · 忙', tagClass: 'tag--success', icon: 'check-circle',
+      statusText: '在线（本机执行端）', heartbeatMs: 12000, task: 'UI-20261128-014',
+      note: 'currentTaskId 非空表示忙，V1 不排队。'
+    },
+    offline: {
+      label: '离线 / 未启动', tagClass: 'tag--neutral', icon: 'circle',
+      statusText: '本机执行端未启动', heartbeatMs: null, task: null,
+      note: '点击启动将拉起本机子进程并展示注册状态。'
+    },
+    registering: {
+      label: '注册中', tagClass: 'tag--warning', icon: 'loader',
+      statusText: '正在注册…', heartbeatMs: null, task: null,
+      note: '正在注册，请勿重复启动；启动按钮已禁用。'
+    },
+    failed: {
+      label: '启动失败', tagClass: 'tag--danger', icon: 'x-circle',
+      statusText: '启动失败', heartbeatMs: null, task: null,
+      note: '摘要已脱敏，完整原因请查看本地日志。'
+    },
+    'query-loading': { label: '查询中 · 骨架' },
+    'query-error': { label: '查询失败' }
+  };
+
+  var formFactor = 'desktop';
+  var state = 'online-idle';
+  var lastRunnerState = 'online-idle';
+  var heartbeatBase = null;
+  var flowTimer = null;
+  var logTimer = null;
+  var logSeq = 200;
+  var lastFocus = null;
+
+  var LOG_TEMPLATES = [
+    { level: 'INFO', cls: 'info', msg: 'runner=desktop-hosted heartbeat ok · owner=张明' },
+    { level: 'INFO', cls: 'info', msg: 'session.start batch=UI-20261128-014 mode=desktop-hosted' },
+    { level: 'DEBUG', cls: '', msg: 'header Authorization=Bearer ***' },
+    { level: 'DEBUG', cls: '', msg: 'form password=*** alias=demo_admin' },
+    { level: 'INFO', cls: 'info', msg: 'credential.grant alias=demo_admin payload=*** expires=10m' },
+    { level: 'INFO', cls: 'info', msg: 'credential.frame content=*** · 仅内存持有' },
+    { level: 'WARN', cls: 'warn', msg: '白名单校验：导航目标超出范围已阻断（示例）' },
+    { level: 'INFO', cls: 'info', msg: 'session.end batch=UI-20261128-014 · 凭据已清零' }
+  ];
+
+  function toast(msg, type) {
+    if (window.RTUX && window.RTUX.toast) window.RTUX.toast(msg, { type: type || '' });
+  }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function hydrate(root) { if (window.RTIcons) window.RTIcons.hydrate(root || document); }
+
+  function clearFlow() {
+    if (flowTimer) { window.clearTimeout(flowTimer); flowTimer = null; }
+  }
+  function heartbeatText() {
+    if (!heartbeatBase) return '—';
+    var seconds = Math.max(0, Math.floor((Date.now() - heartbeatBase) / 1000));
+    return seconds < 60 ? seconds + ' 秒前' : Math.floor(seconds / 60) + ' 分钟前';
+  }
+  function setFormFactor(next) {
+    formFactor = next;
+    document.querySelectorAll('[data-form-factor]').forEach(function (btn) {
+      btn.setAttribute('aria-pressed', String(btn.getAttribute('data-form-factor') === next));
+    });
+    var isDesktop = next === 'desktop';
+    byId('tab-runner').hidden = !isDesktop;
+    byId('form-tag').textContent = isDesktop ? '桌面版' : 'Web 版';
+    byId('product-title').textContent = isDesktop
+      ? '产品界面模拟 · 桌面版设置区（以下控件不属于演示控制区）'
+      : '产品界面模拟 · Web 版设置区（不渲染「执行端」页签）';
+    if (!isDesktop && byId('tab-runner').getAttribute('aria-selected') === 'true') {
+      selectTab(byId('tab-general'));
+    }
+    if (!isDesktop) toast('Web 版不渲染「执行端」页签', 'warning');
+  }
+  function setState(next) {
+    clearFlow();
+    state = next;
+    if (STATES[next] && STATES[next].statusText) lastRunnerState = next;
+    heartbeatBase = STATES[next] && STATES[next].heartbeatMs != null
+      ? Date.now() - STATES[next].heartbeatMs
+      : null;
+    document.querySelectorAll('[data-demo-state]').forEach(function (btn) {
+      btn.setAttribute('aria-pressed', String(btn.getAttribute('data-demo-state') === next));
+    });
+    renderRunner();
+  }
+
+  function statusHtml(cfg) {
+    var taskHtml = cfg.task
+      ? '<span class="tag tag--warning"><span class="dot"></span>忙 · ' + esc(cfg.task) + '</span>'
+      : '<span class="tag tag--neutral"><span class="dot"></span>空闲</span>';
+    var alertHtml = state === 'failed'
+      ? '<div class="alert alert--danger runner-inline-alert"><span data-icon="alert-circle"></span><span>启动失败：握手鉴权未通过，凭据摘要 <span class="mask">***</span>（详情见本地日志）</span></div>'
+      : '';
+    var actions = '';
+    if (state === 'online-idle' || state === 'online-busy') {
+      actions =
+        '<button type="button" class="btn btn--default" id="runner-stop"><span data-icon="stop-circle"></span>停止</button>' +
+        '<button type="button" class="btn btn--default" id="runner-log"><span data-icon="terminal"></span>查看日志</button>';
+    } else if (state === 'offline') {
+      actions = '<button type="button" class="btn btn--primary" id="runner-start"><span data-icon="play"></span>启动</button>';
+    } else if (state === 'registering') {
+      actions =
+        '<button type="button" class="btn btn--primary" id="runner-start" disabled aria-disabled="true">启动中…</button>' +
+        '<button type="button" class="btn btn--default" id="runner-log"><span data-icon="terminal"></span>查看日志</button>';
+    } else if (state === 'failed') {
+      actions =
+        '<button type="button" class="btn btn--primary" id="runner-retry"><span data-icon="refresh"></span>重试</button>' +
+        '<button type="button" class="btn btn--default" id="runner-log" title="查看本地日志定位启动失败原因"><span data-icon="terminal"></span>查看日志</button>';
+    }
+    return (
+      '<div class="runner-status-row">' +
+        '<span class="tag ' + cfg.tagClass + '"><span data-icon="' + cfg.icon + '"></span>' + esc(cfg.statusText) + '</span>' +
+        '<span class="text-xs muted">状态源：GET /api/ai/runner-instances/mine（原型不实际请求）</span>' +
+      '</div>' + alertHtml +
+      '<dl class="runner-desc">' +
+        '<div class="runner-desc__item"><dt class="runner-desc__label">模式</dt><dd class="runner-desc__value"><span class="chip">desktop-hosted</span><span>绑定：张明（当前用户）</span></dd></div>' +
+        '<div class="runner-desc__item"><dt class="runner-desc__label">最近心跳</dt><dd class="runner-desc__value"><span id="heartbeat-text">' + esc(heartbeatText()) + '</span></dd></div>' +
+        '<div class="runner-desc__item"><dt class="runner-desc__label">当前批次</dt><dd class="runner-desc__value">' + taskHtml + '</dd></div>' +
+        '<div class="runner-desc__item"><dt class="runner-desc__label">实例 ID</dt><dd class="runner-desc__value mono">' + (cfg.statusText === '在线（本机执行端）' ? 'rnt-desktop-7f3a' : '—') + '</dd></div>' +
+      '</dl>' +
+      '<div class="runner-actions">' + actions + '<span class="runner-note">' + esc(cfg.note) + '</span></div>'
+    );
+  }
+  function skeletonHtml() {
+    return (
+      '<div class="runner-skeleton" role="status" aria-label="正在获取执行端状态">' +
+        '<div class="skeleton skeleton-row" style="width:38%"></div>' +
+        '<div class="skeleton runner-skeleton__line" style="width:62%"></div>' +
+        '<div class="skeleton runner-skeleton__line" style="width:48%"></div>' +
+        '<div class="skeleton runner-skeleton__line" style="width:70%"></div>' +
+        '<div class="skeleton runner-skeleton__line" style="width:30%"></div>' +
+      '</div>'
+    );
+  }
+  function queryErrorHtml() {
+    return (
+      '<div class="ux-errorbar" role="alert">' +
+        '<span data-icon="alert-circle"></span><span>状态获取失败</span><span class="ux-errorbar__spacer"></span>' +
+        '<button type="button" class="btn btn--default btn--sm" id="query-retry">重试</button>' +
+      '</div>' +
+      '<p class="text-sm muted" style="margin:12px 0 0">仅本区块显示错误，其他设置项仍可操作。</p>'
+    );
+  }
+  function renderRunner() {
+    var body = byId('runner-body');
+    if (state === 'query-loading') body.innerHTML = skeletonHtml();
+    else if (state === 'query-error') body.innerHTML = queryErrorHtml();
+    else body.innerHTML = statusHtml(STATES[state]);
+    hydrate(body);
+
+    var start = byId('runner-start');
+    if (start) start.addEventListener('click', startRunner);
+    var retry = byId('runner-retry');
+    if (retry) retry.addEventListener('click', startRunner);
+    var queryRetry = byId('query-retry');
+    if (queryRetry) queryRetry.addEventListener('click', retryQuery);
+    var stop = byId('runner-stop');
+    if (stop) stop.addEventListener('click', function () { openOverlay(byId('stop-dialog'), '#stop-confirm'); });
+    var log = byId('runner-log');
+    if (log) log.addEventListener('click', openLog);
+  }
+  function startRunner() {
+    if (state === 'registering') return;
+    setState('registering');
+    flowTimer = window.setTimeout(function () {
+      setState('online-idle');
+      toast('执行端已在线', 'success');
+    }, 1600);
+  }
+  function retryQuery() {
+    setState('query-loading');
+    flowTimer = window.setTimeout(function () {
+      setState(lastRunnerState);
+      toast('状态已刷新', 'success');
+    }, 900);
+  }
+
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('[role="tab"]'));
+  var panels = Array.prototype.slice.call(document.querySelectorAll('[role="tabpanel"]'));
+  function visibleTabs() { return tabs.filter(function (tab) { return !tab.hidden; }); }
+  function selectTab(tab, focus) {
+    tabs.forEach(function (item) {
+      var selected = item === tab;
+      item.setAttribute('aria-selected', String(selected));
+      item.tabIndex = selected ? 0 : -1;
+    });
+    panels.forEach(function (panel) { panel.hidden = panel.id !== tab.getAttribute('aria-controls'); });
+    if (focus) tab.focus();
+  }
+  tabs.forEach(function (tab) {
+    tab.addEventListener('click', function () { selectTab(tab); });
+    tab.addEventListener('keydown', function (e) {
+      var list = visibleTabs();
+      var i = list.indexOf(tab);
+      var next = null;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowRight') next = list[(i + 1) % list.length];
+      else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') next = list[(i - 1 + list.length) % list.length];
+      else if (e.key === 'Home') next = list[0];
+      else if (e.key === 'End') next = list[list.length - 1];
+      if (next) { e.preventDefault(); selectTab(next, true); }
+    });
+  });
+
+  function openOverlay(el, focusSelector) {
+    lastFocus = document.activeElement;
+    el.hidden = false;
+    document.body.style.overflow = 'hidden';
+    var target = el.querySelector(focusSelector) || el.querySelector('button:not([disabled])');
+    if (target) target.focus();
+  }
+  function closeOverlay(el) {
+    if (el.hidden) return;
+    el.hidden = true;
+    document.body.style.overflow = '';
+    if (lastFocus && document.contains(lastFocus)) lastFocus.focus();
+    lastFocus = null;
+  }
+  function openDialog() { openOverlay(byId('stop-dialog'), '#stop-confirm'); }
+  function cancelStop() {
+    if (byId('stop-dialog').hidden) return;
+    closeOverlay(byId('stop-dialog'));
+    toast('已取消，执行端保持在线');
+  }
+  byId('stop-confirm').addEventListener('click', function () {
+    closeOverlay(byId('stop-dialog'));
+    setState('offline');
+    toast('已停止本机执行端，状态转为离线', 'warning');
+  });
+  document.querySelectorAll('[data-stop-cancel]').forEach(function (btn) {
+    btn.addEventListener('click', cancelStop);
+  });
+
+  function logTime(seq) {
+    var total = 14 * 3600 + 2 * 60 + 3 + seq;
+    var h = Math.floor(total / 3600) % 24;
+    var m = Math.floor(total / 60) % 60;
+    var s = total % 60;
+    return pad(h) + ':' + pad(m) + ':' + pad(s) + '.' + pad3((seq * 37) % 1000);
+  }
+  function logLineHtml(seq) {
+    var t = LOG_TEMPLATES[seq % LOG_TEMPLATES.length];
+    return '<li class="log-line log-line--' + t.cls + '">' +
+      '<span class="log-line__time">' + esc(logTime(seq)) + '</span>' +
+      '<span class="log-line__level">' + t.level + '</span>' +
+      '<span class="log-line__msg">' + esc(t.msg).replace(/\*\*\*/g, '<span class="mask">***</span>') + '</span>' +
+    '</li>';
+  }
+  function updateLogCount() { byId('log-count').textContent = byId('log-lines').children.length + ' 行'; }
+  function seedLogs() {
+    var html = '';
+    for (var i = 0; i < 200; i++) html += logLineHtml(i);
+    byId('log-lines').innerHTML = html;
+    logSeq = 200;
+    updateLogCount();
+  }
+  function appendLog() {
+    var list = byId('log-lines');
+    list.insertAdjacentHTML('beforeend', logLineHtml(logSeq++));
+    while (list.children.length > 200) list.removeChild(list.firstChild);
+    list.scrollTop = list.scrollHeight;
+    updateLogCount();
+  }
+  function openLog() {
+    seedLogs();
+    openOverlay(byId('log-drawer'), '[data-log-close]');
+    logTimer = window.setInterval(appendLog, 1800);
+  }
+  function closeLog() {
+    if (byId('log-drawer').hidden) return;
+    if (logTimer) { window.clearInterval(logTimer); logTimer = null; }
+    closeOverlay(byId('log-drawer'));
+  }
+  document.querySelectorAll('[data-log-close]').forEach(function (btn) {
+    btn.addEventListener('click', closeLog);
+  });
+  document.querySelectorAll('.dialog-mask, .drawer-mask').forEach(function (mask) {
+    mask.addEventListener('click', function (e) {
+      if (e.target !== mask) return;
+      if (mask.id === 'stop-dialog') cancelStop();
+      else closeLog();
+    });
+  });
+  document.addEventListener('keydown', function (e) {
+    var open = document.querySelector('.dialog-mask:not([hidden]), .drawer-mask:not([hidden])');
+    if (!open) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      if (open.id === 'stop-dialog') cancelStop();
+      else closeLog();
+      return;
+    }
+    if (e.key !== 'Tab') return;
+    var focusables = Array.prototype.slice.call(open.querySelectorAll('button:not([disabled]), [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'));
+    if (!focusables.length) return;
+    var first = focusables[0];
+    var last = focusables[focusables.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  });
+
+  document.querySelectorAll('[data-form-factor]').forEach(function (btn) {
+    btn.addEventListener('click', function () { setFormFactor(btn.getAttribute('data-form-factor')); });
+  });
+  document.querySelectorAll('[data-demo-state]').forEach(function (btn) {
+    btn.addEventListener('click', function () { setState(btn.getAttribute('data-demo-state')); });
+  });
+  byId('demo-reset').addEventListener('click', function () {
+    setFormFactor('desktop');
+    selectTab(byId('tab-general'));
+    setState('online-idle');
+    toast('已恢复默认演示状态');
+  });
+
+  window.setInterval(function () {
+    var el = byId('heartbeat-text');
+    if (el && (state === 'online-idle' || state === 'online-busy')) el.textContent = heartbeatText();
+  }, 1000);
+
+  function init() {
+    hydrate(document);
+    setState(state);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();
+</script>
+</body>
+</html>
