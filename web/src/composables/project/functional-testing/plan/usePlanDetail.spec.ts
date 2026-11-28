@@ -75,6 +75,7 @@ function makeProgress(overrides?: Partial<TestPlanProgress>): TestPlanProgress {
     passed: 3,
     failed: 2,
     blocked: 1,
+    skipped: 1,
     untested: 4,
     progressPercent: 30,
     ...overrides,

@@ -1,6 +1,6 @@
 import { get, post, put, del } from '@/services'
 import type {
-  ExecutionResult,
+  ManualExecutionResult,
   PageResult,
   PlannedCases,
   PlanStatus,
@@ -57,7 +57,7 @@ export function updatePlanCases(id: string, selectedNodes: PlannedCases[]): Prom
 
 export function submitExecutionRecord(
   planId: string,
-  data: { snapshotNodeId: string; result: ExecutionResult; note?: string },
+  data: { snapshotNodeId: string; result: ManualExecutionResult; note?: string },
 ): Promise<void> {
   return post(`/project/plans/${planId}/records`, data)
 }

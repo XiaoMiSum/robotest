@@ -74,10 +74,37 @@ describe('planListPresentation', () => {
     expect(planTimeRange(null, null)).toBe('-')
   })
 
-  it('环境展示：空白视作缺失', () => {
-    expect(planEnvironment('staging')).toBe('staging')
-    expect(planEnvironment(null)).toBe('—')
-    expect(planEnvironment('   ')).toBe('—')
+  it('环境四态：有效绑定 / 已删除 / 历史文本待绑定 / 未绑定', () => {
+    expect(planEnvironment(null)).toEqual({ text: '—', tone: 'unbound' })
+    expect(
+      planEnvironment({
+        environmentId: 'env-1',
+        environmentName: 'staging',
+        legacyEnvironmentText: null,
+      }),
+    ).toEqual({ text: 'staging', tone: 'bound' })
+    // 绑定存在但关联不上环境：已删除优先于历史文本
+    expect(
+      planEnvironment({
+        environmentId: 'env-1',
+        environmentName: null,
+        legacyEnvironmentText: 'UAT',
+      }),
+    ).toEqual({ text: '已删除环境', tone: 'deleted' })
+    expect(
+      planEnvironment({
+        environmentId: null,
+        environmentName: null,
+        legacyEnvironmentText: '  UAT（旧文本）  ',
+      }),
+    ).toEqual({ text: '待绑定：UAT（旧文本）', tone: 'pending' })
+    expect(
+      planEnvironment({
+        environmentId: null,
+        environmentName: null,
+        legacyEnvironmentText: null,
+      }),
+    ).toEqual({ text: '—', tone: 'unbound' })
   })
 
   it('名称副行与计数文案', () => {

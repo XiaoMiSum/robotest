@@ -1,4 +1,4 @@
-import type { PlanStatus } from '@/types'
+import type { PlanStatus, TestPlanEnvironment } from '@/types'
 import { formatDate, formatShortDateTime } from '@/utils/format'
 
 /** 状态元信息：标签与语义色（列表、详情页与工作台共用，基准 prototype/project/plans.html） */
@@ -83,8 +83,28 @@ export function planTimeRange(startTime?: string | null, endTime?: string | null
   return formatShortDateTime(startTime ?? endTime)
 }
 
-export function planEnvironment(environment: string | null): string {
-  return environment?.trim() || '—'
+export type PlanEnvironmentTone = 'bound' | 'deleted' | 'pending' | 'unbound'
+
+export interface PlanEnvironmentDisplay {
+  text: string
+  tone: PlanEnvironmentTone
+}
+
+/**
+ * 环境四态（交互 07 §2.6）：有绑定且有名字显示环境名，有绑定却查不到显示已删除，
+ * 无绑定但有历史文本显示待绑定，历史值只回显不自动匹配环境实体。
+ */
+export function planEnvironment(environment: TestPlanEnvironment | null): PlanEnvironmentDisplay {
+  if (!environment) return { text: '—', tone: 'unbound' }
+  if (environment.environmentId) {
+    return environment.environmentName
+      ? { text: environment.environmentName, tone: 'bound' }
+      : { text: '已删除环境', tone: 'deleted' }
+  }
+  const legacy = environment.legacyEnvironmentText?.trim()
+  return legacy
+    ? { text: `待绑定：${legacy}`, tone: 'pending' }
+    : { text: '—', tone: 'unbound' }
 }
 
 /** 名称副行：有关联需求时前置需求数量；空计划只展示用例数（可能为 0） */

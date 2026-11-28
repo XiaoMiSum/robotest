@@ -122,6 +122,9 @@ const orderReadOnly = computed(() => orderTaskStatus.value === 'closed')
             <span class="plan-detail__stat plan-detail__stat--blocked"
               >阻塞 {{ progress.blocked }}</span
             >
+            <span class="plan-detail__stat plan-detail__stat--skipped"
+              >跳过 {{ progress.skipped }}</span
+            >
             <span class="plan-detail__stat">待执行 {{ progress.untested }}</span
             >
             <span class="plan-detail__stat">共 {{ progress.totalAssociated }}</span>
@@ -416,6 +419,11 @@ const orderReadOnly = computed(() => orderTaskStatus.value === 'closed')
 
 .plan-detail__stat--blocked {
   color: var(--color-blocked);
+}
+
+/* 跳过是 AI 专属态，沿用视觉设计自定义紫（交互 07 §2.6） */
+.plan-detail__stat--skipped {
+  color: var(--color-node-case);
 }
 
 .plan-detail__workspace {

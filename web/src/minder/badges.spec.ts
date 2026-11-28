@@ -120,6 +120,7 @@ describe('executionResultBadge', () => {
     expect(executionResultBadge('pass')).toEqual({ label: '✓ 通过', color: '#67C23A' })
     expect(executionResultBadge('fail')).toEqual({ label: '✕ 失败', color: '#F56C6C' })
     expect(executionResultBadge('block')).toEqual({ label: '⚠ 阻塞', color: '#C45656' })
+    expect(executionResultBadge('skipped')).toEqual({ label: '↷ 跳过', color: '#A464FF' })
   })
 
   it('未执行是默认态不显示徽标', () => {

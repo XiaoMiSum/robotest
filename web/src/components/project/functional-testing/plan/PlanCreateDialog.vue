@@ -1,10 +1,15 @@
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import type { RequirementPick } from '@/composables/project/requirement/useRequirementPicker'
 import type { TestPlanCreatePayload } from '@/types'
 import RequirementPickerDialog from '@/components/common/RequirementPickerDialog.vue'
 import { useMemberOptions } from '@/composables/project/functional-testing/useMemberOptions'
+import {
+  environmentHint,
+  environmentIdForPayload,
+  usePlanEnvironmentOptions,
+} from '@/composables/project/functional-testing/plan/planEnvironmentForm'
 
 const props = defineProps<{
   modelValue: boolean
@@ -18,6 +23,7 @@ const emit = defineEmits<{
 }>()
 
 const { memberOptions, loadMemberOptions } = useMemberOptions()
+const { options: environmentOptions, loadEnvironmentOptions } = usePlanEnvironmentOptions()
 
 const requirementPickerVisible = ref(false)
 const formRef = ref<FormInstance>()
@@ -27,10 +33,11 @@ const form = reactive({
   executorId: '',
   startTime: null as string | null,
   endTime: null as string | null,
-  environment: '',
+  environmentId: '',
   requirementIds: [] as string[],
   requirements: [] as RequirementPick[],
 })
+const envHint = computed(() => environmentHint(null, environmentOptions.value.length > 0))
 const rules: FormRules = {
   name: [{ required: true, message: '请输入计划名称', trigger: 'blur' }],
 }
@@ -45,10 +52,11 @@ watch(
     form.executorId = ''
     form.startTime = null
     form.endTime = null
-    form.environment = ''
+    form.environmentId = ''
     form.requirementIds = []
     form.requirements = []
     void loadMemberOptions()
+    void loadEnvironmentOptions()
   },
 )
 
@@ -74,7 +82,7 @@ async function submit(): Promise<void> {
     executorId: form.executorId || undefined,
     startTime: form.startTime || null,
     endTime: form.endTime || null,
-    environment: form.environment.trim() || undefined,
+    environmentId: environmentIdForPayload(form.environmentId),
     requirementIds: form.requirementIds,
   })
 }
@@ -118,7 +126,21 @@ async function submit(): Promise<void> {
         />
       </el-form-item>
       <el-form-item label="执行环境">
-        <el-input v-model="form.environment" placeholder="如：staging / production" />
+        <el-select
+          v-model="form.environmentId"
+          filterable
+          :disabled="environmentOptions.length === 0"
+          placeholder="请选择环境"
+          style="width: 100%"
+        >
+          <el-option
+            v-for="option in environmentOptions"
+            :key="option.id"
+            :label="option.name"
+            :value="option.id"
+          />
+        </el-select>
+        <div v-if="envHint" class="plan-form__env-hint">{{ envHint }}</div>
       </el-form-item>
       <el-form-item label="关联需求">
         <el-button @click="requirementPickerVisible = true">选择需求</el-button>
@@ -145,5 +167,9 @@ async function submit(): Promise<void> {
   margin-left: var(--space-sm);
   font-size: var(--font-size-2xs);
   color: var(--color-neutral-400);
+}
+.plan-form__env-hint {
+  font-size: var(--font-size-xs);
+  color: var(--color-warning-strong);
 }
 </style>

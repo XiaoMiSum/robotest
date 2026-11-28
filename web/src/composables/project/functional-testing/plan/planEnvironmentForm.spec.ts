@@ -1,0 +1,85 @@
+import { flushPromises } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const mocks = vi.hoisted(() => ({ fetchEnvironments: vi.fn() }))
+
+vi.mock('@/services/project/api-testing/environment', () => ({
+  fetchEnvironments: mocks.fetchEnvironments,
+}))
+
+import {
+  environmentHint,
+  environmentIdForPayload,
+  initialEnvironmentId,
+  usePlanEnvironmentOptions,
+} from './planEnvironmentForm'
+
+beforeEach(() => {
+  vi.clearAllMocks()
+})
+
+describe('planEnvironmentForm', () => {
+  it('空选择不写入 environmentId，编辑其他字段不误清关联', () => {
+    expect(environmentIdForPayload('')).toBeUndefined()
+    expect(environmentIdForPayload('env-1')).toBe('env-1')
+  })
+
+  it('表单回显只接受有效绑定，已删除绑定与历史文本都留空待手动选择', () => {
+    expect(initialEnvironmentId(null)).toBe('')
+    expect(
+      initialEnvironmentId({
+        environmentId: 'env-1',
+        environmentName: 'staging',
+        legacyEnvironmentText: null,
+      }),
+    ).toBe('env-1')
+    expect(
+      initialEnvironmentId({
+        environmentId: 'env-1',
+        environmentName: null,
+        legacyEnvironmentText: 'UAT',
+      }),
+    ).toBe('')
+    expect(
+      initialEnvironmentId({
+        environmentId: null,
+        environmentName: null,
+        legacyEnvironmentText: 'UAT',
+      }),
+    ).toBe('')
+  })
+
+  it('提示覆盖无环境 / 已删除绑定 / 历史文本三种缺口', () => {
+    expect(environmentHint(null, false)).toBe('暂无测试环境')
+    expect(environmentHint(null, true)).toBe('')
+    expect(
+      environmentHint(
+        { environmentId: 'env-1', environmentName: null, legacyEnvironmentText: null },
+        true,
+      ),
+    ).toBe('原绑定环境已删除，请重新选择')
+    expect(
+      environmentHint(
+        { environmentId: null, environmentName: null, legacyEnvironmentText: ' UAT（旧文本） ' },
+        true,
+      ),
+    ).toBe('旧文本值「UAT（旧文本）」不自动匹配环境，请手动绑定')
+  })
+
+  it('候选项加载失败降级为空列表且不抛出', async () => {
+    mocks.fetchEnvironments.mockRejectedValueOnce(new Error('网络错误'))
+    const { options, loaded, loadEnvironmentOptions } = usePlanEnvironmentOptions()
+    await loadEnvironmentOptions()
+    await flushPromises()
+    expect(options.value).toEqual([])
+    expect(loaded.value).toBe(true)
+  })
+
+  it('候选项加载成功映射为 id/name', async () => {
+    mocks.fetchEnvironments.mockResolvedValueOnce([{ id: 'env-2', name: 'production' }])
+    const { options, loadEnvironmentOptions } = usePlanEnvironmentOptions()
+    await loadEnvironmentOptions()
+    await flushPromises()
+    expect(options.value).toEqual([{ id: 'env-2', name: 'production' }])
+  })
+})

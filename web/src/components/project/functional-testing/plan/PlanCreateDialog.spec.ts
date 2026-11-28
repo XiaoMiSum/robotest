@@ -9,4 +9,12 @@ describe('PlanCreateDialog time fields', () => {
     expect(dialogSource).toContain('startTime: form.startTime || null')
     expect(dialogSource).toContain('endTime: form.endTime || null')
   })
+
+  it('执行环境下拉提交 environmentId，空选择不写入该字段', () => {
+    expect(dialogSource).toContain('environmentId: environmentIdForPayload(form.environmentId)')
+    expect(dialogSource).toContain('v-model="form.environmentId"')
+    expect(dialogSource).toContain(':disabled="environmentOptions.length === 0"')
+    expect(dialogSource).toContain('class="plan-form__env-hint"')
+    expect(dialogSource).not.toContain('environment: form.environment')
+  })
 })

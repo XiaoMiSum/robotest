@@ -13,7 +13,7 @@ import {
   updatePlanCases,
 } from '@/services/project'
 import type {
-  ExecutionResult,
+  ManualExecutionResult,
   PlannedCases,
   SnapshotModule,
   TestPlanDetail,
@@ -137,7 +137,7 @@ export function usePlanDetail(options: UsePlanDetailOptions) {
     mindMapRef.value?.focusCase(next.snapshotNodeId)
   }
 
-  async function handleMarked(payload: { snapshotNodeId: string; result: ExecutionResult }): Promise<void> {
+  async function handleMarked(payload: { snapshotNodeId: string; result: ManualExecutionResult }): Promise<void> {
     const target = executionCases.value.find((item) => item.snapshotNodeId === payload.snapshotNodeId)
     if (target) target.lastResult = payload.result
     void refreshProgress()

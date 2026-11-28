@@ -82,8 +82,27 @@ const rows = computed(() =>
     </el-table-column>
     <el-table-column v-if="visibleKeys.includes('environment')" label="环境" width="116" show-overflow-tooltip>
       <template #default="{ row }">
-        <span v-if="row.environment === '—'" class="plan-table__secondary">—</span>
-        <el-tag v-else type="info" size="small" round>{{ row.environment }}</el-tag>
+        <span v-if="row.environment.tone === 'unbound'" class="plan-table__secondary">—</span>
+        <el-tag v-else-if="row.environment.tone === 'bound'" type="info" size="small" round>
+          {{ row.environment.text }}
+        </el-tag>
+        <el-tag
+          v-else-if="row.environment.tone === 'deleted'"
+          type="info"
+          size="small"
+          round
+          plain
+          title="原绑定环境已删除"
+        >
+          {{ row.environment.text }}
+        </el-tag>
+        <span
+          v-else
+          class="plan-table__secondary plan-table__env-pending"
+          title="旧文本值不自动匹配环境"
+        >
+          {{ row.environment.text }}
+        </span>
       </template>
     </el-table-column>
     <el-table-column v-if="visibleKeys.includes('status')" label="状态" width="96">
@@ -143,6 +162,9 @@ const rows = computed(() =>
 }
 .plan-table__time {
   font-variant-numeric: tabular-nums;
+}
+.plan-table__env-pending {
+  color: var(--color-warning-strong);
 }
 .plan-table__status {
   display: inline-flex;

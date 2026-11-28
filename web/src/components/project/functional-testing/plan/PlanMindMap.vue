@@ -7,7 +7,7 @@ import { usePlanMindmapOps } from '@/composables/project/functional-testing/plan
  * 设计文档第 13 节代码骨架同样在组件内直接调用 API。
  */
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
-import type { ExecutionResult } from '@/types'
+import type { ManualExecutionResult } from '@/types'
 import { useMinderInstance } from '@/minder/useMinderInstance'
 import { useNodeActionPopover, type NodeActionAnchorNode } from '@/minder/useNodeActionPopover'
 import type { MinderNode } from '@/minder/types'
@@ -23,7 +23,7 @@ const props = defineProps<{
 
 // 标记成功后通知详情页刷新进度并推进引导，否则页头进度条需手动刷新才能更新
 const emit = defineEmits<{
-  marked: [payload: { snapshotNodeId: string; result: ExecutionResult }]
+  marked: [payload: { snapshotNodeId: string; result: ManualExecutionResult }]
   removed: []
 }>()
 

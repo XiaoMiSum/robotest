@@ -45,6 +45,8 @@ const EXECUTION_RESULT_BADGES: Record<string, Badge> = {
   pass: { label: '✓ 通过', color: '#67C23A' },
   fail: { label: '✕ 失败', color: '#F56C6C' },
   block: { label: '⚠ 阻塞', color: '#C45656' },
+  // 跳过仅由 AI 执行写入，沿用用例自定义紫；手动标记不提供该按钮
+  skipped: { label: '↷ 跳过', color: '#A464FF' },
 }
 
 /** normal 节点与未知类型不显示徽标 */

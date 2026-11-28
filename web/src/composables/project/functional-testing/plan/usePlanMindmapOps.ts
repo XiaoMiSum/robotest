@@ -1,7 +1,7 @@
 import type { Ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getPlanSnapshotTree, getPlanPlannedCases, submitExecutionRecord, updatePlanCases } from '@/services/project'
-import type { ExecutionResult, PlannedCases } from '@/types'
+import type { ManualExecutionResult, PlannedCases } from '@/types'
 import { planNodeToKm } from '@/minder/adapter'
 import { loadMinderEngine } from '@/minder/loader'
 import type { NodeActionAnchorNode } from '@/minder/useNodeActionPopover'
@@ -46,7 +46,7 @@ export function usePlanMindmapOps({
   getPlanId: () => string
   getDocumentId: () => string | undefined
   getRemovable: () => boolean | undefined
-  onMarked: (payload: { snapshotNodeId: string; result: ExecutionResult }) => void
+  onMarked: (payload: { snapshotNodeId: string; result: ManualExecutionResult }) => void
   onRemoved: () => void
   onNodeClick?: (node: NodeActionAnchorNode) => void
 }) {
@@ -88,7 +88,7 @@ export function usePlanMindmapOps({
   }
 
   // ==================== 执行标记操作 ====================
-  async function markExecution(result: ExecutionResult) {
+  async function markExecution(result: ManualExecutionResult) {
     if (!getPlanId() || !selectedNodeId.value) return
     if (selectedType.value !== 'case') {
       ElMessage.warning('仅关联用例节点可标记执行结果')

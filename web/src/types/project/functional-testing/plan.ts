@@ -9,7 +9,8 @@ export interface TestPlanUpdatePayload {
   executorId?: string
   startTime?: string | null
   endTime?: string | null
-  environment?: string
+  /** 仅选中有效环境时提交；空值按不修改处理，避免误清已有绑定 */
+  environmentId?: string
   requirementIds?: string[]
   /** 仅在关联需求集合变化且用户确认后为 true */
   replan?: boolean
@@ -22,7 +23,7 @@ export interface TestPlanCreatePayload {
   executorId?: string
   startTime?: string | null
   endTime?: string | null
-  environment?: string
+  environmentId?: string
   /** 关联需求；服务端按需求反查关联用例，未关联用例时允许创建空计划 */
   requirementIds: string[]
   /** 显式选中的用例（AI 助手链路使用，创建面板不再提交） */
@@ -32,12 +33,19 @@ export interface TestPlanCreatePayload {
 /** 计划状态（blocked 为阻塞态，仅负责人可恢复为 in_progress） */
 export type PlanStatus = 'new' | 'in_progress' | 'completed' | 'blocked' | 'closed'
 
+/** 计划环境绑定：历史自由文本只读回显，不自动匹配环境实体（详设 3.9） */
+export interface TestPlanEnvironment {
+  environmentId: string | null
+  environmentName: string | null
+  legacyEnvironmentText: string | null
+}
+
 /** 测试计划列表项 */
 export interface TestPlanListItem {
   id: string
   name: string
   status: PlanStatus
-  environment: string | null
+  environment: TestPlanEnvironment | null
   startTime: string | null
   endTime: string | null
   executor: { id: string; name: string } | null
@@ -56,7 +64,7 @@ export interface TestPlanDetail {
   name: string
   description: string | null
   status: PlanStatus
-  environment: string | null
+  environment: TestPlanEnvironment | null
   startTime: string | null
   endTime: string | null
   executor: { id: string; name: string } | null
@@ -67,8 +75,11 @@ export interface TestPlanDetail {
   requirementIds: string[]
 }
 
-/** 执行结果 */
-export type ExecutionResult = 'pass' | 'fail' | 'block' | 'untested'
+/** 手动标记四态：跳过仅由 AI 执行产生，服务端拒绝人工提交 skipped */
+export type ManualExecutionResult = 'pass' | 'fail' | 'block' | 'untested'
+
+/** 五态：手动四态 + AI 专属跳过 */
+export type ExecutionResult = ManualExecutionResult | 'skipped'
 
 /** 计划快照节点 */
 export interface TestPlanSnapshotNode {
@@ -92,6 +103,7 @@ export interface TestPlanProgress {
   passed: number
   failed: number
   blocked: number
+  skipped: number
   untested: number
   progressPercent: number
 }
