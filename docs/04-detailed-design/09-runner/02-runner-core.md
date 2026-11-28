@@ -70,6 +70,7 @@ Runner **不使用数据库**（无 DB 实体，此为裁剪说明）；仅持�
 | 帧 | 载荷要点 | 说明 |
 | ---- | ---- | ---- |
 | `register.ack` | `runnerId`、`owner`（`owner_id` 或 null 摘要）、`protocolVersion` | 注册确认（首帧身份声明的回应；鉴权已在握手阶段完成） |
+| `error` | `code`（`PROTOCOL_VERSION` / `WS_PROTOCOL_INVALID`）、`message`（已脱敏） | 建连后报告注册版本不兼容或控制帧无效；与 3.2.2 的 Runner 上报错误方向不同。握手鉴权失败不发送此帧。 |
 | `session.start` | `batchToken`（批次签发）、`leaseTtlSec`（租约时长）、`caseCount`（本批次用例数）、`originWhitelist`（入口 URL origin 并集）、`execParams`（viewport / 动作超时 / `allowEvaluate` / `readOnly`）、`uploadGrant`（截图上传的批次级授权：预签名地址或一次性上传令牌）、`budgetSeq` | 批次开始；**不携带用例正文**（正文只在服务端组包使用，Runner 不需要）、**不携带任何账号凭据**；Runner 校验 `batchToken` 与归属后回 `session.ready`；`execParams.readOnly=true` 时 `allowEvaluate` 强制视为 false，Runner 二次校验并拒收 evaluate |
 | `credential.grant` | `caseId`、`expiresAt`（≤10 分钟）、`credentials`（当前用例引用账号的 `别名 → 明文密码` 映射） | 按用例最小化授予凭据；用例切换或到期由 Runner 清零，服务端同步记授权 / 使用 / 撤销审计。**帧内容不落日志、不进异常堆栈** |
 | `initial_actions.execute` | `steps`（解析后的确定性原语序列，服务端已按当前环境解析引用与白名单）、`presetSource`（`project` / `environment`） | 预置动作直跑，不经模型 |
@@ -271,3 +272,4 @@ Runner **不使用数据库**（无 DB 实体，此为裁剪说明）；仅持�
 | V1.0 | 2026-11-28 | 准入事实源落到服务侧 `ai_runner_admission`（3.1、6.3），Runner 侧拒收只作兜底；截图生命周期细化为本地临时文件 `session.closed` 清理、对象按 `verdict` 30 天 / 其他 7 天保留与 24 小时孤儿清扫（4.7、6.3） |
 | V1.0 | 2026-11-28 | 首次发布 Runner 核心与通道协议 V1.0 详细设计基线。 |
 | V1.0 | 2026-11-28 | 明确握手凭据校验与首帧模式校验的时机及拒绝行为。 |
+| V1.0 | 2026-11-28 | 补齐服务端下行控制通道 `error` 帧及其与 Runner 上报错误的区别（3.2）。 |
