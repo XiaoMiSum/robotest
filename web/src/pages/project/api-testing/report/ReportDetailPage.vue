@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import type { ApiReportDetail, ApiReportShareInfo } from '@/types'
 import { fetchReportDetail, shareReport } from '@/services/project/api-testing/report'
+import { resolvePublicUrl } from '@/utils/runtimeConfig'
 import { formatDateTime } from '@/utils/format'
 import ReportResultView from '@/components/project/api-testing/report/ReportResultView.vue'
 
@@ -37,7 +38,7 @@ const shareRecord = ref<ApiReportShareInfo | null>(null)
 const shareSubmitting = ref(false)
 
 function fullUrl(relative: string): string {
-  return window.location.origin + relative
+  return resolvePublicUrl(relative)
 }
 
 function openShareDialog() {

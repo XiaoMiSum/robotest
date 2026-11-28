@@ -1,6 +1,6 @@
 import axios, { type AxiosRequestConfig } from 'axios'
 import type { Result } from '@/types'
-import { resolveServerUrl } from '@/services/runtimeConfig'
+import { resolveServerUrl } from '@/utils/runtimeConfig'
 
 const api = axios.create({
   baseURL: resolveServerUrl('/api'),

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),
@@ -18,6 +18,10 @@ vi.mock('@/services', () => ({
 import { deleteFile, downloadFile, fetchFileAccessUrl, fetchFiles, uploadFile } from './files'
 
 describe('文件管理服务（详设 4.1）', () => {
+  afterEach(() => {
+    Reflect.deleteProperty(window, 'electronBridge')
+  })
+
   beforeEach(() => {
     vi.clearAllMocks()
     // jsdom 未实现 createObjectURL：按需桩接，覆盖下载触发链路
@@ -61,6 +65,26 @@ describe('文件管理服务（详设 4.1）', () => {
 
     expect(mocks.get).toHaveBeenCalledWith('/files/id-1/access-url')
     expect(result.expiresIn).toBe(900)
+  })
+
+  it('桌面形态只补全后端返回的相对访问地址，绝对签名地址保留原文', async () => {
+    Object.defineProperty(window, 'electronBridge', {
+      configurable: true,
+      value: {
+        getRuntimeConfig: () => ({
+          serverOrigin: 'https://api.example.com',
+          publicOrigin: 'https://www.example.com',
+        }),
+      },
+    })
+    const signed = 'https://objects.example.com/robotest/objects/x?X-Amz-Signature=abc'
+    mocks.get.mockResolvedValueOnce({ url: signed, expiresIn: 900 })
+    mocks.get.mockResolvedValueOnce({ url: '/objects/x?sig=1', expiresIn: 900 })
+
+    expect(await fetchFileAccessUrl('id-1')).toMatchObject({ url: signed })
+    expect(await fetchFileAccessUrl('id-2')).toMatchObject({
+      url: 'https://www.example.com/objects/x?sig=1',
+    })
   })
 
   it('deleteFile 走 DELETE 带资源 ID', async () => {

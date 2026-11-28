@@ -1,4 +1,5 @@
 import api, { del, get, post } from '@/services'
+import { resolveReturnedUrl } from '@/utils/runtimeConfig'
 import type { FileAccessUrl, FileItem, FileQueryParams, PageResult } from '@/types'
 
 // ==================== 文件管理（详设 4.1） ====================
@@ -32,7 +33,10 @@ export async function downloadFile(id: string, fileName: string): Promise<void> 
 
 /** 换取 presigned 临时地址（<img> 渲染等直连场景；禁止持久化，详设 3.3） */
 export function fetchFileAccessUrl(id: string): Promise<FileAccessUrl> {
-  return get(`/files/${id}/access-url`)
+  return get<FileAccessUrl>(`/files/${id}/access-url`).then((result) => ({
+    ...result,
+    url: resolveReturnedUrl(result.url),
+  }))
 }
 
 export function deleteFile(id: string): Promise<void> {

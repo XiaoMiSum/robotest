@@ -1,4 +1,5 @@
 import type { InvitationEffectiveStatus, InvitationListItem } from '@/types'
+import { resolvePublicUrl } from '@/utils/runtimeConfig'
 
 export interface InvitationStatusMeta {
   label: string
@@ -28,7 +29,7 @@ export function buildInvitationShareText(url: string, options: InvitationShareOp
 }
 
 export function buildInviteUrl(token: string): string {
-  return `${window.location.origin}/join?token=${encodeURIComponent(token)}`
+  return resolvePublicUrl(`/join?token=${encodeURIComponent(token)}`)
 }
 
 export function canCopyInvitation(invitation: InvitationListItem): boolean {

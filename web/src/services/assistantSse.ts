@@ -1,5 +1,5 @@
 import { getContextHeaders, getAccessToken } from '@/services'
-import { resolveServerUrl } from '@/services/runtimeConfig'
+import { resolveServerUrl } from '@/utils/runtimeConfig'
 import { createSseFrameParser as createFrameParser, parseSseFrame as parseFrame } from '@/utils/sse'
 import type { AiAssistantSseEvent, AiAssistantSendMessagePayload } from '@/types'
 

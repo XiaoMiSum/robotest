@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   uploadFile: vi.fn(),
@@ -25,6 +25,10 @@ import {
   rewriteToSignedUrls,
   uploadMarkdownImages,
 } from './markdownImage'
+
+afterEach(() => {
+  Reflect.deleteProperty(window, 'electronBridge')
+})
 
 const FILE_ID = '7f3a1b2c-1111-4222-8333-444455556666'
 const DOWNLOAD_SRC = `/api/files/${FILE_ID}/download`
@@ -272,5 +276,32 @@ describe('presigned 不回写正文（文件管理详设 3.3）', () => {
     await vi.waitFor(() => expect(mocks.fetchFileAccessUrl).toHaveBeenCalledTimes(1))
 
     expect(rewriteToSignedUrls(markdown)).toBe(markdown.replace(DOWNLOAD_SRC, SIGNED_URL))
+  })
+
+  it('桌面配置下带 serverOrigin 的稳定路径按同一资源换签并归一化', async () => {
+    Object.defineProperty(window, 'electronBridge', {
+      configurable: true,
+      value: {
+        getRuntimeConfig: () => ({
+          serverOrigin: 'https://api.example.com',
+          publicOrigin: 'https://www.example.com',
+        }),
+      },
+    })
+    const absolute = `https://api.example.com${DOWNLOAD_SRC}`
+
+    try {
+      const root = document.createElement('div')
+      root.innerHTML = `<img src="${absolute}">`
+      document.body.appendChild(root)
+      const stop = resolveMarkdownImages(root)
+      await vi.waitFor(() =>
+        expect(root.querySelector('img')?.getAttribute('src')).toBe(SIGNED_URL),
+      )
+      expect(normalizeMarkdownImageUrls(`![a](${absolute})`)).toBe(`![a](${DOWNLOAD_SRC})`)
+      stop()
+    } finally {
+      Reflect.deleteProperty(window, 'electronBridge')
+    }
   })
 })

@@ -1,6 +1,6 @@
 import axios from 'axios'
 import api from '@/services/index'
-import { resolveServerUrl } from '@/services/runtimeConfig'
+import { resolveServerUrl } from '@/utils/runtimeConfig'
 
 export async function fetchPermissions(): Promise<string[]> {
   return api.post('/auth/permissions') as unknown as Promise<string[]>

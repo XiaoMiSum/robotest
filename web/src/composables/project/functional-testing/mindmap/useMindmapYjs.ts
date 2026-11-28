@@ -6,7 +6,7 @@
 import { ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { getAccessToken } from '@/services'
-import { resolveServerWebSocketUrl } from '@/services/runtimeConfig'
+import { resolveServerWebSocketUrl } from '@/utils/runtimeConfig'
 import * as Y from 'yjs'
 import { WebsocketProvider } from 'y-websocket'
 import {

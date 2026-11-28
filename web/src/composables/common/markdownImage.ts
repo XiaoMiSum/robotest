@@ -1,5 +1,6 @@
 import { ElMessage } from 'element-plus'
 import { fetchFileAccessUrl, uploadFile } from '@/services/files'
+import { getRuntimeConfig } from '@/utils/runtimeConfig'
 
 // 单张上限与缺陷附件口径一致；大小与类型校验放在编辑器前置执行（文件管理详设 5.2），
 // 绕过前端的请求由模块入口的 20MB 与白名单兜底
@@ -14,9 +15,19 @@ const IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp'])
 const FILE_ID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 
 // 正文只持久化稳定下载路径，presigned 地址过期即裂图，禁止回写正文（文件管理详设 3.3）
-const DOWNLOAD_PATH = new RegExp(`^/api/files/(${FILE_ID})/download/?$`, 'i')
-// 正文/HTML 片段中的稳定下载路径（出现位置不定，供批量换签用）
-const DOWNLOAD_PATH_IN_TEXT = new RegExp(`/api/files/(${FILE_ID})/download/?`, 'gi')
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+// 桌面壳渲染在 app:// 下，稳定路径会带 serverOrigin；同一资源需同时识别相对与绝对形态
+function downloadPathPattern(global: boolean, anchored = false): RegExp {
+  const config = getRuntimeConfig()
+  const prefix = config === null ? '' : `(?:${escapeRegExp(config.serverOrigin)})?`
+  return new RegExp(
+    `${anchored ? '^' : ''}${prefix}/api/files/(${FILE_ID})/download/?${anchored ? '$' : ''}`,
+    global ? 'gi' : 'i',
+  )
+}
 
 // presigned 形态：签名查询串带 X-Amz-，对象键为 objects/{uuid}{ext}（文件管理详设 3.2），
 // ext 不在下载地址中，还原时只取资源 ID
@@ -93,7 +104,7 @@ export async function signedUrlFor(fileId: string): Promise<string> {
  * 避免先按失效地址加载一次裂图再换签（文件管理详设 3.3）。
  */
 export function rewriteToSignedUrls(markdown: string): string {
-  return markdown.replace(DOWNLOAD_PATH_IN_TEXT, (path, fileId: string) => {
+  return markdown.replace(downloadPathPattern(true), (path, fileId: string) => {
     const cached = signedUrlCache.get(fileId)
     return cached && cached.expiresAt > Date.now() ? cached.url : path
   })
@@ -105,10 +116,12 @@ export function rewriteToSignedUrls(markdown: string): string {
  * 优先走反查表，未换签过的按签名形态识别。
  */
 export function normalizeMarkdownImageUrls(markdown: string): string {
-  return markdown.replace(/\bhttps?:\/\/[^\s)"'<>]+/g, (url) => {
-    const fileId = fileIdBySignedUrl.get(url) ?? PRESIGNED_URL.exec(url)?.[1]
-    return fileId ? `/api/files/${fileId}/download` : url
-  })
+  return markdown
+    .replace(downloadPathPattern(true), (_path, fileId: string) => `/api/files/${fileId}/download`)
+    .replace(/\bhttps?:\/\/[^\s)"'<>]+/g, (url) => {
+      const fileId = fileIdBySignedUrl.get(url) ?? PRESIGNED_URL.exec(url)?.[1]
+      return fileId ? `/api/files/${fileId}/download` : url
+    })
 }
 
 // 换签或直连失败时保留文字占位：不留 src 可避免浏览器持续请求失效地址
@@ -119,7 +132,7 @@ function markBroken(img: HTMLImageElement): void {
 }
 
 async function resolveImage(img: HTMLImageElement): Promise<void> {
-  const fileId = DOWNLOAD_PATH.exec(img.getAttribute('src') ?? '')?.[1]
+  const fileId = downloadPathPattern(false, true).exec(img.getAttribute('src') ?? '')?.[1]
   if (!fileId || pendingImages.has(img)) return
   pendingImages.add(img)
   try {
