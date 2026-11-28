@@ -77,6 +77,17 @@ public class ErrorCodeConstants {
     public static final ErrorCode PLAN_IS_BLOCKED = ErrorCode.of(1000011025, "计划已阻塞，请先恢复后再操作");
     public static final ErrorCode TEST_REVIEW_FINISHED = ErrorCode.of(1000011026, "评审已完成，无法执行该操作");
     public static final ErrorCode TEST_PLAN_FINISHED = ErrorCode.of(1000011027, "计划已结束，无法执行该操作");
+
+    // ========== AI 执行与功能测试环境管理 1,000,011,031-1,000,011,051 ==========
+    public static final ErrorCode FT_ENV_NAME_EXISTS = ErrorCode.of(1000011031, "环境名称已存在");
+    public static final ErrorCode FT_ENV_URL_INVALID = ErrorCode.of(1000011032, "入口 URL 不合法");
+    public static final ErrorCode FT_PRESET_ACTION_INVALID = ErrorCode.of(1000011033, "预置动作结构不合法");
+    public static final ErrorCode FT_ACCOUNT_PASSWORD_REQUIRED = ErrorCode.of(1000011034, "账号密码不能为空");
+    public static final ErrorCode FT_ENV_NOT_FOUND = ErrorCode.of(1000011040, "环境不存在");
+    public static final ErrorCode FT_ENV_ENTRY_REFERENCED = ErrorCode.of(1000011041, "条目被预置动作引用，请先修改");
+    public static final ErrorCode FT_ENV_ENTRY_DUPLICATE = ErrorCode.of(1000011046, "入口名称或账号别名重复");
+    public static final ErrorCode FT_PRESET_REFERENCE_UNRESOLVED = ErrorCode.of(1000011047, "预置动作引用条目不存在");
+
     // ========== 项目模块管理 1,000,017,051-1,000,017,059（文档简写 70XX） ==========
     public static final ErrorCode PROJECT_MODULE_NOT_FOUND = ErrorCode.of(1000017051, "模块不存在");
     public static final ErrorCode PROJECT_MODULE_NAME_EXISTS = ErrorCode.of(1000017052, "同级模块名称已存在");
