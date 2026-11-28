@@ -1,0 +1,26 @@
+{
+  "name": "robotest-runner",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "RoboTest AI UI 执行端（哑执行面）：执行动作、采集观察，不决策不判定",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "runner": "./dist/src/cli/bin.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "pnpm run build && node --test \"dist/test/contract/*.test.js\"",
+    "test:browser": "pnpm run build && node --test \"dist/test/browser/*.test.js\""
+  },
+  "dependencies": {
+    "playwright": "1.65.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "typescript": "~5.7.0"
+  }
+}
