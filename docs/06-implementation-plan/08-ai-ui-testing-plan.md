@@ -99,7 +99,7 @@ flowchart TD
 
 #### 2.4.1 数据层与迁移
 
-- 四张新表（`ft_environment`、`ft_preset_actions`、`ui_action_log`、`ai_runner_instance`）DDL 见合并册 2.1 / 2.3；`ft_plan_execution_record` 补 `source` 列（默认 `manual`，无回填）；`ft_plan.environment` 列类型由 `varchar(200)` 改 `uuid`（存量置空、本期不回填）；
+- 五张新表（`ft_environment`、`ft_preset_actions`、`ui_action_log`、`ai_runner_instance`、`ai_runner_admission`）DDL 见合并册 2.1 / 2.3；`ft_plan_execution_record` 补 `source` 列（默认 `manual`，无回填）、`ai_task` 补 `abort_meta` 列；`ft_plan` 保留 `environment varchar(200)` 历史列并新增 `environment_id uuid`（旧值展示待绑定、不回填不自动匹配）；
 - 符合 C5（公共四字段、UUID 框架默认策略、无物理外键）与 C9（索引每表 ≤5）；`ai_runner_instance` 为部署级注册表、不做工作空间过滤（合并册 2.3 归属口径）；
 - 迁移双路径：新库以**当前完整基线**（`schema.sql` 当前版本）一次性初始化，旧库以**上一版基线 + 增量脚本**升级、历史数据不回填；`environment` 旧文本值保留为 `legacyEnvironmentText` 仅供展示（提示待绑定），新增 `environment_id` 置空且**不自动匹配**旧值（详见 2.4.6）；升级与回退脚本均须测试通过（回退仅回滚结构与新增列，不恢复已清空的历史值）；迁移说明随首个涉及数据库的提交交付。
 
@@ -135,7 +135,7 @@ flowchart TD
 #### 2.4.6 轨迹与计划联动
 
 - 轨迹追加式落 `ui_action_log`（action / action_failed / verdict / note），分页查询供执行详情；批次结束只读；
-- 计划改造：`environment` 列类型改 `uuid`、存 `ft_environment.id` 并联表展示 `environmentName`（关联不上显示「已删除环境」）；旧文本值保留为 `legacyEnvironmentText` 仅供展示（提示待绑定），新增 `environment_id` 为空且**不自动匹配**旧值；五态统计（新增 skipped）、手动标记仍四态（服务端双保险拒绝 skip）。
+- 计划改造：保留 `environment varchar(200)` 历史列，旧值以 `legacyEnvironmentText` 仅供展示（提示待绑定）；新增 `environment_id uuid` 存 `ft_environment.id` 并联表展示 `environmentName`（关联不上显示「已删除环境」），不自动匹配旧值；五态统计（新增 skipped）、手动标记仍四态（服务端双保险拒绝 skip）；执行记录追加式写入，最新有效记录派生 `last_result`，较新人工改判阻止进行中 AI 批次回写。
 
 #### 2.4.7 前端双形态与桌面版
 
@@ -167,7 +167,7 @@ flowchart TD
 | 阶段 | 名称 | 内容概要 | 前置依赖 |
 | ---- | ---- | ---- | ---- |
 | P0 | 准备与过会项 | Playwright / Electron 依赖过会、`runner/` `desktop/` 目录立项、LLM 端点确认、设计基线收敛确认 | — |
-| P1 | 数据层迁移 | 四新表 + `source` 补列 DDL 与索引迁移 | P0 |
+| P1 | 数据层迁移 | 五新表（含共享执行端准入表）+ `source` / `abort_meta` 补列 DDL 与索引迁移 | P0 |
 | P2 | 测试环境管理 | 环境与预置动作后端、环境管理前端 | P1 |
 | P3 | 通道服务与执行端注册 | 注册表、WSS 通道、分派与发起前置校验 | P1 |
 | P4 | 执行端核心与 CLI 壳 | 协议、15 原语、观察、CLI 壳 | P3 |
@@ -183,7 +183,7 @@ flowchart TD
 | WP-0.1 | 过会项与目录立项（Playwright、Electron，`runner/` `desktop/`） | P0 | 全 | 概设 7、合并册 6.4、架构文档 | — | 依赖决议落地并登记 2.5；`runner/` `desktop/` 骨架与独立构建链就绪 |
 | WP-0.2 | 联调环境准备（LLM 端点 + Playwright 浏览器） | P0 | 后端 | AI 底座详设环境章节 | — | 模型连通性测试通过；执行端宿主机可拉起浏览器 |
 | WP-0.3 | 设计基线收敛与决策确认（安全边界、预算模型、迁移口径、判定门槛） | P0 | 全 | 合并册全文、Runner 详设、数据库规范 §5 | — | 需求 / 概设 / 详设 / 交互 / 计划五册口径一致，无「可评审」遗留项；迁移与预算方案经评审确认 |
-| WP-1.1 | 数据层迁移（四新表 + `source` / `abort_meta` 补列 + 运行中批次唯一索引 + `environment` 列类型改 UUID + 版本化脚本） | P1 | 后端 | 合并册 2.1–2.3、6.2，数据库规范 §5 | WP-0.2、WP-0.3 | 新库当前完整基线初始化与旧库上一版基线 + 增量两条路径均执行成功，升级 / 回退脚本测试通过，`legacyEnvironmentText` 展示待绑定且 `environment_id` 不自动匹配，CI 迁移测试通过，C5 / C9 达标，历史值无回填 |
+| WP-1.1 | 数据层迁移（五新表 + `source` / `abort_meta` 补列 + 运行中批次唯一索引 + `environment_id` 新增列 + 版本化脚本） | P1 | 后端 | 合并册 2.1–2.3、6.2，数据库规范 §5 | WP-0.2、WP-0.3 | 新库当前完整基线初始化与旧库上一版基线 + 增量两条路径均执行成功，升级 / 回退脚本测试通过，`legacyEnvironmentText` 展示待绑定且 `environment_id` 不自动匹配，CI 迁移测试通过，C5 / C9 达标，历史值无回填 |
 | WP-2.1 | 测试环境管理后端（CRUD / 掩码 / 默认环境 / 预置动作三态） | P2 | 后端 | 合并册 3.1–3.6、4.3–4.5 | WP-1.1 | OpenAPI 暴露，仅校验当前用户是否为当前项目成员（不新增 RBAC 权限码、不校验项目角色），错误码合规，C11 部分更新 |
 | WP-2.2 | 测试环境管理前端（环境页、预置动作编辑器、复制环境） | P2 | 前端 | 交互分册 2.1–2.2 | WP-2.1 | 状态分支齐全，C1 无 `any`，复制环境密码全留空 |
 | WP-3.1 | 通道服务与执行端注册（独立 WSS 端点、握手鉴权、注册表、容量租约、分派、前置校验） | P3 | 后端 | 合并册 2.3、3.7、4.1，Runner 详设 3.1–3.2 | WP-1.1 | 独立端点与文档协作 WS 隔离；握手阶段凭据校验（首帧不含凭据）/ 心跳续租 / 摘除走通；共享优先与专属兜底分派、原子抢占、`runner_busy` 拒绝生效；precheck `runner` 快照与提交校验一致 |
@@ -265,3 +265,4 @@ flowchart TD
 | V1.0 | 2026-11-27 | 收敛为可开发基线：分支名改 `feature/ai-ui-testing`；Runner 通道改独立 WSS 端点；凭据改为按用例 `credential.grant` 授予；预算改专用 profile + 多维度先到者终止；`modelId` 真实生效；预置动作三态与失败终止口径；新增 WP-0.3（基线收敛）、WP-8.2（判定评测）、WP-8.3（质量门禁）与迁移双路径验收；风险表补长批次重连 / 跨租户承载 / 预算截断 |
 | V1.0 | 2026-11-26 | 明确结构化冻结（模型调用前拼正文）、独立步进式策略、动作明细以 `ui_action_log` 为事实源、Runner 凭据走握手鉴权；修正表名 `ft_plan_execution_record` 与 `environment` 列类型改 UUID（不回填） |
 | V1.0 | 2026-11-28 | 按确认方案收口：显式 `scope`（all 不附 caseIds / selected 非空）与 `snapshotRevision` 过期重确认、重发排除 `actionOutcomeUnknown` 与零候选禁发 / 未知核实后手选；取消有界等待 / 暂停派发 / 迟到不改终态、多项 `expected` 独立取证、预置失败终止不生成用例判定、人工改判保留历史；批次动作 1–500 默认 500、只读禁 `evaluate`、目标账号只读或隔离副本、共享另行准入限同运维信任域；旧值以 `legacyEnvironmentText` 展示待绑定且 `environment_id` 不自动匹配；新库当前完整基线 / 旧库上一版基线 + 增量并测升级回退；原型单独确认后再 UI 编码，隔离联调固定页面与可控模型并覆盖并发抢占 / 丢回执 / 迟到 / 人工并发 / 敏感 / 截图清理 / 预算硬上限 / 模型单图能力，黄金集维持既有阈值且与迁移 / 共享准入分离、评测不过不默认启用（见 2.1、2.4.1、2.4.5–2.4.6、2.5、WP-1.1、WP-5.1、WP-6.1、WP-8.1–8.2、3.3–3.4、4） |
+| V1.0 | 2026-11-28 | 同步实现级契约共册：数据迁移补第五张表 `ai_runner_admission`（共享只读准入单一事实源）与 `ai_task.abort_meta`；`snapshotRevision` 落 SHA-256 规范序列并在提交事务内锁定重算、`actionOutcomeUnknown` 由 `abort_meta.unknownCaseIds` 派生且手选即核实；执行记录追加式、最新有效记录派生 `last_result`；precheck 分硬阻断 / 可纠正阻断并带回 `correctableActions`；`imageInput` 映射模型配置 `capabilities.vision`；新增本机执行端查询接口；模型调用前预留复用底座 `ExecutionControl.reserve/commit/release`；截图按 verdict 30 天 / 其他 7 天保留并清扫孤儿；错误码 1000011038 覆盖四类上限（见 2.4.1、2.4.5–2.4.7、WP-1.1） |

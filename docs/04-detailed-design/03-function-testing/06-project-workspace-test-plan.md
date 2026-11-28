@@ -116,7 +116,7 @@
   ```
 
 - **校验**：仅 `is_associated=true` 且 `type='case'` 的节点可标记（否则返回错误码 1000011016，“只有关联的用例节点可标记执行结果”）；`result` 取值限 `pass` / `fail` / `block` / `untested`（untested 即重置回待执行），手动来源拒绝 `skipped`（错误码 1000011039，“跳过仅由 AI 执行产生”，`skipped` 仅 AI 执行可写，见 `docs/04-detailed-design/03-function-testing/09-ai-ui-testing.md` 3.9）；除计划状态为 blocked（返回错误码 1000011025，“计划已阻塞，请先恢复后再操作”）外不校验计划状态；待开始（new）计划首次标记后自动转入 in_progress（已取代单独的“开始执行”操作），并记录项目活动 `PLAN_STARTED`。`note` 为可选备注，当前前端标记入口不提交备注。脑图不设顶部工具栏与右键菜单，标记入口仅由用例节点悬浮窗（水平并排、透明背景、`link` 类型按钮，仅点击 case 节点展示）提供；接口侧对非 case 节点拦截并提示“仅关联用例节点可标记执行结果”，结果以徽标形式回显在节点右侧（待执行不渲染徽标）。
-- **处理**：新增 ft_plan_execution_record，更新快照节点的 last_result、last_executor_id、last_executed_at；记录的 `source` 人工标记为 `manual`、AI 回写为 `ai`（取值 `manual` / `ai`，见 `docs/04-detailed-design/03-function-testing/09-ai-ui-testing.md` 2.2）；成功后前端刷新页头进度与详情。
+- **处理**：事务内锁定快照节点行并新增 `ft_plan_execution_record`，更新该节点的 `last_result`、`last_executor_id`、`last_executed_at`；执行记录为**追加式**，人工改判与 AI 回写均新增行、不覆盖既有记录。节点 `last_result` 派生自 `is_deleted=false` 的最新有效记录（按 `executed_at DESC, id DESC`），历史记录逐条保留可查；记录的 `source` 人工标记为 `manual`、AI 回写为 `ai`（取值 `manual` / `ai`，见 `docs/04-detailed-design/03-function-testing/09-ai-ui-testing.md` 2.2）。进行中的 AI 批次写回前若发现最新有效记录为更晚的人工改判，则跳过该用例追加、保留人工结论（AI 执行详设 4.2）；成功后前端刷新页头进度与详情。
 
 ### 1.7 同步最新用例
 
@@ -370,3 +370,4 @@
 | V1.0 | 2026-11-25 | 执行环境改为环境引用（1.1–1.3、1.15）、进度与结果新增 `skipped`（1.4–1.6、2.2）、执行记录来源维度与手动拒绝跳过、创建表单环境下拉，保留关联需求语义 |
 | V1.0 | 2026-11-26 | 数据库迁移说明同步 `ft_plan.environment` 列类型由 `varchar(200)` 改 `uuid`（存量置空、本期不回填） |
 | V1.0 | 2026-11-28 | 同步保留式环境迁移与列表、详情的历史文本契约。 |
+| V1.0 | 2026-11-28 | 1.6 明确执行记录追加式写入、最新有效记录派生快照 `last_result`，并补充进行中 AI 批次遇到更晚人工改判时跳过追加的时序口径。 |

@@ -56,7 +56,7 @@ Runner **不使用数据库**（无 DB 实体，此为裁剪说明）；仅持�
   - **审计**：握手成功 / 失败、令牌消费、`sharedKey` 吊销均记部署级审计日志（不含令牌原文）。
 - **首帧身份声明**：握手成功后 Runner→服务端首帧仍为 `register`，载荷 `{ mode, protocolVersion, runnerId? }`（`runnerId` 仅重连复用时带），按 `runner_id` upsert 实例并回 `register.ack`；**帧内不再承载任何凭据**。
 - **批次分派**：批次开始时由**服务端**按分派规则选择在线且空闲实例（规则见服务侧分册），被选中实例收到 `session.start`（内含 `batchToken`，Runner 校验其为本批次签发即接受）；**desktop-hosted 实例只接受 `owner_id` = 本人所属用户的批次**，收到他人批次以 `error(code=OWNER_MISMATCH)` 拒收；cli 共享实例接受任意用户批次，但**批次间使用隔离浏览器上下文**、不保留页面 / Cookie / 凭据 / 本地存储。
-- **共享只读准入**：运维按环境与账号验收目标系统的实际只读权限；服务端仅向已准入的共享实例分派符合条件的批次，并限制凭据授权到已验收账号。共享 Runner 在 `session.start` 校验服务端会话授权及 `execParams.readOnly=true`，不从页面表现推断账号权限；不满足即以 `error(code=READONLY_NOT_PROVEN)` 拒收会话（服务端释放租约、终止批次，V1 不自动重派）。`readOnly=true` 下 `evaluate` 强制关闭（4.1、4.7）；可写用例由专属执行端在隔离副本执行。
+- **共享只读准入**：运维按 `(runner_id, environment_id, credential_alias)` 在服务侧 `ai_runner_admission` 登记只读验收结果（同一信任域、真实只读账号、有效期与启停）；服务端仅向存在有效准入行的共享实例分派符合条件的批次，并限制凭据授权到已验收账号。共享 Runner 在 `session.start` 校验服务端会话授权及 `execParams.readOnly=true`，不从页面表现推断账号权限；不满足即以 `error(code=READONLY_NOT_PROVEN)` 拒收会话（服务端释放租约、终止批次，V1 不自动重派）。`readOnly=true` 下 `evaluate` 强制关闭（4.1、4.7）；可写用例由专属执行端在隔离副本执行。
 - **握手就绪**：Runner 校验 `batchToken` 与归属通过后**尽快回 `session.ready`**；服务端有界等待 ready（≤10s），超时 / 拒收 / 断连即终止批次并按租约所有者条件释放实例（服务侧分册 3.8），Runner 侧同步清会话状态。
 - **租约**：`session.start` 携带 `leaseTtlSec`（默认 120s），Runner 在会话期间通过心跳续租；服务端租约到期未续租即回收实例并终止批次（V1 不自动重派）。
 - **心跳**：Runner 每 15s 发 `heartbeat`（空闲时仅 `runnerId` 与状态，会话中含当前用例/步骤/动作序号，供服务端分派判断、进度展示、租约续期与失活判定）；服务端 60s 未收到心跳判定实例失活并从分派池摘除、释放租约，会话中失活按任务失败落存口径处理（总册 1.5）。
@@ -205,8 +205,8 @@ Runner **不使用数据库**（无 DB 实体，此为裁剪说明）；仅持�
 | 凭据最小化 | 按用例 `credential.grant` 授予、内存持有、用例切换 / 到期 / 批次结束清零；明文只进内存替换、不回传不落日志；`trajectory.hint(credential_leak)` 兜底上报 |
 | 执行 JS | `allowEvaluate` 默认关闭、环境级显式开启，**`readOnly=true` 时强制关闭（优先判定）**；开关校验 + 逐字回传 + 纪律（服务端提示词承担，Runner 侧只保证可审计） |
 | 共享只读准入 | 共享实例须经单独准入、落在同一运维信任域、以真实只读账号在 `readOnly=true` 下执行（3.1）；写操作限隔离副本、禁止对生产目标写路径；不满足即拒收会话（`READONLY_NOT_PROVEN`） |
-| 截图上传 | 须携带 `uploadGrant` 授权，服务端校验授权与批次归属后落库 |
-| 资源 | 浏览器进程崩溃 / OOM → `error(code=BROWSER_CRASHED)`；截图临时文件批次结束清理；单批次时长与内存上限由服务端 `session.end` 强制 |
+| 截图上传 | 须携带 `uploadGrant` 授权，服务端校验授权与批次归属后落库；`verdict` 截图保留 30 天、其他动作截图保留 7 天，服务端按批次终态时间调度回收（功能测试分册 09 2.4） |
+| 资源 | 浏览器进程崩溃 / OOM → `error(code=BROWSER_CRASHED)`；Runner 本地临时文件在 `session.closed` 时清理，对象存储侧孤儿对象由服务端每日清扫（创建超过 24h 且无轨迹引用）；单批次时长与内存上限由服务端 `session.end` 强制 |
 
 ## 5. 前端设计（裁剪与 CLI 壳）
 
@@ -250,11 +250,11 @@ Runner **不使用数据库**（无 DB 实体，此为裁剪说明）；仅持�
 | 观察结构 | 3.2.3 | 服务侧组包与轨迹落库 |
 | 凭据按用例下发 | 3.2.1 `credential.grant` | 服务侧分册凭据最小化授予与审计、日志脱敏 |
 | 租约与续期 | 3.1、3.2.1 `session.start` | 服务侧分册实例容量与租约回收 |
-| 共享只读准入 | 1.2、3.1、4.7 | 服务侧分册 4.1 共享实例单独准入与只读证明 |
+| 共享只读准入 | 1.2、3.1、4.7 | 服务侧分册 2.1.4 `ai_runner_admission` 准入表与 4.1 分派前校验，Runner 侧 `READONLY_NOT_PROVEN` 仅作兜底 |
 | 握手就绪 `session.ready` | 3.1、3.2.2 | 服务侧分册 3.8 提交后有界等待 ready、失败释放租约 |
 | `readOnly` 下 evaluate 强制关闭 | 3.2.1、3.2.4、4.1、4.7 | 服务侧分册 4.1 `evaluate` 拒绝口径 |
 | 全帧导航 / 出口拦截 | 4.4 | 服务侧分册导航越界处理 |
-| 截图上传授权 | 3.2.3、4.7 | 服务侧分册文件域上传校验 |
+| 截图上传授权与保留期 | 3.2.3、4.7 | 服务侧分册 2.4 截图保留 / 孤儿回收与文件域上传校验 |
 | 预置动作解析 | 4.6 | 服务侧三态解析与引用解析 |
 
 ## 修改记录
@@ -268,3 +268,4 @@ Runner **不使用数据库**（无 DB 实体，此为裁剪说明）；仅持�
 | V1.0 | 2026-11-26 | 凭据鉴权前移 WS 握手阶段（`Authorization` 头），`register` 首帧退化为身份声明、不再承载 ownerToken / sharedKey；重连重新握手并复用 `runnerId` |
 | V1.0 | 2026-11-27 | 收敛安全与通道口径：`ownerToken` 补受众 / TTL / 一次性消费 / 撤销，`sharedKey` 明确为部署级注册密钥（可轮换可吊销）并消除“不持有长期密钥”歧义；`session.start` 移除用例正文与凭据、新增 `credential.grant` 按用例最小化授予；观察补 `tabs[]` 与密码值剔除、`screenshotRef` 统一为对象 key 并补上传授权；新增全帧导航 / 新标签 / 下载拦截与网络出口 allowlist（4.4）；`evaluate` 改为默认关闭、环境级显式开启；补租约与续期、只读模式原因码；预置动作改三态解析、失败口径改 `aborted` |
 | V1.0 | 2026-11-28 | 隔离试点：共享实例单独准入、同运维信任域 / 最小权限、须目标系统真实只读账号在 `readOnly=true` 下证明只读、写操作限隔离副本，不满足即 `error(READONLY_NOT_PROVEN)` 拒收会话（1.2、3.1、4.7）；`readOnly=true` 时 `evaluate` 强制关闭并先于 `allowEvaluate` 判定（3.2.1、3.2.4、4.1、4.7）；Runner 校验 `batchToken` 后尽快回 `session.ready`、服务端有界等待（3.1、3.2.2）；增量字段保持向后兼容、不破坏其他任务类型（6.2、6.3） |
+| V1.0 | 2026-11-28 | 准入事实源落到服务侧 `ai_runner_admission`（3.1、6.3），Runner 侧拒收只作兜底；截图生命周期细化为本地临时文件 `session.closed` 清理、对象按 `verdict` 30 天 / 其他 7 天保留与 24 小时孤儿清扫（4.7、6.3） |
