@@ -1,5 +1,6 @@
 package io.github.xiaomisum.robotest.repository.plan;
 
+import io.github.xiaomisum.robotest.framework.common.Constants;
 import io.github.xiaomisum.robotest.model.entity.plan.TestPlanNodeSnapshot;
 import xyz.migoo.framework.mybatis.core.BaseMapperX;
 import xyz.migoo.framework.mybatis.core.LambdaQueryWrapperX;
@@ -61,6 +62,42 @@ public interface TestPlanNodeSnapshotMapper extends BaseMapperX<TestPlanNodeSnap
     default void deleteByPlanId(UUID planId) {
         delete(new LambdaQueryWrapperX<TestPlanNodeSnapshot>()
                 .eq(TestPlanNodeSnapshot::getPlanId, planId));
+    }
+
+    /** 快照版本计算的用例结构节点（详设 3.7）：关联且为用例 / 前置 / 步骤 / 预期，按 sortOrder,id 稳定排序 */
+    default List<TestPlanNodeSnapshot> listRevisionNodesByPlanId(UUID planId) {
+        return selectList(new LambdaQueryWrapperX<TestPlanNodeSnapshot>()
+                .eq(TestPlanNodeSnapshot::getPlanId, planId)
+                .eq(TestPlanNodeSnapshot::getIsDeleted, false)
+                .eq(TestPlanNodeSnapshot::getIsAssociated, true)
+                .in(TestPlanNodeSnapshot::getType, List.of(
+                        Constants.NodeType.CASE, Constants.NodeType.PRECONDITION,
+                        Constants.NodeType.STEP, Constants.NodeType.EXPECTED))
+                .orderByAsc(TestPlanNodeSnapshot::getSortOrder)
+                .orderByAsc(TestPlanNodeSnapshot::getId));
+    }
+
+    /** 冻结结构用：全部未删除的用例结构节点（含非关联子节点），按 sortOrder,id 稳定排序 */
+    default List<TestPlanNodeSnapshot> listStructuralNodesByPlanId(UUID planId) {
+        return selectList(new LambdaQueryWrapperX<TestPlanNodeSnapshot>()
+                .eq(TestPlanNodeSnapshot::getPlanId, planId)
+                .eq(TestPlanNodeSnapshot::getIsDeleted, false)
+                .in(TestPlanNodeSnapshot::getType, List.of(
+                        Constants.NodeType.CASE, Constants.NodeType.PRECONDITION,
+                        Constants.NodeType.STEP, Constants.NodeType.EXPECTED))
+                .orderByAsc(TestPlanNodeSnapshot::getSortOrder)
+                .orderByAsc(TestPlanNodeSnapshot::getId));
+    }
+
+    /** 计划内关联用例节点（precheck 与 caseIds 归属校验） */
+    default List<TestPlanNodeSnapshot> listCaseSnapshotsByPlanId(UUID planId) {
+        return selectList(new LambdaQueryWrapperX<TestPlanNodeSnapshot>()
+                .eq(TestPlanNodeSnapshot::getPlanId, planId)
+                .eq(TestPlanNodeSnapshot::getIsDeleted, false)
+                .eq(TestPlanNodeSnapshot::getIsAssociated, true)
+                .eq(TestPlanNodeSnapshot::getType, Constants.NodeType.CASE)
+                .orderByAsc(TestPlanNodeSnapshot::getSortOrder)
+                .orderByAsc(TestPlanNodeSnapshot::getId));
     }
 
     /** 顺序建议采纳只重排 sortOrder（详设 4.4）：更新载体仅带 id + 本次变更列（C11） */

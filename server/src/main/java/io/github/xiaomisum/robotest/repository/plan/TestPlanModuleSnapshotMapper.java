@@ -1,5 +1,6 @@
 package io.github.xiaomisum.robotest.repository.plan;
 
+import io.github.xiaomisum.robotest.framework.common.Constants;
 import io.github.xiaomisum.robotest.model.entity.plan.TestPlanModuleSnapshot;
 import xyz.migoo.framework.mybatis.core.BaseMapperX;
 import xyz.migoo.framework.mybatis.core.LambdaQueryWrapperX;
@@ -36,5 +37,17 @@ public interface TestPlanModuleSnapshotMapper extends BaseMapperX<TestPlanModule
     default void deleteByPlanId(UUID planId) {
         delete(new LambdaQueryWrapperX<TestPlanModuleSnapshot>()
                 .eq(TestPlanModuleSnapshot::getPlanId, planId));
+    }
+
+    /** 快照版本计算的模块锚点候选（详设 3.7）：未删除的文档 / 目录，祖先由调用方沿 parentId 收敛 */
+    default List<TestPlanModuleSnapshot> listRevisionModulesByPlanId(UUID planId) {
+        return selectList(new LambdaQueryWrapperX<TestPlanModuleSnapshot>()
+                .eq(TestPlanModuleSnapshot::getPlanId, planId)
+                .eq(TestPlanModuleSnapshot::getIsDeleted, false)
+                .isNotNull(TestPlanModuleSnapshot::getOriginalModuleId)
+                .in(TestPlanModuleSnapshot::getType, java.util.List.of(
+                        Constants.ModuleType.DOCUMENT, Constants.ModuleType.DIRECTORY))
+                .orderByAsc(TestPlanModuleSnapshot::getSortOrder)
+                .orderByAsc(TestPlanModuleSnapshot::getId));
     }
 }

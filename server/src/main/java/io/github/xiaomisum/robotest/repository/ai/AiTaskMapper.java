@@ -176,4 +176,41 @@ public interface AiTaskMapper extends BaseMapperX<AiTask> {
                 .setSql("tokens_out = tokens_out + " + tokensOut)
                 .set(AiTask::getUpdatedAt, LocalDateTime.now())) == 1;
     }
+
+    /** 同计划进行中的 UI 批次（唯一索引的业务前置提示，并发以唯一索引兜底） */
+    default AiTask findRunningUiByPlanId(UUID projectId, UUID planId) {
+        return selectOne(new LambdaQueryWrapperX<AiTask>()
+                .eq(AiTask::getType, Constants.AiTaskType.UI_EXECUTION)
+                .eq(AiTask::getStatus, Constants.AiTaskFlowStatus.RUNNING)
+                .eqIfPresent(AiTask::getProjectId, projectId)
+                .apply("input->>'planId' = {0}", planId.toString())
+                .last("LIMIT 1"));
+    }
+
+    /** 计划最近一次已终止 UI 批次：precheck 派生 actionOutcomeUnknown */
+    default AiTask findLatestAbortedUiByPlanId(UUID projectId, UUID planId) {
+        return selectOne(new LambdaQueryWrapperX<AiTask>()
+                .eq(AiTask::getType, Constants.AiTaskType.UI_EXECUTION)
+                .eq(AiTask::getStatus, Constants.AiTaskFlowStatus.ABORTED)
+                .eqIfPresent(AiTask::getProjectId, projectId)
+                .apply("input->>'planId' = {0}", planId.toString())
+                .orderByDesc(AiTask::getCreatedAt)
+                .last("LIMIT 1"));
+    }
+
+    /** UI 批次抢占后补写冻结输入：只更新 input 与 updated_at（C11） */
+    default boolean updateInput(UUID id, Map<String, Object> input) {
+        return update(null, new LambdaUpdateWrapperX<AiTask>()
+                .eq(AiTask::getId, id)
+                .set(AiTask::getInput, input == null ? null : JsonUtils.toJsonString(input))
+                .set(AiTask::getUpdatedAt, LocalDateTime.now())) == 1;
+    }
+
+    /** 过程补充记录：wrapper.set 不套 typeHandler，Map 需序列化后写入 jsonb（C11 部分更新） */
+    default boolean markAbortMeta(UUID id, Map<String, Object> abortMeta) {
+        return update(null, new LambdaUpdateWrapperX<AiTask>()
+                .eq(AiTask::getId, id)
+                .set(AiTask::getAbortMeta, abortMeta == null ? null : JsonUtils.toJsonString(abortMeta))
+                .set(AiTask::getUpdatedAt, LocalDateTime.now())) == 1;
+    }
 }

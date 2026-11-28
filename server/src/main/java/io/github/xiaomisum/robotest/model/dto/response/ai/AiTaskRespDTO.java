@@ -48,6 +48,9 @@ public class AiTaskRespDTO {
     /** 文档级元数据原始值（result_meta），确认面板预填数据源 */
     private Map<String, Object> resultMeta;
 
+    /** UI 批次失败 / 终止的过程补充记录（abort_meta），仅 UI 执行任务有值 */
+    private Map<String, Object> abortMeta;
+
     /** result_meta 解析出的文档级识别结果（3.6.3 documentMeta），无为 null */
     private DocumentMeta documentMeta;
 

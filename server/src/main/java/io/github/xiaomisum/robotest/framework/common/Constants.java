@@ -101,6 +101,7 @@ public final class Constants {
         String VECTOR_REINDEX = "vector_reindex";
         String REVIEW_CASE_REVIEW = "review_case_review";
         String BUG_DRAFT_SUGGEST = "bug_draft_suggest";
+        String UI_EXECUTION = "ui_execution";
     }
 
     /**

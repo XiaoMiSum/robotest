@@ -143,6 +143,22 @@ public class ExecutionLifecycle {
         return terminateLocked(taskId, executionId, code, message, null, null);
     }
 
+    /**
+     * UI 批次终止：与任务 / 执行终态同一事务内写 abort_meta。
+     * 条件写未赢家（已终态）不补写过程记录，迟到回执无法改写终态。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public boolean terminateWithAbortMeta(UUID taskId, UUID executionId, int code, String message,
+                                          Map<String, Object> abortMeta) {
+        if (!terminateLocked(taskId, executionId, code, message, null, null)) {
+            return false;
+        }
+        if (abortMeta != null && !taskMapper.markAbortMeta(taskId, abortMeta)) {
+            throw new IllegalStateException("任务过程补充记录写入失败: " + taskId);
+        }
+        return true;
+    }
+
     /** 清扫器在锁内复查 heartbeat cutoff，扫描后已刷新的执行不会被终止。 */
     @Transactional(rollbackFor = Exception.class)
     public boolean terminateIfHeartbeatStale(UUID taskId, UUID executionId, LocalDateTime cutoff,

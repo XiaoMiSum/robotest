@@ -50,6 +50,10 @@ public class AiTask extends BaseUuidDO<AiTask> {
     @TableField(typeHandler = Jackson3TypeHandler.class)
     private Map<String, Object> resultMeta;
 
+    /** UI 批次失败 / 终止的过程补充记录（含 unknownCaseIds），不复用 resultMeta */
+    @TableField(typeHandler = Jackson3TypeHandler.class)
+    private Map<String, Object> abortMeta;
+
     /** 任务级入向 token 汇总（跨全部执行累加） */
     private Integer tokensIn;
 

@@ -20,6 +20,13 @@ public interface AiRunnerInstanceMapper extends BaseMapperX<AiRunnerInstance> {
                 .eq(AiRunnerInstance::getRunnerId, runnerId));
     }
 
+    /** 按租约占用的任务反查实例：取消时按租约所有者条件释放，避免误释他人租约。 */
+    default AiRunnerInstance selectByCurrentTaskId(UUID taskId) {
+        return selectOne(new LambdaQueryWrapperX<AiRunnerInstance>()
+                .eq(AiRunnerInstance::getCurrentTaskId, taskId)
+                .last("LIMIT 1"));
+    }
+
     /** ownerId 为 null 时只查共享 cli；心跳必须新鲜。 */
     default List<AiRunnerInstance> listOnlineByMode(String mode, UUID ownerId, LocalDateTime heartbeatAfter) {
         LambdaQueryWrapperX<AiRunnerInstance> wrapper = new LambdaQueryWrapperX<AiRunnerInstance>()

@@ -83,14 +83,23 @@ public class ErrorCodeConstants {
     public static final ErrorCode FT_ENV_URL_INVALID = ErrorCode.of(1000011032, "入口 URL 不合法");
     public static final ErrorCode FT_PRESET_ACTION_INVALID = ErrorCode.of(1000011033, "预置动作结构不合法");
     public static final ErrorCode FT_ACCOUNT_PASSWORD_REQUIRED = ErrorCode.of(1000011034, "账号密码不能为空");
+    public static final ErrorCode FT_PLAN_STATUS_NOT_ALLOWED = ErrorCode.of(1000011035, "当前计划状态不可发起 AI 执行");
+    public static final ErrorCode FT_CASE_NOT_IN_PLAN = ErrorCode.of(1000011036, "用例不属于该计划");
     public static final ErrorCode FT_ENV_NOT_IN_PROJECT = ErrorCode.of(1000011037, "执行环境不存在或不属于当前项目");
+    public static final ErrorCode FT_BUDGET_LIMIT_INVALID = ErrorCode.of(1000011038, "步级 / 批次动作数 / 批次 token / 批次成本上限超出范围");
     public static final ErrorCode FT_SKIPPED_MANUAL_REJECTED = ErrorCode.of(1000011039, "跳过仅由 AI 执行产生");
     public static final ErrorCode FT_ENV_NOT_FOUND = ErrorCode.of(1000011040, "环境不存在");
     public static final ErrorCode FT_ENV_ENTRY_REFERENCED = ErrorCode.of(1000011041, "条目被预置动作引用，请先修改");
     public static final ErrorCode RUNNER_NOT_AVAILABLE = ErrorCode.of(1000011042, "无可用执行端");
+    public static final ErrorCode FT_PLAN_AI_RUNNING = ErrorCode.of(1000011043, "同计划已有进行中批次，禁止重复发起");
+    public static final ErrorCode FT_MODEL_UNAVAILABLE = ErrorCode.of(1000011044, "所选模型不可用");
     public static final ErrorCode RUNNER_BUSY = ErrorCode.of(1000011045, "执行端忙，请稍后重试");
     public static final ErrorCode FT_ENV_ENTRY_DUPLICATE = ErrorCode.of(1000011046, "入口名称或账号别名重复");
     public static final ErrorCode FT_PRESET_REFERENCE_UNRESOLVED = ErrorCode.of(1000011047, "预置动作引用条目不存在");
+    public static final ErrorCode FT_SNAPSHOT_REVISION_MISMATCH = ErrorCode.of(1000011048, "快照版本不匹配（计划内容已变更，请刷新后重试）");
+    public static final ErrorCode FT_SCOPE_INVALID = ErrorCode.of(1000011049, "发起范围 scope 不合法");
+    public static final ErrorCode FT_NO_CASE_TO_EXECUTE = ErrorCode.of(1000011050, "无可发起用例");
+    public static final ErrorCode FT_MODEL_NO_VISION = ErrorCode.of(1000011051, "所选模型不支持图像输入");
 
     // ========== 项目模块管理 1,000,017,051-1,000,017,059（文档简写 70XX） ==========
     public static final ErrorCode PROJECT_MODULE_NOT_FOUND = ErrorCode.of(1000017051, "模块不存在");
