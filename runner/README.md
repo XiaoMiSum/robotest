@@ -13,12 +13,15 @@
 - 会话控制器（帧驱动）与可注入通道接口，配套本地回环通道测试替身；
 - 本地固定契约页与契约测试（不依赖真实服务端、不依赖浏览器）。
 
-未就绪（**有意留空，等待契约或批准，不臆造**）：
+未就绪（**有意留空，等待契约，不臆造**）：
 
-- **Playwright 依赖待团队过会批准**（计划 §2.5 / WP-0.1）：当前**未引入**该包及其锁文件项；需它的浏览器用例停放 `test/pending/`，不参与默认构建与测试；
 - 真实 `wss://{server}/ws/runner` 传输适配器与握手鉴权对接（等待 Server P3 契约）；
 - 浏览器动作执行器与 CDP 观察采集的完整实现；
 - 截图上传、预置动作定位解析的浏览器侧执行。
+
+依赖状态：用户已明确授权引入必要的新依赖，`playwright@1.65.1` 作为正式依赖纳入
+`package.json` 与锁文件，用于本地固定回环页的普通 UI 验证（计划 §2.5 / WP-0.1）。
+浏览器缺失时 `test:browser` 显式失败而非跳过，不把未执行当成通过。
 
 > 不提供任意目标导航、任意脚本执行或漏洞利用能力：`navigate` 仅接受 `originWhitelist` 内的 origin，
 > `evaluate` 默认关闭且 `readOnly=true` 时强制关闭，动作只接受服务端下发的帧。
@@ -26,15 +29,17 @@
 ## 命令
 
 ```bash
-pnpm install                  # 仅安装构建工具 typescript / @types/node，无 Playwright 等运行时依赖
-pnpm run typecheck            # 类型检查（strict，禁止 any）
-pnpm run test                 # 协议 / 护栏 / 会话契约测试（node:test，无需浏览器）
-pnpm run build                # 产物 dist/
+pnpm install                          # 安装 typescript / @types/node / playwright
+pnpm exec playwright install chromium # 安装本地浏览器（仅用于固定页验证）
+pnpm run typecheck                    # 类型检查（strict，禁止 any）
+pnpm run test                         # 协议 / 护栏 / 会话契约测试（node:test，无需浏览器）
+pnpm run test:browser                 # 本地固定页 Chromium 用例（须先装浏览器）
+pnpm run build                        # 产物 dist/
 ```
 
-> **Playwright 依赖待批准**：`test/pending/fixed-page.browser.test.ts` 只保留浏览器用例意图，
-> 未被编译、未被默认测试发现。过会批准且完成 WP-0.2 浏览器安装后再接入并实际执行；
-> 接入并真实通过前，不把该路径记为已验证。
+> **验证口径**：`pnpm run test` 与 `pnpm run test:browser` 分别执行，浏览器用例只在
+> `http://127.0.0.1` 回环固定页上做普通 UI 观察验证。浏览器未安装或启动失败时该命令
+> **失败**，不跳过、不冒充通过；不访问任意目标、不执行任意脚本、不做攻击性自动化。
 
 ## 边界
 
