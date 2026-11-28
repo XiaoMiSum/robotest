@@ -13,12 +13,17 @@ interface MenuItem {
   icon: string
 }
 
-// 需求列表并入功能测试侧栏首位（交互 06 §1），四个子项均常驻可见
+interface EnvironmentExpose {
+  confirmLeave: () => Promise<boolean>
+}
+
+// 需求列表并入功能测试侧栏首位（交互 06 §1），五个子项均常驻可见
 const menuItems: MenuItem[] = [
   { key: 'requirements', label: '需求列表', icon: 'Tickets' },
   { key: 'cases', label: '测试用例', icon: 'Document' },
   { key: 'reviews', label: '测试评审', icon: 'Checked' },
   { key: 'plans', label: '测试计划', icon: 'Calendar' },
+  { key: 'ft-environments', label: '测试环境', icon: 'Compass' },
 ]
 
 export function useFunctionalTesting() {
@@ -40,11 +45,19 @@ export function useFunctionalTesting() {
   })
   const menuRef = ref<MenuInstance>()
   const testCaseRef = ref<TestCaseExpose>()
+  const environmentRef = ref<EnvironmentExpose>()
 
   async function handleMenuSelect(key: string) {
     if (key === activeMenu.value) return
     if (activeMenu.value === 'cases' && testCaseRef.value) {
       const ok = await testCaseRef.value.confirmLeave()
+      if (!ok) {
+        menuRef.value?.updateActiveIndex(activeMenu.value)
+        return
+      }
+    }
+    if (activeMenu.value === 'ft-environments' && environmentRef.value) {
+      const ok = await environmentRef.value.confirmLeave()
       if (!ok) {
         menuRef.value?.updateActiveIndex(activeMenu.value)
         return
@@ -58,6 +71,7 @@ export function useFunctionalTesting() {
     activeMenu,
     menuRef,
     testCaseRef,
+    environmentRef,
     visibleItems,
     handleMenuSelect,
   }

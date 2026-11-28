@@ -37,11 +37,23 @@ describe('useFunctionalTesting', () => {
       expect(activeMenu.value).toBe('cases')
     })
 
-    it('需求列表常驻侧栏首位，?tab=requirements 可落页', () => {
+    it('需求列表常驻侧栏首位，测试环境为第 5 项', () => {
       mocks.useRoute.mockReturnValue({ query: { tab: 'requirements' } } as never)
       const { activeMenu, visibleItems } = useFunctionalTesting()
-      expect(visibleItems.value.map((m) => m.key)).toEqual(['requirements', 'cases', 'reviews', 'plans'])
+      expect(visibleItems.value.map((m) => m.key)).toEqual([
+        'requirements',
+        'cases',
+        'reviews',
+        'plans',
+        'ft-environments',
+      ])
       expect(activeMenu.value).toBe('requirements')
+    })
+
+    it('?tab=ft-environments 可落在测试环境页', () => {
+      mocks.useRoute.mockReturnValue({ query: { tab: 'ft-environments' } } as never)
+      const { activeMenu } = useFunctionalTesting()
+      expect(activeMenu.value).toBe('ft-environments')
     })
 
     it('无 ?tab 时缺省落测试用例', () => {
@@ -105,5 +117,24 @@ describe('useFunctionalTesting', () => {
       expect(replace).toHaveBeenCalledWith({ name: 'FunctionalTesting', query: { tab: 'requirements', foo: 'bar' } })
     })
 
+    it('从测试环境页切换时未保存修改确认失败则取消切换', async () => {
+      mocks.useRoute.mockReturnValue({ query: { tab: 'ft-environments' } } as never)
+      const replace = vi.fn()
+      mocks.useRouter.mockReturnValue({ replace } as never)
+      const { environmentRef, handleMenuSelect } = useFunctionalTesting()
+      environmentRef.value = { confirmLeave: vi.fn(async () => false) } as never
+      await handleMenuSelect('plans')
+      expect(replace).not.toHaveBeenCalled()
+    })
+
+    it('从测试环境页切换时确认成功则写入目标 tab', async () => {
+      mocks.useRoute.mockReturnValue({ query: { tab: 'ft-environments' } } as never)
+      const replace = vi.fn()
+      mocks.useRouter.mockReturnValue({ replace } as never)
+      const { environmentRef, handleMenuSelect } = useFunctionalTesting()
+      environmentRef.value = { confirmLeave: vi.fn(async () => true) } as never
+      await handleMenuSelect('plans')
+      expect(replace).toHaveBeenCalledWith({ name: 'FunctionalTesting', query: { tab: 'plans' } })
+    })
   })
 })

@@ -6,10 +6,12 @@ const mocks = vi.hoisted(() => ({
   success: vi.fn(),
   error: vi.fn(),
   warning: vi.fn(),
+  confirm: vi.fn(),
 }))
 
 vi.mock('element-plus', () => ({
   ElMessage: { success: mocks.success, error: mocks.error, warning: mocks.warning },
+  ElMessageBox: { confirm: mocks.confirm },
 }))
 
 vi.mock('@/services/project/functional-testing/presetActions', () => ({
@@ -89,5 +91,19 @@ describe('useFtPresetActions', () => {
     expect(await state.save({ entryNames: ['Web端'], aliases: [] }, true)).toBe(false)
     expect(state.expanded.value).toBe(true)
     expect(state.draft.value).toHaveLength(1)
+  })
+
+  it('仅展开且有改动时离开确认生效', async () => {
+    const state = useFtPresetActions()
+    await state.load()
+    expect(await state.confirmLeave()).toBe(true)
+    expect(mocks.confirm).not.toHaveBeenCalled()
+
+    state.beginEdit()
+    expect(state.dirty.value).toBe(false)
+    state.draft.value = []
+    expect(state.dirty.value).toBe(true)
+    mocks.confirm.mockRejectedValueOnce('cancel')
+    expect(await state.confirmLeave()).toBe(false)
   })
 })

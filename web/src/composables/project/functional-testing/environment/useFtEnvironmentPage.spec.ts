@@ -105,6 +105,24 @@ describe('useFtEnvironmentPage', () => {
     expect(state.draft.value.accounts[0]).toMatchObject({ passwordSet: false, password: '' })
   })
 
+  it('新建态取消回到原选中环境，无原环境时回到空态', async () => {
+    const state = useFtEnvironmentPage()
+    await state.loadList()
+    await state.selectEnvironment('env-1')
+    await state.startCreate()
+    expect(state.isNew.value).toBe(true)
+    await state.cancelCreate()
+    expect(state.selectedId.value).toBe('env-1')
+    expect(state.draft.value.name).toBe('staging')
+
+    const empty = useFtEnvironmentPage()
+    await empty.loadList()
+    await empty.startCreate()
+    await empty.cancelCreate()
+    expect(empty.isNew.value).toBe(false)
+    expect(empty.draft.value.name).toBe('')
+  })
+
   it('保存时省略既有账号 password，成功后刷新列表并通知缓存失效', async () => {
     const changed = vi.fn()
     const state = useFtEnvironmentPage({ onEnvironmentChanged: changed })

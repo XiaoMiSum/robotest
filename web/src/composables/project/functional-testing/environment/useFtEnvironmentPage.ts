@@ -60,6 +60,7 @@ export function useFtEnvironmentPage(options: { onEnvironmentChanged?: () => voi
   const detailLoading = ref(false)
   const detailError = ref('')
   const selectedId = ref('')
+  const lastEditId = ref('')
   const formMode = ref<FtEnvironmentFormMode>('edit')
   const draft = ref<FtEnvironmentDraft>(createEmptyDraft())
   const envSteps = ref<FtPresetActionDTO[]>([])
@@ -111,6 +112,8 @@ export function useFtEnvironmentPage(options: { onEnvironmentChanged?: () => voi
     detailError.value = ''
     try {
       const detail = await fetchFtEnvironment(id)
+      selectedId.value = id
+      lastEditId.value = id
       draft.value = detailToDraft(detail)
       envSteps.value = clonePresetSteps(detail.initialActions ?? [])
       formIssues.value = []
@@ -142,6 +145,7 @@ export function useFtEnvironmentPage(options: { onEnvironmentChanged?: () => voi
     if (dirty.value && !(await confirmDiscard('当前修改未保存，新建将丢弃。确认继续？', '继续'))) {
       return false
     }
+    lastEditId.value = selectedId.value
     selectedId.value = ''
     formMode.value = 'create'
     draft.value = createEmptyDraft()
@@ -162,6 +166,7 @@ export function useFtEnvironmentPage(options: { onEnvironmentChanged?: () => voi
     try {
       // 复制以服务端详情为准，避免把未保存草稿带到新建态
       const source = await fetchFtEnvironment(selectedId.value)
+      lastEditId.value = selectedId.value
       draft.value = createDraftFromSource(source)
       envSteps.value = clonePresetSteps(source.initialActions ?? [])
       formMode.value = 'copy'
@@ -177,6 +182,24 @@ export function useFtEnvironmentPage(options: { onEnvironmentChanged?: () => voi
     } finally {
       detailLoading.value = false
     }
+  }
+
+  async function cancelCreate(): Promise<void> {
+    if (
+      lastEditId.value &&
+      list.value.some((item) => item.id === lastEditId.value)
+    ) {
+      await doSelect(lastEditId.value)
+      return
+    }
+    selectedId.value = ''
+    formMode.value = 'edit'
+    draft.value = createEmptyDraft()
+    envSteps.value = []
+    detailError.value = ''
+    formIssues.value = []
+    dirty.value = false
+    highlightGroup.value = ''
   }
 
   async function save(): Promise<boolean> {
@@ -294,6 +317,7 @@ export function useFtEnvironmentPage(options: { onEnvironmentChanged?: () => voi
     selectEnvironment,
     startCreate,
     startCopy,
+    cancelCreate,
     save,
     setDefault,
     remove,

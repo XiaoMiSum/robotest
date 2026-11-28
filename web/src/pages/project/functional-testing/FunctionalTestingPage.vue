@@ -4,8 +4,10 @@ import RequirementListPage from '@/pages/project/requirement/RequirementListPage
 import TestCasePage from '@/pages/project/functional-testing/TestCasePage.vue'
 import ReviewListPage from '@/pages/project/functional-testing/ReviewListPage.vue'
 import PlanListPage from '@/pages/project/functional-testing/PlanListPage.vue'
+import FtEnvironmentPage from '@/pages/project/functional-testing/FtEnvironmentPage.vue'
 
-const { activeMenu, menuRef, testCaseRef, visibleItems, handleMenuSelect } = useFunctionalTesting()
+const { activeMenu, menuRef, testCaseRef, environmentRef, visibleItems, handleMenuSelect } =
+  useFunctionalTesting()
 </script>
 
 <template>
@@ -29,6 +31,7 @@ const { activeMenu, menuRef, testCaseRef, visibleItems, handleMenuSelect } = use
       <TestCasePage v-else-if="activeMenu === 'cases'" ref="testCaseRef" />
       <ReviewListPage v-else-if="activeMenu === 'reviews'" />
       <PlanListPage v-else-if="activeMenu === 'plans'" />
+      <FtEnvironmentPage v-else-if="activeMenu === 'ft-environments'" ref="environmentRef" />
     </main>
   </div>
 </template>

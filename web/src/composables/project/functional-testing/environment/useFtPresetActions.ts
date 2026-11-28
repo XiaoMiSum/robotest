@@ -1,5 +1,5 @@
-import { ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { computed, ref } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   fetchFtPresetActions,
   saveFtPresetActions,
@@ -25,6 +25,10 @@ export function useFtPresetActions() {
   const expanded = ref(false)
   const saving = ref(false)
   const issues = ref<FtStepIssue[]>([])
+  // 只有展开且与已提交序列不同才算脏，避免打开编辑器却不修改也拦截离开
+  const dirty = computed(
+    () => expanded.value && JSON.stringify(draft.value) !== JSON.stringify(committed.value),
+  )
 
   async function load(): Promise<void> {
     loading.value = true
@@ -51,6 +55,20 @@ export function useFtPresetActions() {
     expanded.value = false
     issues.value = []
     draft.value = []
+  }
+
+  async function confirmLeave(): Promise<boolean> {
+    if (!dirty.value) return true
+    try {
+      await ElMessageBox.confirm('项目预置动作修改未保存，离开将丢弃。确认离开？', '未保存修改', {
+        type: 'warning',
+        confirmButtonText: '离开',
+        cancelButtonText: '取消',
+      })
+      return true
+    } catch {
+      return false
+    }
   }
 
   async function save(reference: FtReferenceOptions, complete: boolean): Promise<boolean> {
@@ -90,9 +108,11 @@ export function useFtPresetActions() {
     expanded,
     saving,
     issues,
+    dirty,
     load,
     beginEdit,
     cancelEdit,
+    confirmLeave,
     save,
   }
 }
