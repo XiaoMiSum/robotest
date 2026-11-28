@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import type { RequirementPick } from '@/composables/project/requirement/useRequirementPicker'
 import type { TestPlanCreatePayload } from '@/types'
@@ -8,6 +9,7 @@ import { useMemberOptions } from '@/composables/project/functional-testing/useMe
 import {
   environmentHint,
   environmentIdForPayload,
+  showEnvironmentCreateEntry,
   usePlanEnvironmentOptions,
 } from '@/composables/project/functional-testing/plan/planEnvironmentForm'
 
@@ -22,8 +24,22 @@ const emit = defineEmits<{
   submit: [payload: TestPlanCreatePayload]
 }>()
 
+const router = useRouter()
 const { memberOptions, loadMemberOptions } = useMemberOptions()
-const { options: environmentOptions, loadEnvironmentOptions } = usePlanEnvironmentOptions()
+const {
+  options: environmentOptions,
+  loaded: environmentLoaded,
+  loadError: environmentLoadError,
+  loadEnvironmentOptions,
+} = usePlanEnvironmentOptions()
+
+const canGoCreateEnvironment = computed(() =>
+  showEnvironmentCreateEntry(
+    environmentLoaded.value,
+    environmentLoadError.value,
+    environmentOptions.value.length,
+  ),
+)
 
 const requirementPickerVisible = ref(false)
 const formRef = ref<FormInstance>()
@@ -37,7 +53,9 @@ const form = reactive({
   requirementIds: [] as string[],
   requirements: [] as RequirementPick[],
 })
-const envHint = computed(() => environmentHint(null, environmentOptions.value.length > 0))
+const envHint = computed(() =>
+  environmentHint(null, environmentOptions.value.length > 0, Boolean(environmentLoadError.value)),
+)
 const rules: FormRules = {
   name: [{ required: true, message: '请输入计划名称', trigger: 'blur' }],
 }
@@ -63,6 +81,11 @@ watch(
 function handleRequirementConfirmed(ids: string[], picks: RequirementPick[]): void {
   form.requirementIds = ids
   form.requirements = picks
+}
+
+function goCreateEnvironment(): void {
+  emit('update:modelValue', false)
+  void router.push({ name: 'FunctionalTesting', query: { tab: 'ft-environments' } })
 }
 
 async function submit(): Promise<void> {
@@ -140,7 +163,14 @@ async function submit(): Promise<void> {
             :value="option.id"
           />
         </el-select>
-        <div v-if="envHint" class="plan-form__env-hint">{{ envHint }}</div>
+        <div v-if="environmentLoadError" class="plan-form__env-error" role="alert">
+          环境列表加载失败：{{ environmentLoadError }}
+          <el-button link type="primary" size="small" @click="loadEnvironmentOptions">重试</el-button>
+        </div>
+        <div v-else-if="canGoCreateEnvironment" class="plan-form__env-hint">
+          暂无测试环境，<el-button link type="primary" size="small" @click="goCreateEnvironment">去创建</el-button>
+        </div>
+        <div v-else-if="envHint" class="plan-form__env-hint">{{ envHint }}</div>
       </el-form-item>
       <el-form-item label="关联需求">
         <el-button @click="requirementPickerVisible = true">选择需求</el-button>
@@ -171,5 +201,9 @@ async function submit(): Promise<void> {
 .plan-form__env-hint {
   font-size: var(--font-size-xs);
   color: var(--color-warning-strong);
+}
+.plan-form__env-error {
+  font-size: var(--font-size-xs);
+  color: var(--color-danger-strong);
 }
 </style>

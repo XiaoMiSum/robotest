@@ -12,6 +12,7 @@ import {
   environmentHint,
   environmentIdForPayload,
   initialEnvironmentId,
+  showEnvironmentCreateEntry,
   usePlanEnvironmentOptions,
 } from './planEnvironmentForm'
 
@@ -50,8 +51,9 @@ describe('planEnvironmentForm', () => {
     ).toBe('')
   })
 
-  it('提示覆盖无环境 / 已删除绑定 / 历史文本三种缺口', () => {
+  it('提示覆盖无环境 / 已删除绑定 / 历史文本三种缺口，加载失败不算空态', () => {
     expect(environmentHint(null, false)).toBe('暂无测试环境')
+    expect(environmentHint(null, false, true)).toBe('')
     expect(environmentHint(null, true)).toBe('')
     expect(
       environmentHint(
@@ -72,14 +74,23 @@ describe('planEnvironmentForm', () => {
     expect(formSource).not.toContain("from '@/services/project/api-testing/environment'")
   })
 
-  it('候选项加载失败降级为空列表且不抛出', async () => {
+  it('去创建入口只在加载成功且确实为空时出现', () => {
+    expect(showEnvironmentCreateEntry(false, '', 0)).toBe(false)
+    expect(showEnvironmentCreateEntry(true, '网络错误', 0)).toBe(false)
+    expect(showEnvironmentCreateEntry(true, '', 1)).toBe(false)
+    expect(showEnvironmentCreateEntry(true, '', 0)).toBe(true)
+  })
+
+  it('候选项加载失败记录错误与重试态，不伪装成空环境', async () => {
     mocks.fetchFtEnvironments.mockRejectedValueOnce(new Error('网络错误'))
-    const { options, loaded, loadEnvironmentOptions } = usePlanEnvironmentOptions()
+    const { options, loaded, loadError, loadEnvironmentOptions } = usePlanEnvironmentOptions()
     await loadEnvironmentOptions()
     await flushPromises()
     expect(mocks.fetchFtEnvironments).toHaveBeenCalledOnce()
     expect(options.value).toEqual([])
     expect(loaded.value).toBe(true)
+    expect(loadError.value).toBe('网络错误')
+    expect(showEnvironmentCreateEntry(loaded.value, loadError.value, options.value.length)).toBe(false)
   })
 
   it('候选项加载成功映射为 id/name', async () => {

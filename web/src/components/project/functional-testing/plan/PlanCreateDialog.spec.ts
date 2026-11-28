@@ -17,4 +17,18 @@ describe('PlanCreateDialog time fields', () => {
     expect(dialogSource).toContain('class="plan-form__env-hint"')
     expect(dialogSource).not.toContain('environment: form.environment')
   })
+
+  it('无环境去创建只在加载成功且确实为空时出现，失败给重试', () => {
+    expect(dialogSource).toContain(
+      'showEnvironmentCreateEntry(\n    environmentLoaded.value,\n    environmentLoadError.value,\n    environmentOptions.value.length,\n  )',
+    )
+    expect(dialogSource).toContain('v-if="environmentLoadError"')
+    expect(dialogSource).toContain('@click="loadEnvironmentOptions">重试')
+    expect(dialogSource).toContain('v-else-if="canGoCreateEnvironment"')
+    expect(dialogSource).toContain('@click="goCreateEnvironment">去创建')
+    expect(dialogSource).toContain(
+      "router.push({ name: 'FunctionalTesting', query: { tab: 'ft-environments' } })",
+    )
+    expect(dialogSource).not.toContain('v-if="envHint && environmentOptions.length === 0"')
+  })
 })

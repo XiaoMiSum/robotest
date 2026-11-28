@@ -10,8 +10,21 @@ describe('PlanEditDialog environment binding', () => {
   })
 
   it('历史文本与已删除绑定只提示不自动绑定，无环境时下拉禁用', () => {
-    expect(dialogSource).toContain('environmentHint(props.detail?.environment ?? null')
+    expect(dialogSource).toContain('environmentHint(\n    props.detail?.environment ?? null,')
     expect(dialogSource).toContain('class="plan-edit__env-hint"')
     expect(dialogSource).toContain(':disabled="environmentOptions.length === 0"')
+  })
+
+  it('无环境去创建只在加载成功且确实为空时出现，失败给重试', () => {
+    expect(dialogSource).toContain(
+      'showEnvironmentCreateEntry(\n    environmentLoaded.value,\n    environmentLoadError.value,\n    environmentOptions.value.length,\n  )',
+    )
+    expect(dialogSource).toContain('v-if="environmentLoadError"')
+    expect(dialogSource).toContain('@click="loadEnvironmentOptions">重试')
+    expect(dialogSource).toContain('v-else-if="canGoCreateEnvironment"')
+    expect(dialogSource).toContain('@click="goCreateEnvironment">去创建')
+    expect(dialogSource).toContain(
+      "router.push({ name: 'FunctionalTesting', query: { tab: 'ft-environments' } })",
+    )
   })
 })
