@@ -21,7 +21,8 @@ public class TestPlanUpdateReqDTO {
 
     private LocalDateTime endTime;
 
-    private String environment;
+    /** 新绑定环境；null 表示不修改，历史自由文本 environment 不再接收写入 */
+    private UUID environmentId;
 
     private List<UUID> requirementIds;
 

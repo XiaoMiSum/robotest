@@ -26,7 +26,11 @@ public class TestPlan extends BaseUuidDO<TestPlan> {
     private UUID executorId;
     private LocalDateTime startTime;
     private LocalDateTime endTime;
+    /** 历史自由文本，只读保留、不接收写入 */
     private String environment;
+    /** 新绑定环境（逻辑外键 → ft_environment.id） */
+    @TableField(typeHandler = UUIDTypeHandler.class)
+    private UUID environmentId;
     @TableField(typeHandler = Jackson3TypeHandler.class)
     private List<UUID> requirementIds;
     private LocalDateTime snapshotSyncedAt;

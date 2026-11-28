@@ -22,7 +22,8 @@ public class TestPlanCreateReqDTO {
 
     private LocalDateTime endTime;
 
-    private String environment;
+    /** 新绑定环境，可空；历史自由文本 environment 不再接收写入 */
+    private UUID environmentId;
 
     /** 关联需求；与 selectedNodes 均可为空，均由服务端合并为最终用例集合 */
     private List<UUID> requirementIds;

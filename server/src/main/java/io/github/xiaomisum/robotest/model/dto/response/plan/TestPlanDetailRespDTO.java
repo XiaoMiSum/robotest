@@ -15,7 +15,7 @@ public class TestPlanDetailRespDTO {
     private String name;
     private String description;
     private String status;
-    private String environment;
+    private TestPlanEnvironmentRespDTO environment;
     private LocalDateTime startTime;
     private LocalDateTime endTime;
     private ExecutorInfo executor;

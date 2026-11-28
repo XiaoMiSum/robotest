@@ -14,6 +14,7 @@ import io.github.xiaomisum.robotest.model.dto.response.plan.TestPlanDetailRespDT
 import io.github.xiaomisum.robotest.model.dto.response.plan.TestPlanListRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.plan.TestPlanSnapshotNodeRespDTO;
 import io.github.xiaomisum.robotest.model.entity.admin.SysUser;
+import io.github.xiaomisum.robotest.model.entity.plan.FtEnvironment;
 import io.github.xiaomisum.robotest.model.entity.plan.TestPlan;
 import io.github.xiaomisum.robotest.model.entity.plan.TestPlanExecutionRecord;
 import io.github.xiaomisum.robotest.model.entity.plan.TestPlanModuleSnapshot;
@@ -23,6 +24,7 @@ import io.github.xiaomisum.robotest.model.entity.tcase.ProjectModule;
 import io.github.xiaomisum.robotest.model.entity.tcase.TestCaseDocument;
 import io.github.xiaomisum.robotest.model.entity.tcase.TestCaseNode;
 import io.github.xiaomisum.robotest.model.entity.workspace.Project;
+import io.github.xiaomisum.robotest.repository.plan.FtEnvironmentMapper;
 import io.github.xiaomisum.robotest.repository.plan.TestPlanMapper;
 import io.github.xiaomisum.robotest.repository.plan.TestPlanModuleSnapshotMapper;
 import io.github.xiaomisum.robotest.repository.plan.TestPlanNodeSnapshotMapper;
@@ -72,6 +74,8 @@ class TestPlanServiceImplTest {
 
         @Mock
         private TestPlanMapper testPlanMapper;
+        @Mock
+        private FtEnvironmentMapper environmentMapper;
         @Mock
         private TestPlanModuleSnapshotMapper planModuleSnapshotMapper;
         @Mock
@@ -217,6 +221,96 @@ class TestPlanServiceImplTest {
                 verify(testPlanMapper).insert(captor.capture());
                 assertEquals(List.of(requirementId), captor.getValue().getRequirementIds());
                 verify(testCaseRequirementService).resolvePlannedCases(projectId, List.of(requirementId));
+        }
+
+        @Test
+        void createPlan_bindsEnvironmentAndKeepsLegacyColumnEmpty() {
+                UUID environmentId = UUID.randomUUID();
+                FtEnvironment environment = new FtEnvironment();
+                environment.setId(environmentId);
+                environment.setProjectId(projectId);
+                environment.setName("staging");
+                when(environmentMapper.findByProjectIdAndId(projectId, environmentId)).thenReturn(environment);
+                doAnswer(inv -> {
+                        ((TestPlan) inv.getArgument(0)).setId(UUID.randomUUID());
+                        return 1;
+                }).when(testPlanMapper).insert(any(TestPlan.class));
+
+                TestPlanCreateReqDTO reqDTO = new TestPlanCreateReqDTO();
+                reqDTO.setName("Bound Plan");
+                reqDTO.setEnvironmentId(environmentId);
+
+                TestPlanDetailRespDTO result = planService.createPlan(projectId, userId, reqDTO);
+
+                ArgumentCaptor<TestPlan> captor = ArgumentCaptor.forClass(TestPlan.class);
+                verify(testPlanMapper).insert(captor.capture());
+                assertEquals(environmentId, captor.getValue().getEnvironmentId());
+                assertNull(captor.getValue().getEnvironment());
+                assertEquals(environmentId, result.getEnvironment().getEnvironmentId());
+                assertEquals("staging", result.getEnvironment().getEnvironmentName());
+                assertNull(result.getEnvironment().getLegacyEnvironmentText());
+        }
+
+        @Test
+        void createPlan_crossProjectEnvironmentRejected() {
+                UUID environmentId = UUID.randomUUID();
+                TestPlanCreateReqDTO reqDTO = new TestPlanCreateReqDTO();
+                reqDTO.setName("Bad Plan");
+                reqDTO.setEnvironmentId(environmentId);
+
+                ServiceException ex = assertThrows(ServiceException.class,
+                                () -> planService.createPlan(projectId, userId, reqDTO));
+                assertEquals(ErrorCodeConstants.FT_ENV_NOT_IN_PROJECT.code(), ex.getCode());
+                verify(testPlanMapper, never()).insert(any(TestPlan.class));
+        }
+
+        @Test
+        void updatePlan_bindsEnvironmentWithoutTouchingLegacyColumn() {
+                UUID environmentId = UUID.randomUUID();
+                FtEnvironment environment = new FtEnvironment();
+                environment.setId(environmentId);
+                environment.setProjectId(projectId);
+                environment.setName("prod");
+                when(environmentMapper.findByProjectIdAndId(projectId, environmentId)).thenReturn(environment);
+
+                TestPlan plan = new TestPlan();
+                plan.setId(planId);
+                plan.setProjectId(projectId);
+                plan.setName("Plan");
+                plan.setStatus("new");
+                plan.setEnvironment("历史环境");
+                when(testPlanMapper.selectById(planId)).thenReturn(plan);
+
+                TestPlanUpdateReqDTO reqDTO = new TestPlanUpdateReqDTO();
+                reqDTO.setEnvironmentId(environmentId);
+
+                TestPlanDetailRespDTO result = planService.updatePlan(projectId, planId, userId, reqDTO);
+
+                ArgumentCaptor<TestPlan> captor = ArgumentCaptor.forClass(TestPlan.class);
+                verify(testPlanMapper).updateById(captor.capture());
+                assertEquals(environmentId, captor.getValue().getEnvironmentId());
+                assertNull(captor.getValue().getEnvironment());
+                assertEquals("历史环境", plan.getEnvironment());
+                assertEquals("prod", result.getEnvironment().getEnvironmentName());
+                assertEquals("历史环境", result.getEnvironment().getLegacyEnvironmentText());
+        }
+
+        @Test
+        void getPlanDetail_deletedEnvironmentShowsNullNameAndLegacyText() {
+                UUID environmentId = UUID.randomUUID();
+                TestPlan plan = new TestPlan();
+                plan.setId(planId);
+                plan.setProjectId(projectId);
+                plan.setName("Plan");
+                plan.setEnvironmentId(environmentId);
+                plan.setEnvironment("历史环境");
+                when(testPlanMapper.selectById(planId)).thenReturn(plan);
+
+                TestPlanDetailRespDTO result = planService.getPlanDetail(projectId, planId, userId);
+
+                assertEquals(environmentId, result.getEnvironment().getEnvironmentId());
+                assertNull(result.getEnvironment().getEnvironmentName());
+                assertEquals("历史环境", result.getEnvironment().getLegacyEnvironmentText());
         }
 
         @Test

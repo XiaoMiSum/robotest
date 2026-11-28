@@ -11,7 +11,7 @@ public class TestPlanListRespDTO {
     private UUID id;
     private String name;
     private String status;
-    private String environment;
+    private TestPlanEnvironmentRespDTO environment;
     private LocalDateTime startTime;
     private LocalDateTime endTime;
     private ExecutorInfo executor;

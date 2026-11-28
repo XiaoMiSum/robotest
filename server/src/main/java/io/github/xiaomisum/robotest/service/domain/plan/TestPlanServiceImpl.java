@@ -12,10 +12,12 @@ import io.github.xiaomisum.robotest.model.dto.response.plan.TestPlanListRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.plan.TestPlanDetailRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.plan.TestPlanSnapshotNodeRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.plan.TestPlanProgressRespDTO;
+import io.github.xiaomisum.robotest.model.dto.response.plan.TestPlanEnvironmentRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.plan.PlannedCasesRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.requirement.RequirementRefRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.tcase.SnapshotModuleTreeRespDTO;
 import io.github.xiaomisum.robotest.model.entity.admin.SysUser;
+import io.github.xiaomisum.robotest.model.entity.plan.FtEnvironment;
 import io.github.xiaomisum.robotest.model.entity.plan.TestPlan;
 import io.github.xiaomisum.robotest.model.entity.plan.TestPlanExecutionRecord;
 import io.github.xiaomisum.robotest.model.entity.plan.TestPlanModuleSnapshot;
@@ -25,6 +27,7 @@ import io.github.xiaomisum.robotest.model.entity.workspace.Project;
 import io.github.xiaomisum.robotest.model.entity.tcase.TestCaseDocument;
 import io.github.xiaomisum.robotest.model.entity.tcase.TestCaseNode;
 import io.github.xiaomisum.robotest.model.entity.requirement.Requirement;
+import io.github.xiaomisum.robotest.repository.plan.FtEnvironmentMapper;
 import io.github.xiaomisum.robotest.repository.plan.TestPlanMapper;
 import io.github.xiaomisum.robotest.repository.plan.TestPlanModuleSnapshotMapper;
 import io.github.xiaomisum.robotest.repository.plan.TestPlanNodeSnapshotMapper;
@@ -62,6 +65,8 @@ public class TestPlanServiceImpl implements TestPlanService {
 
     @Resource
     private TestPlanMapper testPlanMapper;
+    @Resource
+    private FtEnvironmentMapper environmentMapper;
     @Resource
     private TestPlanModuleSnapshotMapper planModuleSnapshotMapper;
     @Resource
@@ -112,6 +117,12 @@ public class TestPlanServiceImpl implements TestPlanService {
                 : planNodeSnapshotMapper.listAssociatedByPlanIds(planIds, Constants.NodeType.CASE)
                         .stream().collect(Collectors.groupingBy(TestPlanNodeSnapshot::getPlanId));
 
+        Set<UUID> environmentIds = page.getList().stream().map(TestPlan::getEnvironmentId)
+                .filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<UUID, String> environmentNames = environmentIds.isEmpty() ? Collections.emptyMap()
+                : environmentMapper.listByIds(environmentIds).stream()
+                        .collect(Collectors.toMap(FtEnvironment::getId, FtEnvironment::getName, (a, b) -> a));
+
         // 关联需求数量同样批量回填，需求已删除时不计数
         Set<UUID> allRequirementIds = page.getList().stream()
                 .flatMap(plan -> plan.getRequirementIds() == null
@@ -127,7 +138,8 @@ public class TestPlanServiceImpl implements TestPlanService {
             dto.setId(plan.getId());
             dto.setName(plan.getName());
             dto.setStatus(plan.getStatus());
-            dto.setEnvironment(plan.getEnvironment());
+            dto.setEnvironment(toEnvironmentInfo(plan.getEnvironmentId(),
+                    environmentNames.get(plan.getEnvironmentId()), plan.getEnvironment()));
             dto.setStartTime(plan.getStartTime());
             dto.setEndTime(plan.getEndTime());
             dto.setCreatedAt(plan.getCreatedAt());
@@ -175,6 +187,7 @@ public class TestPlanServiceImpl implements TestPlanService {
                 reqDTO.getSelectedNodes(),
                 testCaseRequirementService.resolvePlannedCases(projectId, requirementIds));
 
+        validateEnvironment(projectId, reqDTO.getEnvironmentId());
         TestPlan plan = testPlanConvertMapper.toEntity(reqDTO);
         plan.setProjectId(projectId);
         plan.setRequirementIds(requirementIds);
@@ -234,9 +247,10 @@ public class TestPlanServiceImpl implements TestPlanService {
             update.setEndTime(reqDTO.getEndTime());
             plan.setEndTime(reqDTO.getEndTime());
         }
-        if (reqDTO.getEnvironment() != null) {
-            update.setEnvironment(reqDTO.getEnvironment());
-            plan.setEnvironment(reqDTO.getEnvironment());
+        if (reqDTO.getEnvironmentId() != null) {
+            validateEnvironment(projectId, reqDTO.getEnvironmentId());
+            update.setEnvironmentId(reqDTO.getEnvironmentId());
+            plan.setEnvironmentId(reqDTO.getEnvironmentId());
         }
         if (reqDTO.getRequirementIds() != null) {
             update.setRequirementIds(nextRequirementIds);
@@ -260,6 +274,24 @@ public class TestPlanServiceImpl implements TestPlanService {
         if (!validIds.containsAll(requirementIds)) {
             throw ServiceExceptionUtil.get(ErrorCodeConstants.REQUIREMENT_NOT_FOUND);
         }
+    }
+
+    private void validateEnvironment(UUID projectId, UUID environmentId) {
+        if (environmentId == null) {
+            return;
+        }
+        if (environmentMapper.findByProjectIdAndId(projectId, environmentId) == null) {
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.FT_ENV_NOT_IN_PROJECT);
+        }
+    }
+
+    private TestPlanEnvironmentRespDTO toEnvironmentInfo(UUID environmentId, String environmentName,
+            String legacyEnvironmentText) {
+        TestPlanEnvironmentRespDTO dto = new TestPlanEnvironmentRespDTO();
+        dto.setEnvironmentId(environmentId);
+        dto.setEnvironmentName(environmentName);
+        dto.setLegacyEnvironmentText(legacyEnvironmentText);
+        return dto;
     }
 
     private void validateWorkspaceMember(UUID projectId, UUID memberId) {
@@ -1057,6 +1089,10 @@ public class TestPlanServiceImpl implements TestPlanService {
                 dto.setExecutor(info);
             }
         }
+        FtEnvironment environment = plan.getEnvironmentId() == null ? null
+                : environmentMapper.findByProjectIdAndId(plan.getProjectId(), plan.getEnvironmentId());
+        dto.setEnvironment(toEnvironmentInfo(plan.getEnvironmentId(),
+                environment == null ? null : environment.getName(), plan.getEnvironment()));
         dto.setRequirements(testCaseRequirementService.listRequirementRefs(
                 plan.getProjectId(), plan.getRequirementIds()));
         return dto;

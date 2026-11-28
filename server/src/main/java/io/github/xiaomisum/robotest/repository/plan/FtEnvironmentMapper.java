@@ -5,6 +5,7 @@ import xyz.migoo.framework.mybatis.core.BaseMapperX;
 import xyz.migoo.framework.mybatis.core.LambdaQueryWrapperX;
 import xyz.migoo.framework.mybatis.core.LambdaUpdateWrapperX;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
@@ -35,5 +36,9 @@ public interface FtEnvironmentMapper extends BaseMapperX<FtEnvironment> {
                 .eq(FtEnvironment::getProjectId, projectId)
                 .eq(FtEnvironment::getIsDefault, true)
                 .set(FtEnvironment::getIsDefault, false));
+    }
+
+    default List<FtEnvironment> listByIds(Collection<UUID> ids) {
+        return selectList(new LambdaQueryWrapperX<FtEnvironment>().in(FtEnvironment::getId, ids));
     }
 }
