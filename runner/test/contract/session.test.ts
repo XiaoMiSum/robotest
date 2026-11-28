@@ -107,6 +107,26 @@ describe('会话帧契约（详设 3.1 / 3.2 / 4.5）', () => {
     }
   });
 
+  it('预置动作通道越界导航被 Runner 防御性拒收', async () => {
+    const { channel, executor, controller } = create();
+    await controller.handle(serverFrame('session.start', sessionStart()));
+    channel.clearSent();
+    await controller.handle(
+      serverFrame('initial_actions.execute', {
+        steps: [{ action: 'navigate', params: { url: 'https://evil.example.net/' } }],
+        presetSource: 'project',
+      }),
+    );
+    const frame = channel.last();
+    assert.equal(frame?.type, 'initial_actions.result');
+    if (frame?.type === 'initial_actions.result') {
+      assert.equal(frame.payload.ok, false);
+      assert.equal(frame.payload.failedStep, 0);
+      assert.equal(frame.payload.reasonCode, 'whitelist_violation');
+    }
+    assert.equal(executor.calls.length, 0);
+  });
+
   it('fill 占位符仅内存替换，明文不进回传帧', async () => {
     const { channel, executor, controller } = create();
     await controller.handle(serverFrame('session.start', sessionStart()));

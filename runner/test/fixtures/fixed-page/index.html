@@ -16,6 +16,12 @@
     </form>
 
     <div data-testid="status" role="status">初始状态</div>
+    <script>
+      // 固定页自有逻辑：仅用于验证普通 UI 交互可观察，不模拟被测业务系统。
+      document.querySelector('[data-testid="login-submit"]').addEventListener('click', () => {
+        document.querySelector('[data-testid="status"]').textContent = '已提交';
+      });
+    </script>
     <ul data-testid="orders" role="list">
       <li>订单 A</li>
       <li>订单 B</li>

@@ -66,4 +66,26 @@ describe('本地固定契约页浏览器用例', () => {
     assert.equal(await page.locator('[data-testid="status"]').textContent(), '初始状态');
     await context.close();
   });
+
+  it('固定页普通 UI 交互可观察，且越界 origin 被护栏拒绝', async () => {
+    if (fixture === undefined || browser === undefined) throw new Error('fixture 未就绪');
+    assert.equal(isAllowedOrigin('https://evil.example.net/', [fixture.origin]), false);
+
+    const context = await browser.newContext({ baseURL: fixture.origin });
+    const page = await context.newPage();
+    await page.goto(fixture.url);
+
+    await page.locator('[data-testid="username"]').fill('alice');
+    await page.locator('[data-testid="password"]').fill('fixture-secret-value');
+    await page.locator('[data-testid="login-submit"]').click();
+
+    await assert.doesNotReject(async () => {
+      await page.waitForFunction(() => document.querySelector('[data-testid="status"]')?.textContent === '已提交');
+    });
+    assert.equal(await page.locator('[data-testid="status"]').textContent(), '已提交');
+    // 密码框仍保留值，但观察裁剪不得把密码值带入回传结构。
+    const passwordValue = await page.locator('[data-testid="password"]').inputValue();
+    assert.equal(passwordValue, 'fixture-secret-value');
+    await context.close();
+  });
 });

@@ -127,6 +127,21 @@ export class SessionController {
           });
           return;
         }
+        // 服务端应已校验，但 Runner 仍做防御性校验，避免越界导航 / 超时 wait 被直跑。
+        for (const [index, step] of frame.payload.steps.entries()) {
+          const checked = validateActionExecute(
+            { action: step.action, params: step.params, budgetSeq: 0 },
+            config.originWhitelist,
+          );
+          if (!checked.ok) {
+            this.send('initial_actions.result', {
+              ok: false,
+              failedStep: index,
+              reasonCode: checked.code,
+            });
+            return;
+          }
+        }
         let last: Observation | undefined;
         for (const [index, step] of frame.payload.steps.entries()) {
           const params: ActionParams = { ...step.params, value: this.injectedValue(step.params.value) };
