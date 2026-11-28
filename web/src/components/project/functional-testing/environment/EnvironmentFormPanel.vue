@@ -136,9 +136,8 @@ function removeAccount(index: number): void {
       <el-tag v-if="dirty" type="warning" size="small" effect="plain">未保存</el-tag>
       <div class="form-panel__actions">
         <el-button
-          v-if="mode !== 'create' && mode !== 'copy'"
           size="small"
-          :disabled="saving || loading"
+          :disabled="saving || loading || mode !== 'edit'"
           @click="emit('delete')"
         >
           删除

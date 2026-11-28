@@ -143,4 +143,11 @@ describe('EnvironmentFormPanel', () => {
     expect(wrapper.emitted('change')).toBeTruthy()
     wrapper.unmount()
   })
+
+  it('新建态展示但禁用删除按钮', () => {
+    const wrapper = render(draft({ name: '' }), { mode: 'create' })
+    const remove = wrapper.findAll('button').find((button) => button.text() === '删除')
+    expect(remove?.attributes('disabled')).toBeDefined()
+    wrapper.unmount()
+  })
 })

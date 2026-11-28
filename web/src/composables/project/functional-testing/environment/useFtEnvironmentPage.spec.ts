@@ -150,6 +150,14 @@ describe('useFtEnvironmentPage', () => {
     expect(state.draft.value.name).toBe('staging')
   })
 
+  it('设默认需要二次确认，取消时不调用接口', async () => {
+    const state = useFtEnvironmentPage()
+    await state.loadList()
+    mocks.confirm.mockRejectedValueOnce('cancel')
+    expect(await state.setDefault('env-2')).toBe(false)
+    expect(mocks.setDefault).not.toHaveBeenCalled()
+  })
+
   it('设默认与删除均触发缓存失效，删除确认可取消', async () => {
     const changed = vi.fn()
     const state = useFtEnvironmentPage({ onEnvironmentChanged: changed })

@@ -20,6 +20,7 @@ describe('FtEnvironmentPage wiring', () => {
     expect(pageSource).toContain(':error="listError"')
     expect(pageSource).toContain('!listError.value && environments.value.length')
     expect(pageSource).toContain('@retry="retryList"')
+    expect(pageSource).toContain(':loading="detailLoading || listLoading"')
   })
 
   it('向侧栏暴露离开确认，合并环境与项目预置动作脏数据', () => {

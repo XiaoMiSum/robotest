@@ -244,6 +244,12 @@ export function useFtEnvironmentPage(options: { onEnvironmentChanged?: () => voi
   }
 
   async function setDefault(id: string): Promise<boolean> {
+    const target = list.value.find((item) => item.id === id)
+    const confirmed = await confirmDiscard(
+      `确认将「${target?.name ?? ''}」设为默认？其他环境的默认标记将取消。`,
+      '设为默认',
+    )
+    if (!confirmed) return false
     try {
       await setFtEnvironmentDefault(id)
       await loadList()

@@ -169,7 +169,7 @@ defineExpose({ confirmLeave })
         v-model="draft"
         v-model:steps="envSteps"
         :mode="formMode"
-        :loading="detailLoading"
+        :loading="detailLoading || listLoading"
         :error="detailError"
         :saving="environmentSaving"
         :dirty="environmentDirty"
