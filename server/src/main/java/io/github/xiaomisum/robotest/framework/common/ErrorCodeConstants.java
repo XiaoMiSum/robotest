@@ -83,6 +83,7 @@ public class ErrorCodeConstants {
     public static final ErrorCode FT_ENV_URL_INVALID = ErrorCode.of(1000011032, "入口 URL 不合法");
     public static final ErrorCode FT_PRESET_ACTION_INVALID = ErrorCode.of(1000011033, "预置动作结构不合法");
     public static final ErrorCode FT_ACCOUNT_PASSWORD_REQUIRED = ErrorCode.of(1000011034, "账号密码不能为空");
+    public static final ErrorCode FT_SKIPPED_MANUAL_REJECTED = ErrorCode.of(1000011039, "跳过仅由 AI 执行产生");
     public static final ErrorCode FT_ENV_NOT_FOUND = ErrorCode.of(1000011040, "环境不存在");
     public static final ErrorCode FT_ENV_ENTRY_REFERENCED = ErrorCode.of(1000011041, "条目被预置动作引用，请先修改");
     public static final ErrorCode FT_ENV_ENTRY_DUPLICATE = ErrorCode.of(1000011046, "入口名称或账号别名重复");

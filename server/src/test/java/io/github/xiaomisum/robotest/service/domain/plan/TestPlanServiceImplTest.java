@@ -434,6 +434,33 @@ class TestPlanServiceImplTest {
         }
 
         @Test
+        void submitExecutionRecord_manualSkippedRejected() {
+                TestPlan plan = new TestPlan();
+                plan.setId(planId);
+                plan.setProjectId(projectId);
+                plan.setStatus("in_progress");
+                when(testPlanMapper.selectById(planId)).thenReturn(plan);
+
+                UUID snapshotId = UUID.fromString("00000000-0000-0000-0000-000000000004");
+                TestPlanNodeSnapshot snapshot = new TestPlanNodeSnapshot();
+                snapshot.setId(snapshotId);
+                snapshot.setPlanId(planId);
+                snapshot.setIsAssociated(true);
+                snapshot.setType(Constants.NodeType.CASE);
+                when(planNodeSnapshotMapper.selectById(snapshotId)).thenReturn(snapshot);
+
+                TestPlanRecordReqDTO reqDTO = new TestPlanRecordReqDTO();
+                reqDTO.setSnapshotNodeId(snapshotId);
+                reqDTO.setResult(Constants.ExecutionResult.SKIPPED);
+
+                ServiceException ex = assertThrows(ServiceException.class,
+                                () -> planService.submitExecutionRecord(projectId, planId, userId, reqDTO));
+                assertEquals(ErrorCodeConstants.FT_SKIPPED_MANUAL_REJECTED.code(), ex.getCode());
+                verify(planNodeSnapshotMapper, never()).updateById(any(TestPlanNodeSnapshot.class));
+                verify(planExecutionRecordMapper, never()).insert(any(TestPlanExecutionRecord.class));
+        }
+
+        @Test
         void submitExecutionRecord_untested_resetsResult() {
                 TestPlan plan = new TestPlan();
                 plan.setId(planId);
@@ -972,16 +999,20 @@ class TestPlanServiceImplTest {
                 snap2.setLastResult("fail");
                 TestPlanNodeSnapshot snap3 = new TestPlanNodeSnapshot();
                 snap3.setLastResult(null);
+                TestPlanNodeSnapshot snap4 = new TestPlanNodeSnapshot();
+                snap4.setLastResult(Constants.ExecutionResult.SKIPPED);
 
                 when(planNodeSnapshotMapper.listAssociatedByPlanId(planId, Constants.NodeType.CASE))
-                                .thenReturn(List.of(snap1, snap2, snap3));
+                                .thenReturn(List.of(snap1, snap2, snap3, snap4));
 
                 TestPlanProgressRespDTO result = planService.getPlanProgress(projectId, planId, userId);
 
-                assertEquals(3, result.getTotalAssociated());
+                assertEquals(4, result.getTotalAssociated());
                 assertEquals(1, result.getPassed());
                 assertEquals(1, result.getFailed());
                 assertEquals(1, result.getUntested());
+                assertEquals(1, result.getSkipped());
+                assertEquals(75.0, result.getProgressPercent());
                 verify(projectAccessGuard).requireProjectMember(projectId, userId);
         }
 

@@ -597,6 +597,9 @@ public class TestPlanServiceImpl implements TestPlanService {
         }
 
         String result = reqDTO.getResult();
+        if (Constants.ExecutionResult.SKIPPED.equals(result)) {
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.FT_SKIPPED_MANUAL_REJECTED);
+        }
         if (!Constants.ExecutionResult.PASS.equals(result) && !Constants.ExecutionResult.FAIL.equals(result)
                 && !Constants.ExecutionResult.BLOCK.equals(result)
                 && !Constants.ExecutionResult.UNTESTED.equals(result)) {
@@ -742,7 +745,7 @@ public class TestPlanServiceImpl implements TestPlanService {
         TestPlanProgressRespDTO dto = new TestPlanProgressRespDTO();
         dto.setTotalAssociated(snapshots.size());
 
-        long passed = 0, failed = 0, blocked = 0, untested = 0;
+        long passed = 0, failed = 0, blocked = 0, untested = 0, skipped = 0;
         for (TestPlanNodeSnapshot snap : snapshots) {
             String result = snap.getLastResult();
             if (result == null || Constants.ExecutionResult.UNTESTED.equals(result)) {
@@ -753,6 +756,7 @@ public class TestPlanServiceImpl implements TestPlanService {
                     case Constants.ExecutionResult.FAIL -> failed++;
                     // 历史脏数据兼容：旧统计误用 blocked，前端一贯发 block
                     case Constants.ExecutionResult.BLOCK, "blocked" -> blocked++;
+                    case Constants.ExecutionResult.SKIPPED -> skipped++;
                     default -> untested++;
                 }
             }
@@ -761,6 +765,7 @@ public class TestPlanServiceImpl implements TestPlanService {
         dto.setFailed(failed);
         dto.setBlocked(blocked);
         dto.setUntested(untested);
+        dto.setSkipped(skipped);
 
         long total = dto.getTotalAssociated();
         dto.setProgressPercent(total > 0

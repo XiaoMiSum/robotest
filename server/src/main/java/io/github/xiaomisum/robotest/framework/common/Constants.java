@@ -238,6 +238,8 @@ public final class Constants {
         String FAIL = "fail";
         String BLOCK = "block";
         String UNTESTED = "untested";
+        // 仅由 AI 执行回写；人工提交入口拒绝
+        String SKIPPED = "skipped";
     }
 
     public interface BugOperation {

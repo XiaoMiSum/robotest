@@ -34,6 +34,11 @@ public class TestPlanProgressRespDTO {
     private long untested;
 
     /**
+     * 跳过数（仅 AI 执行产生，计入已执行、不计入通过）
+     */
+    private long skipped;
+
+    /**
      * 执行进度百分比（0-100）
      */
     private double progressPercent;
