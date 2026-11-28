@@ -52,7 +52,7 @@ Runner **不使用数据库**（无 DB 实体，此为裁剪说明）；仅持�
 - **握手鉴权（连接建立前）**：Runner 在 WS 握手请求经 `Authorization` 头提交凭据，服务端在建连前完成验签；Runner 为部署级非浏览器客户端，不走 Ticket、不携带工作空间 / 项目上下文，沿用平台「握手即鉴权、不得先建连后补鉴权」的不变式（见 `docs/04-detailed-design/03-realtime-websocket.md` 3.2）：
   - `ownerToken`：桌面版登录会话签发，载荷 `{ sub: 用户标识, aud: "runner", mode: "desktop-hosted", jti, iat, exp }`；**受众固定为 `runner`**（不可用于业务 API），**TTL 10 分钟**，`jti` 一次性消费（重连需壳重新签发），支持按用户 / 按会话撤销（登出即撤销未消费令牌）；验签通过后实例登记为**用户绑定实例**（`owner_id` = 令牌所属用户）；
   - `sharedKey`：CLI 部署级注册密钥，≥256 bit 随机、`runner.config` 配置、**90 天轮换**、可即时吊销（吊销后新握手全部失败，已建连接在下一次心跳被拒并断开）；校验通过后登记为**共享实例**（`owner_id = NULL`）。共享实例**单独准入**、仅对接与服务侧同一运维信任域内的目标系统，须叠加 mTLS 或网络层准入并按最小权限配置网络出口与账号；准入由部署方维护，注册凭据校验**不等于**准入通过，未准入实例即使持有有效 `sharedKey` 也不得分派批次（1.2）。
-  - 服务端按凭据类型交叉校验首帧声明的 `mode`（ownerToken ↔ `desktop-hosted`、sharedKey ↔ `cli`）；不一致或验签失败直接拒绝握手，不创建连接面、不回 `error` 帧（凭据校验发生在建连前，无已建立会话可写）。
+  - 服务端在握手时验证凭据并确定允许的模式（ownerToken ↔ `desktop-hosted`、sharedKey ↔ `cli`）。凭据校验失败直接拒绝握手，不回 `error` 帧；握手成功后，首帧声明的 `mode` 与允许模式不符时立即关闭连接，不登记实例、不回 `register.ack`。
   - **审计**：握手成功 / 失败、令牌消费、`sharedKey` 吊销均记部署级审计日志（不含令牌原文）。
 - **首帧身份声明**：握手成功后 Runner→服务端首帧仍为 `register`，载荷 `{ mode, protocolVersion, runnerId? }`（`runnerId` 仅重连复用时带），按 `runner_id` upsert 实例并回 `register.ack`；**帧内不再承载任何凭据**。
 - **批次分派**：批次开始时由**服务端**按分派规则选择在线且空闲实例（规则见服务侧分册），被选中实例收到 `session.start`（内含 `batchToken`，Runner 校验其为本批次签发即接受）；**desktop-hosted 实例只接受 `owner_id` = 本人所属用户的批次**，收到他人批次以 `error(code=OWNER_MISMATCH)` 拒收；cli 共享实例接受任意用户批次，但**批次间使用隔离浏览器上下文**、不保留页面 / Cookie / 凭据 / 本地存储。
@@ -270,3 +270,4 @@ Runner **不使用数据库**（无 DB 实体，此为裁剪说明）；仅持�
 | V1.0 | 2026-11-28 | 隔离试点：共享实例单独准入、同运维信任域 / 最小权限、须目标系统真实只读账号在 `readOnly=true` 下证明只读、写操作限隔离副本，不满足即 `error(READONLY_NOT_PROVEN)` 拒收会话（1.2、3.1、4.7）；`readOnly=true` 时 `evaluate` 强制关闭并先于 `allowEvaluate` 判定（3.2.1、3.2.4、4.1、4.7）；Runner 校验 `batchToken` 后尽快回 `session.ready`、服务端有界等待（3.1、3.2.2）；增量字段保持向后兼容、不破坏其他任务类型（6.2、6.3） |
 | V1.0 | 2026-11-28 | 准入事实源落到服务侧 `ai_runner_admission`（3.1、6.3），Runner 侧拒收只作兜底；截图生命周期细化为本地临时文件 `session.closed` 清理、对象按 `verdict` 30 天 / 其他 7 天保留与 24 小时孤儿清扫（4.7、6.3） |
 | V1.0 | 2026-11-28 | 首次发布 Runner 核心与通道协议 V1.0 详细设计基线。 |
+| V1.0 | 2026-11-28 | 明确握手凭据校验与首帧模式校验的时机及拒绝行为。 |

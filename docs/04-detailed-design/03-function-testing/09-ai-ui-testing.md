@@ -384,6 +384,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 ```
 
 - **校验顺序**：项目成员校验先于资源读取；随后检查总开关、计划状态、同计划重复批次、执行端、至少一个有效环境、至少一个可用的图像输入模型、计划是否有用例。预检只提示，提交以 3.8 为准。无在线执行端为 `no_runner`，在线但全忙为 `runner_busy`；没有图像输入模型为 `image_capability_required`。默认模型不具备图像输入时，允许用户改选支持的模型。
+- **执行端容量提示**：尚未确定环境和所需账号时，预检中的共享容量仅表示存在有效准入记录的实例，不表示它能承载当前批次。提交事务内仍须按本批次的环境、所需账号及只读准入精确校验。
 - **阻断分级**：`blockType=hard` 表示弹窗内不可纠正（`plan_not_allowed`、`duplicate_running`、`no_plan_cases`，以及无任何可用图像模型时的 `image_capability_required`）；`blockType=correctable` 表示弹窗保留、按 `correctableActions` 修正后重检或手选可消除（`no_runner`、`runner_busy`、`environment_required`、`no_candidate`，以及存在图像模型但当前默认模型不支持时的 `image_capability_required`）。`no_plan_cases` 指计划无关联用例，`no_candidate` 指计划有用例但默认重发候选为零、允许手选。
 - **快照版本计算**：服务端按 `plan_id` 读取 `is_deleted=false` 的用例结构节点（`is_associated=true` 且 `type ∈ {case, precondition, step, expected}`）与模块锚点节点（`ft_plan_module_snapshot` 中 `type ∈ {document, directory}` 且被上述用例引用或其祖先），对 `{id, type, title, parentId, sortOrder, documentSnapshotId, priority, isAssociated}` 与 `{id, planId, originalModuleId, parentId, name, type, sortOrder}` 分别按 `sortOrder, id` 排序后做规范化 JSON（固定键序、无空白差异），取 SHA-256 十六进制串作为 `snapshotRevision`。结果字段 `last_result / last_executor_id / last_executed_at` 不参与计算；环境选择变化不改变该版本。提交时在任务创建事务内以 `SELECT … FOR SHARE` 锁定计划行与上述快照行后重算并比较，不一致即 1000011048；`ai_task.input` 保存本次版本与冻结结构，供回放核对。
 - **说明**：`snapshotRevision` 仅校验计划中的用例结构与模块锚点，不因结果变化或改选环境而失效；实际选择的环境在提交时单独校验并冻结。无有效绑定时默认选项目默认环境；历史环境文本只读，不参与匹配。`candidateCount` 表示默认重发候选数，不限制后续手动选择。`runner.preferred` 为预检时按 4.1 选出的实例模式。`cases[].lastResult` 为 `untested` 或 `block` 且 `actionOutcomeUnknown=false` 才默认勾选；`actionOutcomeUnknown` 从本计划最近一次 `aborted` 任务的 `abort_meta.unknownCaseIds` 派生，手选提交即视为已核实，下一次批次终态后由新批次结果取代。`models[].imageInput` 由 AI 底座模型配置 `capabilities` 是否含 `vision` 映射（AI 底座 2.3、4.2），不新增模型字段。
@@ -509,7 +510,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 ### 4.1 通道服务（服务端侧）
 
 - **独立通道**：新增 `RunnerWebSocketConfigurer` / `RunnerHandler` / `RunnerHandshakeInterceptor` / `RunnerConnectionRegistry`，端点 `/ws/runner`；**不复用**现有文档协作 WS 的 `/ws/documents` 配置、用户 JWT 认证拦截器、单 `MiGooWebSocketHandler` 与按用户路由（`DistributedWebSocketSessionManager`）。连接注册表按 `runner_id` 路由；V1 明确单节点部署并在多节点配置下启动失败（保护性校验），多节点粘性路由 / 跨节点转发列为升级项。
-- **握手鉴权**：Runner 在 WS 握手阶段经 `Authorization` 头提交 `ownerToken` 或 `sharedKey`，服务端建连前完成验签并按凭据类型交叉校验 `mode`（ownerToken ↔ desktop-hosted、sharedKey ↔ cli），失败直接拒绝、不创建连接面。
+- **握手鉴权**：Runner 在 WS 握手阶段经 `Authorization` 头提交 `ownerToken` 或 `sharedKey`。服务端建连前验证凭据并确定允许模式（ownerToken ↔ `desktop-hosted`、sharedKey ↔ `cli`），凭据校验失败直接拒绝握手；首帧声明的 `mode` 不匹配时立即关闭连接，不登记实例、不回 `register.ack`。
   - `ownerToken`：桌面版登录会话签发，`aud=runner`、TTL 10 分钟、单次握手（`jti` 一次性消费）、可撤销；载荷仅含用户标识与实例模式，不承载业务权限。
   - `sharedKey`：≥256 bit 随机密钥，仅用于实例注册、不授予业务权限，90 天轮换、泄露可即时吊销；共享实例**单独准入**、仅对接同一运维信任域内目标系统，须叠加 mTLS 或网络层准入并按最小权限配置网络出口与账号（部署选项，见 Runner 分册 3.1）。
 - **共享实例单独准入**：先做隔离试点。共享（`cli`）实例只承载 `ai_runner_admission` 中登记、同一信任域、已验收只读账号的环境；服务端分派前按 `(runner_id, environment_id, credential_alias)` 校验准入行有效（`enabled=true`、`read_only_verified=true`、`expires_at` 未过期）并要求会话 `execParams.readOnly=true`，凭据只授予已验收账号。没有适配准入行时该共享实例不参与分派，回退本人专属实例；可写用例使用专属执行端及隔离副本。`readOnly` 下强制关闭 `evaluate`（Runner 详设 3.1、4.1、4.7）。
@@ -736,3 +737,4 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 | V1.0 | 2026-11-28 | 环境绑定改为保留物理 `ft_plan.environment varchar` 历史列、新增 `environment_id uuid`（无物理外键）与索引 `idx_ft_plan_environment_id`，接口保留 `environmentId` 新值并新增 `legacyEnvironmentText` 只读展示、不自动匹配；明确新库全量基线 VS「上一版全量基线 + 增量」比对口径，回滚只删新列新索引、旧值不丢（2.2、3.9、5.5、6.2） |
 | V1.0 | 2026-11-28 | 补齐实现级契约：`snapshotRevision` 定义规范化字段、SHA-256 计算与提交事务内锁定重算；`actionOutcomeUnknown` 由 `abort_meta.unknownCaseIds` 派生且手选即核实；执行记录统一为追加式并由最新有效记录派生 `last_result`、人工较新时阻止 AI 追加；precheck 增加硬 / 可纠正阻断分级；共享执行端准入落 `ai_runner_admission` 单一事实源；预检 `imageInput` 映射模型配置 `vision` 能力；新增本机执行端查询接口；模型调用前预留复用 `ExecutionControl.reserve/commit/release`；截图明确保留期、孤儿回收与失败重试；错误码 1000011038 覆盖四类上限（1.3、2.1.4、2.2、2.4、3.7–3.12、4.1–4.6、5.3、6.2–6.3） |
 | V1.0 | 2026-11-28 | 首次发布 AI UI 执行与环境管理 V1.0 详细设计基线。 |
+| V1.0 | 2026-11-28 | 明确握手与首帧模式校验的时机，以及未确定环境和账号时的共享容量提示边界（3.7、4.1）。 |
