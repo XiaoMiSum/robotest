@@ -311,6 +311,8 @@
           <option value="env-production">production</option>
         </select>
         <div class="field__hint" id="c-env-hint" hidden></div>
+        <div class="field__hint" id="c-env-no-env" hidden>暂无测试环境，<button class="btn btn--link btn--sm" type="button" data-go-env>去创建</button></div>
+        <label class="field__hint" style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" id="c-env-empty-demo"> 原型演示：无可用环境</label>
       </div>
       <div class="field" style="margin-bottom:0">
         <span class="field__label">关联需求</span>
@@ -372,6 +374,8 @@
           <option value="env-production">production</option>
         </select>
         <div class="field__hint" id="e-env-hint" hidden></div>
+        <div class="field__hint" id="e-env-no-env" hidden>暂无测试环境，<button class="btn btn--link btn--sm" type="button" data-go-env>去创建</button></div>
+        <label class="field__hint" style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" id="e-env-empty-demo"> 原型演示：无可用环境</label>
       </div>
       <div class="field" style="margin-bottom:0">
         <span class="field__label">关联需求</span>
@@ -741,6 +745,8 @@
     byId('c-env').value = '';
     byId('c-env-hint').hidden = true;
     byId('c-env-hint').textContent = '';
+    byId('c-env-empty-demo').checked = false;
+    applyEnvDemo('c', false);
     committedReq.create = [];
     byId('c-count').hidden = true;
     byId('c-count').textContent = '';
@@ -748,6 +754,24 @@
     setError('c-name-error', '');
     setError('c-case-error', '');
   }
+
+  // 交互 07 §2.6：创建 / 编辑计划的环境下拉无可用环境时禁用并给 [去创建] 跳转
+  var ENV_OPTIONS = { c: byId('c-env').innerHTML, e: byId('e-env').innerHTML };
+  function applyEnvDemo(prefix, empty) {
+    var sel = byId(prefix + '-env');
+    sel.innerHTML = empty ? '<option value="">暂无环境</option>' : ENV_OPTIONS[prefix];
+    sel.disabled = !!empty;
+    sel.value = '';
+    byId(prefix + '-env-no-env').hidden = !empty;
+  }
+  ['c', 'e'].forEach(function (prefix) {
+    byId(prefix + '-env-empty-demo').addEventListener('change', function () {
+      applyEnvDemo(prefix, this.checked);
+    });
+  });
+  document.querySelectorAll('[data-go-env]').forEach(function (btn) {
+    btn.addEventListener('click', function () { location.href = 'ft-environments.html'; });
+  });
 
   /* ---------------- 需求选择器（新建 / 编辑共用） ---------------- */
   function openPicker(target) {
@@ -822,6 +846,8 @@
 
   function openEditDialog(row) {
     editingRow = row;
+    byId('e-env-empty-demo').checked = false;
+    applyEnvDemo('e', false);
     byId('e-name').value = planName(row);
     byId('e-desc').value = '覆盖核心下单与支付链路的版本回归验证。';
     byId('e-owner').value = row.getAttribute('data-owner') || '';

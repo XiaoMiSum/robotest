@@ -1048,7 +1048,7 @@
     closeAiExecDialog();
     if (key === 'duplicate_running') { setBatchState('running'); toast('已定位进行中的批次'); }
     else if (key === 'no_plan_cases') toast('请先同步用例（原型演示）', 'warning');
-    else if (key === 'environment_required') location.href = 'functional-testing.html?tab=ft-environments';
+    else if (key === 'environment_required') location.href = 'ft-environments.html';
   });
   byId('act-ai-exec').addEventListener('click', function () { openAiExecDialog(false); });
   byId('ai-exec-close').addEventListener('click', closeAiExecDialog);

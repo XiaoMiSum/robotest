@@ -52,6 +52,7 @@
     'ft-reviews': 'project/reviews.html',
     'ft-plans': 'project/plans.html',
     'ft-requirements': 'project/requirements.html',
+    'ft-environments': 'project/ft-environments.html',
     'api-debug': 'project/api-debug.html',
     'api-interfaces': 'project/api-testing.html',
     'api-mocks': 'project/api-mocks.html',
@@ -232,6 +233,7 @@
       { key: 'ft-cases', label: '测试用例', icon: 'document' },
       { key: 'ft-reviews', label: '测试评审', icon: 'check-circle' },
       { key: 'ft-plans', label: '测试计划', icon: 'calendar' },
+      { key: 'ft-environments', label: '测试环境', icon: 'compass' },
       // AI 任务中心在真实应用由顶栏角标进入；原型在侧栏补常驻入口，便于直达
       { key: 'ai-task-center', label: 'AI 任务中心', icon: 'sparkle' },
     ],

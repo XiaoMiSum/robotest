@@ -1,0 +1,1085 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>功能测试 · 测试环境 · RoboTest</title>
+<link rel="stylesheet" href="../assets/tokens.css">
+<link rel="stylesheet" href="../assets/base.css">
+<link rel="stylesheet" href="../assets/ux.css">
+<style>
+  /* 交互 07 §2.1：功能测试框架页内双白卡等高并排，列表 + 表单 */
+  .split__main { display: flex; flex-direction: column; overflow: hidden; }
+  .ft-env-page { display: flex; flex-direction: column; gap: var(--space-md); flex: 1; min-height: 0; }
+  .demo-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; font-size: var(--font-size-xs); color: var(--n-400); }
+  .demo-bar label { cursor: pointer; white-space: nowrap; }
+  .env-ctx { margin-left: auto; color: var(--n-400); font-size: var(--font-size-xs); white-space: nowrap; }
+
+  /* 置顶：项目级预置动作（交互 07 §2.2 两级入口） */
+  .preset-bar { border: 1px solid var(--n-100); border-radius: var(--radius-lg); background: #fff; padding: var(--space-md) var(--space-lg); flex-shrink: 0; }
+  .preset-bar__head { display: flex; align-items: center; gap: var(--space-sm); font-size: var(--font-size-sm); color: var(--n-700); }
+  .preset-bar__head b { color: var(--brand-600); }
+  .preset-bar__hint { margin-left: var(--space-sm); color: var(--n-400); font-size: var(--font-size-xs); }
+  .preset-bar__editor { margin-top: var(--space-md); padding-top: var(--space-md); border-top: 1px solid var(--n-100); }
+  .preset-bar__foot { display: flex; justify-content: flex-end; gap: var(--space-sm); margin-top: var(--space-sm); }
+
+  .env-body { flex: 1; display: flex; gap: var(--space-lg); min-height: 0; }
+  .env-list-card { width: 300px; flex-shrink: 0; display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--n-100); border-radius: var(--radius-lg); background: #fff; padding: var(--space-sm); }
+  .env-list-card__head { display: flex; align-items: center; gap: var(--space-xs); margin-bottom: var(--space-sm); flex-shrink: 0; }
+  .env-list-card__head .btn { flex-shrink: 0; }
+  .env-list-card__body { flex: 1; min-height: 0; overflow-y: auto; }
+  .env-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+  .env-item { border: 1px solid transparent; border-radius: var(--radius-md); padding: 9px var(--space-sm); cursor: pointer; transition: background var(--transition-fast), border-color var(--transition-fast); }
+  .env-item:hover { background: var(--n-50); }
+  .env-item.is-active { background: var(--brand-50); border-color: var(--brand-200, #b3d8ff); }
+  .env-item__main { display: flex; align-items: center; gap: var(--space-xs); }
+  .env-item__name { flex: 1; min-width: 0; font-size: var(--font-size-sm); font-weight: 500; color: var(--n-800); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .env-item__meta { margin-top: 3px; font-size: var(--font-size-xs); color: var(--n-400); line-height: 1.5; }
+  .env-item__acts { margin-top: 5px; display: flex; gap: var(--space-xs); opacity: 0; }
+  .env-item:hover .env-item__acts, .env-item.is-active .env-item__acts, .env-item:focus-within .env-item__acts { opacity: 1; }
+  .env-list-empty { text-align: center; color: var(--n-400); font-size: var(--font-size-sm); padding-top: 56px; line-height: 1.8; }
+  .env-list-empty__icon { display: block; margin-bottom: 8px; color: var(--n-300); }
+  .env-list-empty__icon svg { width: 40px; height: 40px; }
+  .list-error { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); margin-bottom: var(--space-sm); padding: 8px 10px; border: 1px solid var(--st-danger-border); border-radius: var(--radius-md); background: var(--st-danger-light); color: var(--st-danger-strong); font-size: var(--font-size-xs); }
+  .list-sk { padding: 10px; }
+  .list-sk__line + .list-sk__line { margin-top: 12px; }
+  .list-sk__line.skeleton { height: 14px; }
+  .list-sk__line.skeleton--short { width: 60%; height: 10px; }
+
+  .env-form-card { flex: 1; min-width: 0; display: flex; flex-direction: column; border: 1px solid var(--n-100); border-radius: var(--radius-lg); background: #fff; overflow: hidden; }
+  .env-form-card__head { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-md) var(--space-lg); border-bottom: 1px solid var(--n-100); flex-shrink: 0; }
+  .env-form-card__title { font-size: var(--font-size-lg); font-weight: 600; color: var(--n-800); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .env-form-card__head-acts { margin-left: auto; display: flex; gap: var(--space-sm); flex-shrink: 0; }
+  .env-form-card__body { flex: 1; min-height: 0; overflow-y: auto; }
+  .form-group { padding: var(--space-md) var(--space-lg); border-bottom: 1px solid var(--n-100); }
+  .form-group:last-child { border-bottom: none; }
+  .form-group__title { display: flex; align-items: center; gap: var(--space-sm); margin: 0 0 var(--space-md); font-size: var(--font-size-sm); font-weight: 600; color: var(--n-800); }
+  .form-group__title small { font-weight: 400; font-size: var(--font-size-xs); color: var(--n-400); }
+  .form-group.is-error { background: var(--st-danger-light); }
+  .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-sm) var(--space-lg); }
+  .form-grid--full { grid-column: 1 / -1; }
+  .form-row-inline { display: flex; align-items: center; gap: var(--space-sm); min-height: 32px; flex-wrap: wrap; }
+  .form-note { margin: 6px 0 0; font-size: var(--font-size-xs); color: var(--n-400); line-height: 1.6; }
+  .form-note--warn { color: var(--st-warning-strong); }
+  .copy-tip { margin: var(--space-md) var(--space-lg) 0; }
+  .form-sk { padding: var(--space-lg); }
+  .form-sk__line.skeleton { height: 16px; margin-bottom: 14px; }
+  .form-sk__block.skeleton { height: 90px; }
+  .wide-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--n-400); font-size: var(--font-size-sm); gap: var(--space-md); }
+
+  .kv { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  .kv th { text-align: left; padding: 0 8px 7px 0; border-bottom: 1px solid var(--n-100); font-size: var(--font-size-xs); color: var(--n-400); font-weight: 500; }
+  .kv td { padding: 5px 8px 5px 0; border-bottom: 1px solid var(--n-100); vertical-align: middle; }
+  .kv tbody tr:hover { background: var(--n-50); }
+  .kv .cell-input { width: 100%; height: 30px; padding: 0 8px; border: 1px solid var(--n-200); border-radius: var(--radius-sm); font-size: var(--font-size-xs); background: #fff; }
+  .kv .cell-input:focus { outline: none; border-color: var(--brand-500); }
+  .kv__op { width: 40px; text-align: right; }
+  .kv__add { width: 108px; text-align: right; }
+  .masked { display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: var(--font-size-xs); color: var(--n-500); }
+  .masked .tag { font-family: var(--font-family, inherit); }
+
+  .preset-mode { display: flex; gap: var(--space-lg); flex-wrap: wrap; font-size: var(--font-size-sm); color: var(--n-700); }
+  .preset-mode label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+  .preset-mode-desc { margin-top: 8px; }
+
+  /* 表单化步骤编辑器（交互 07 §2.2，项目级 / 环境级共用样式） */
+  .psteps { display: flex; flex-direction: column; gap: 8px; }
+  .pstep { border: 1px solid var(--n-100); border-radius: var(--radius-md); padding: 10px var(--space-md); background: #fff; }
+  .pstep.has-error { border-color: var(--st-danger-border); background: var(--st-danger-light); }
+  .pstep__top { display: flex; align-items: center; gap: var(--space-sm); }
+  .pstep__no { flex-shrink: 0; min-width: 52px; font-size: var(--font-size-xs); color: var(--n-400); }
+  .pstep__action { width: 132px; flex-shrink: 0; }
+  .pstep__ops { margin-left: auto; display: flex; gap: 2px; flex-shrink: 0; }
+  .pstep__ops .btn { padding: 2px 8px; min-width: 26px; }
+  .pstep__params { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px var(--space-md); margin-top: 9px; }
+  .pstep__params .field { margin: 0; }
+  .pstep__params .input, .pstep__params .select { width: 100%; max-width: none; }
+  .pstep__err { margin-top: 6px; font-size: var(--font-size-xs); color: var(--st-danger-strong); }
+  .pstep__err:empty { display: none; }
+  .editor-empty { padding: var(--space-md); border: 1px dashed var(--n-200); border-radius: var(--radius-md); background: var(--n-50); color: var(--n-500); font-size: var(--font-size-sm); }
+  .editor-foot { display: flex; align-items: center; gap: var(--space-sm); margin-top: var(--space-sm); }
+  .editor-foot__count { color: var(--n-400); font-size: var(--font-size-xs); margin-left: auto; }
+
+  .dialog-mask { position: fixed; inset: 0; z-index: 1000; background: rgba(15,23,42,.35); display: flex; align-items: center; justify-content: center; }
+  .dialog { background: #fff; border-radius: var(--radius-lg); box-shadow: 0 20px 60px rgba(15,23,42,.2); max-width: calc(100vw - 32px); }
+  .dialog__header { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; border-bottom: 1px solid var(--n-100); }
+  .dialog__title { font-size: var(--font-size-lg); font-weight: 600; color: var(--n-800); }
+  .dialog__close { border: none; background: none; color: var(--n-400); font-size: 18px; cursor: pointer; line-height: 1; padding: 0; }
+  .dialog__body { padding: 20px; }
+  .dialog__footer { display: flex; justify-content: flex-end; gap: var(--space-sm); padding: 12px 20px 20px; }
+  .confirm-text { margin: 0; font-size: var(--font-size-sm); color: var(--n-700); line-height: 1.7; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body data-shell="business" data-mode="project" data-active="ft" data-workspace="质量中台" data-project="电商核心系统">
+
+<main class="content content--flush">
+  <div class="split">
+    <aside class="split__side" data-side="ft"></aside>
+
+    <div class="split__main">
+      <div class="ft-env-page">
+        <header class="page-head" style="margin-bottom:0">
+          <div>
+            <h1 class="page-head__title">测试环境</h1>
+            <p class="page-head__desc">AI 执行的入口、账号与预置动作配置（项目：电商核心系统 · 工作空间：质量中台）</p>
+          </div>
+          <div class="demo-bar" aria-label="原型状态演示">
+            <span>原型状态：</span>
+            <label><input type="radio" name="ft-demo" value="normal" checked> 正常</label>
+            <label><input type="radio" name="ft-demo" value="loading"> 列表加载中</label>
+            <label><input type="radio" name="ft-demo" value="empty"> 列表空态</label>
+            <label><input type="radio" name="ft-demo" value="list-error"> 列表错误</label>
+            <label><input type="radio" name="ft-demo" value="preset-error"> 预置动作加载失败</label>
+            <label><input type="radio" name="ft-demo" value="save-error"> 保存失败</label>
+          </div>
+        </header>
+
+        <!-- 置顶：项目级预置动作（交互 07 §2.2） -->
+        <section class="preset-bar" id="preset-bar">
+          <div class="preset-bar__head">
+            <span>预置动作（项目默认）：<b id="preset-count">5</b> 步</span>
+            <button class="btn btn--default btn--sm" type="button" id="preset-edit">编辑</button>
+            <span class="preset-bar__hint">项目级默认；环境可选继承 / 覆盖 / 禁用</span>
+          </div>
+          <div class="list-error" id="preset-error" role="alert" hidden>
+            <span>预置动作加载失败，环境表单其余部分仍可操作</span>
+            <button class="btn btn--link btn--sm" type="button" id="preset-retry">重试</button>
+          </div>
+          <div class="preset-bar__editor" id="preset-editor" hidden>
+            <div id="preset-editor-host"></div>
+            <div class="editor-foot">
+              <button class="btn btn--default btn--sm" type="button" id="preset-cancel">取消</button>
+              <button class="btn btn--primary btn--sm" type="button" id="preset-done">完成</button>
+              <span class="editor-foot__count" id="preset-editor-count"></span>
+            </div>
+          </div>
+        </section>
+
+        <div class="env-body">
+          <!-- 左：环境列表 -->
+          <aside class="env-list-card" aria-label="环境列表">
+            <div class="env-list-card__head">
+              <button class="btn btn--primary btn--sm" type="button" id="env-create"><span data-icon="plus"></span>新建</button>
+              <button class="btn btn--default btn--sm" type="button" id="env-copy" title="请先选择源环境" disabled><span data-icon="copy"></span>复制所选环境</button>
+            </div>
+            <div class="list-error" id="env-list-error" role="alert" hidden>
+              <span>环境列表加载失败，请重试</span>
+              <button class="btn btn--link btn--sm" type="button" id="env-list-retry">重新加载</button>
+            </div>
+            <div class="env-list-card__body">
+              <ul class="env-items" id="env-items"></ul>
+              <div class="list-sk" id="env-list-loading" hidden>
+                <div class="list-sk__line skeleton"></div><div class="list-sk__line skeleton--short skeleton"></div>
+                <div class="list-sk__line skeleton"></div><div class="list-sk__line skeleton--short skeleton"></div>
+                <div class="list-sk__line skeleton"></div><div class="list-sk__line skeleton--short skeleton"></div>
+              </div>
+              <div class="env-list-empty" id="env-list-empty" hidden>
+                <span class="env-list-empty__icon" data-icon="compass"></span>
+                <p style="margin:0">暂无环境，点击「新建」创建</p>
+                <button class="btn btn--default btn--sm" type="button" id="env-empty-create">新建环境</button>
+              </div>
+            </div>
+          </aside>
+
+          <!-- 右：环境表单 -->
+          <section class="env-form-card" aria-label="环境表单">
+            <div class="env-form-card__head">
+              <span class="env-form-card__title" id="form-title">staging</span>
+              <span class="tag tag--warning" id="form-default-tag" hidden>默认</span>
+              <span class="tag tag--info" id="form-dirty-tag" hidden>未保存</span>
+              <div class="env-form-card__head-acts">
+                <button class="btn btn--default btn--sm" type="button" id="form-cancel" hidden>取消</button>
+                <button class="btn btn--default btn--sm" type="button" id="form-delete">删除</button>
+                <button class="btn btn--primary btn--sm" type="button" id="form-save">保存</button>
+              </div>
+            </div>
+
+            <div class="copy-tip alert alert--info" id="copy-tip" hidden>
+              <span data-icon="alert-circle"></span>
+              <span>已按源环境填充新建表单：名称清空、默认标记关闭、id 不带入；<b>密码不可复制，请逐个重填</b>。保存走创建接口。</span>
+            </div>
+
+            <div class="env-form-card__body">
+              <div class="form-sk" id="form-loading" hidden>
+                <div class="form-sk__line skeleton"></div><div class="form-sk__line skeleton"></div><div class="form-sk__line skeleton"></div>
+                <div class="form-sk__block skeleton"></div>
+              </div>
+              <div class="wide-empty" id="form-empty" hidden>
+                <span data-icon="compass"></span>
+                <span>暂无环境，点击「新建」创建</span>
+              </div>
+
+              <div id="form-body">
+                <!-- 1 基本信息 -->
+                <section class="form-group" id="group-basic">
+                  <h3 class="form-group__title">基本信息 <small>名称必填，≤100 字</small></h3>
+                  <div class="form-grid">
+                    <div class="field">
+                      <label class="field__label" for="f-name">名称<span class="req">*</span></label>
+                      <input class="input" id="f-name" maxlength="100" placeholder="如：staging">
+                      <div class="field__error" id="f-name-error" hidden></div>
+                    </div>
+                    <div class="field">
+                      <label class="field__label" for="f-desc">描述</label>
+                      <input class="input" id="f-desc" maxlength="500" placeholder="可选，≤500 字">
+                    </div>
+                    <div class="field form-grid--full">
+                      <label class="field__label">默认标记</label>
+                      <div class="form-row-inline">
+                        <button class="switch" type="button" id="f-default" aria-label="设为默认"></button>
+                        <span class="form-note" style="margin:0">项目内单默认；开启时提示「将取消其他环境的默认标记」</span>
+                      </div>
+                      <p class="form-note form-note--warn" id="f-default-hint" hidden>将取消其他环境的默认标记</p>
+                    </div>
+                  </div>
+                </section>
+
+                <!-- 2 入口 URL -->
+                <section class="form-group" id="group-entries">
+                  <h3 class="form-group__title">入口 URL <small>名称供预置动作引用</small></h3>
+                  <table class="kv">
+                    <thead><tr><th style="width:140px">名称</th><th>URL</th><th class="kv__op kv__add"><button class="btn btn--link btn--sm" type="button" id="entry-add">＋ 添加入口</button></th></tr></thead>
+                    <tbody id="entry-rows"></tbody>
+                  </table>
+                  <p class="form-note">入口 URL 须为 http(s)；被预置动作引用的条目不能删除 / 重命名（1000011041）。</p>
+                </section>
+
+                <!-- 3 账号 -->
+                <section class="form-group" id="group-accounts">
+                  <h3 class="form-group__title">账号 <small>别名供预置动作引用；密码仅入站一次</small></h3>
+                  <table class="kv">
+                    <thead><tr><th style="width:104px">用户名</th><th style="width:100px">别名</th><th style="width:88px">角色</th><th>备注</th><th style="width:132px">密码</th><th class="kv__op kv__add"><button class="btn btn--link btn--sm" type="button" id="account-add">＋ 添加账号</button></th></tr></thead>
+                    <tbody id="account-rows"></tbody>
+                  </table>
+                  <p class="form-note">已保存账号显示 ●●●●● +「已设置」，密码留空 = 不修改；新账号密码必填（1000011034）。目标账号应为<b>只读账号或隔离副本</b>，避免执行污染真实业务数据。</p>
+                </section>
+
+                <!-- 4 已知数据状态 / 操作提示 -->
+                <section class="form-group" id="group-data">
+                  <h3 class="form-group__title">已知数据状态 / 操作提示</h3>
+                  <div class="field">
+                    <label class="field__label" for="f-data">已知数据状态</label>
+                    <textarea class="textarea" id="f-data" rows="2" maxlength="500" placeholder="如：订单表已清空，测试账号余额 100"></textarea>
+                  </div>
+                  <div class="field">
+                    <label class="field__label" for="f-tips">操作提示</label>
+                    <textarea class="textarea" id="f-tips" rows="2" maxlength="500" placeholder="如：新建按钮在列表右上"></textarea>
+                  </div>
+                </section>
+
+                <!-- 5 执行参数 -->
+                <section class="form-group" id="group-exec">
+                  <h3 class="form-group__title">执行参数</h3>
+                  <div class="form-grid">
+                    <div class="field">
+                      <label class="field__label">视口宽高</label>
+                      <div class="form-row-inline">
+                        <input class="input" id="f-width" type="number" min="1" style="width:100px" placeholder="宽">
+                        <span class="form-note" style="margin:0">×</span>
+                        <input class="input" id="f-height" type="number" min="1" style="width:100px" placeholder="高">
+                      </div>
+                    </div>
+                    <div class="field">
+                      <label class="field__label" for="f-timeout">动作超时（秒）</label>
+                      <input class="input" id="f-timeout" type="number" min="1" style="width:120px">
+                      <p class="form-note">对应 execParams.actionTimeoutMs（示例值 10000 毫秒）</p>
+                    </div>
+                    <div class="field">
+                      <label class="field__label">允许执行 JS（evaluate）</label>
+                      <div class="form-row-inline">
+                        <button class="switch" type="button" id="f-evaluate" aria-label="允许执行 JS"></button>
+                        <span class="form-note" style="margin:0" id="f-evaluate-hint">默认关闭；开启需满足安全护栏</span>
+                      </div>
+                      <p class="form-note form-note--warn" id="f-readonly-hint" hidden>只读环境不支持脚本执行（evaluate 强制关闭）</p>
+                    </div>
+                    <div class="field">
+                      <label class="field__label">只读环境</label>
+                      <div class="form-row-inline">
+                        <button class="switch" type="button" id="f-readonly" aria-label="只读环境"></button>
+                        <span class="form-note" style="margin:0">目标账号应为只读身份或隔离副本</span>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                <!-- 6 预置动作三态（交互 07 §2.1 / 2.2） -->
+                <section class="form-group" id="group-preset">
+                  <h3 class="form-group__title">预置动作 <small>三态：继承 / 覆盖 / 禁用</small></h3>
+                  <div class="preset-mode" id="f-preset-mode">
+                    <label><input type="radio" name="f-preset" value="inherit"> 继承项目默认</label>
+                    <label><input type="radio" name="f-preset" value="override"> 自定义覆盖</label>
+                    <label><input type="radio" name="f-preset" value="disabled"> 禁用</label>
+                  </div>
+                  <p class="form-note preset-mode-desc" id="preset-mode-desc"></p>
+                  <div class="preset-bar__editor" id="env-editor-wrap" hidden>
+                    <div id="env-editor-host"></div>
+                    <div class="editor-foot">
+                      <span class="editor-foot__count" id="env-editor-count"></span>
+                    </div>
+                  </div>
+                </section>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<!-- 二次确认（删除环境 / 切换未保存 / 设为默认） -->
+<div class="dialog-mask" id="confirm-dialog" hidden>
+  <div class="dialog" style="width:440px" role="dialog" aria-modal="true">
+    <div class="dialog__header">
+      <span class="dialog__title" id="confirm-title">确认</span>
+      <button class="dialog__close" type="button" id="confirm-x" aria-label="关闭">✕</button>
+    </div>
+    <div class="dialog__body"><p class="confirm-text" id="confirm-text"></p></div>
+    <div class="dialog__footer">
+      <button class="btn btn--default btn--sm" type="button" id="confirm-cancel">取消</button>
+      <button class="btn btn--primary btn--sm" type="button" id="confirm-ok">确定</button>
+    </div>
+  </div>
+</div>
+
+<script src="../assets/icons.js"></script>
+<script src="../assets/shell.js"></script>
+<script src="../assets/ux.js"></script>
+<script>
+(function () {
+  'use strict';
+  var RT = window.RTUX || { toast: function () {} };
+  function byId(id) { return document.getElementById(id); }
+  function esc(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, function (ch) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
+    });
+  }
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+
+  var ACTIONS = [
+    { value: '', label: '请选择原语' },
+    { value: 'navigate', label: 'navigate 导航' },
+    { value: 'click', label: 'click 点击' },
+    { value: 'fill', label: 'fill 填写' },
+    { value: 'press', label: 'press 按键' },
+    { value: 'select', label: 'select 选择' },
+    { value: 'wait', label: 'wait 等待' },
+    { value: 'find_text', label: 'find_text 查找文本' }
+  ];
+  var KEYS = ['Enter', 'Tab', 'Escape', 'Space', 'ArrowDown', 'ArrowUp'];
+  var MODE_LABEL = { inherit: '项目默认', override: '已覆盖', disabled: '已禁用' };
+
+  /* 静态样例数据：字段与 WP-2.1 正式契约 FtEnvironment* / FtPresetActionDTO 对齐 */
+  var ENVS = [
+    { id: 'e-staging', name: 'staging', isDefault: true, description: '预发环境', presetMode: 'inherit' },
+    { id: 'e-dev', name: 'dev', isDefault: false, description: '开发自测环境', presetMode: 'override' },
+    { id: 'e-prod', name: 'prod', isDefault: false, description: '生产只读环境', presetMode: 'disabled' }
+  ];
+  var DETAILS = {
+    'e-staging': {
+      entries: [{ name: 'Web端', url: 'https://app.staging.example.com' }, { name: '管理后台', url: 'https://admin.staging.example.com' }],
+      accounts: [
+        { username: 'admin', alias: '管理员', role: 'admin', note: '只读账号', passwordSet: true, password: '' },
+        { username: 'qa01', alias: '测试员', role: 'qa', note: '隔离副本', passwordSet: true, password: '' },
+        { username: 'viewer', alias: '访客', role: 'viewer', note: '', passwordSet: true, password: '' }
+      ],
+      dataState: '订单表已清空，测试账号余额 100',
+      tips: '新建按钮在列表右上',
+      presetMode: 'inherit',
+      initialActions: [],
+      execParams: { width: 1440, height: 900, timeoutMs: 10000, allowEvaluate: false, readOnly: false }
+    },
+    'e-dev': {
+      entries: [{ name: 'Web端', url: 'https://app.dev.example.com' }],
+      accounts: [{ username: 'devadmin', alias: '开发管理员', role: 'admin', note: '隔离副本', passwordSet: true, password: '' }],
+      dataState: '每天 02:00 重置',
+      tips: '登录页需先勾选同意协议',
+      presetMode: 'override',
+      initialActions: [
+        { action: 'navigate', params: { entryName: 'Web端' } },
+        { action: 'fill', params: { hint: 'placeholder=用户名', mode: 'text', text: 'devadmin' } },
+        { action: 'press', params: { key: 'Enter' } }
+      ],
+      execParams: { width: 1280, height: 800, timeoutMs: 10000, allowEvaluate: false, readOnly: false }
+    },
+    'e-prod': {
+      entries: [{ name: 'Web端', url: 'https://app.example.com' }],
+      accounts: [{ username: 'audit', alias: '审计员', role: 'viewer', note: '只读身份', passwordSet: true, password: '' }],
+      dataState: '生产快照，禁止写入',
+      tips: '只读环境，仅做观察',
+      presetMode: 'disabled',
+      initialActions: [],
+      execParams: { width: 1440, height: 900, timeoutMs: 10000, allowEvaluate: false, readOnly: true }
+    }
+  };
+
+  var PROJECT_STEPS = [
+    { action: 'navigate', params: { entryName: 'Web端' } },
+    { action: 'fill', params: { hint: 'placeholder=用户名', mode: 'text', text: 'admin' } },
+    { action: 'fill', params: { hint: 'placeholder=密码', mode: 'account', credentialAlias: '管理员' } },
+    { action: 'press', params: { key: 'Enter' } },
+    { action: 'wait', params: { seconds: 3 } }
+  ];
+
+  var projectSteps = clone(PROJECT_STEPS);
+  var projectExpanded = false;
+  var projectError = false;
+  var selectedId = 'e-staging';
+  var draft = null;
+  var isNew = false;
+  var isCopy = false;
+  var dirty = false;
+  var demo = 'normal';
+  var envSteps = [];
+  var confirmAction = null;
+
+  function detailOf(id) { return DETAILS[id]; }
+  function listOf() { return ENVS; }
+  function modeText(mode) { return MODE_LABEL[mode] || '项目默认'; }
+  function entryOptions(scope) {
+    var names = [];
+    var source = scope === 'project'
+      ? Object.keys(DETAILS).map(function (id) { return DETAILS[id].entries; })
+      : [draft ? draft.entries : []];
+    source.forEach(function (entries) {
+      (entries || []).forEach(function (e) { if (e.name && names.indexOf(e.name) < 0) names.push(e.name); });
+    });
+    return names;
+  }
+  function accountOptions(scope) {
+    var names = [];
+    var source = scope === 'project'
+      ? Object.keys(DETAILS).map(function (id) { return DETAILS[id].accounts; })
+      : [draft ? draft.accounts : []];
+    source.forEach(function (accounts) {
+      (accounts || []).forEach(function (a) { if (a.alias && names.indexOf(a.alias) < 0) names.push(a.alias); });
+    });
+    return names;
+  }
+  function syncCounts() {
+    ENVS.forEach(function (e) {
+      var d = DETAILS[e.id];
+      if (d) { e.entryCount = d.entries.length; e.accountCount = d.accounts.length; }
+    });
+  }
+  function allPresetSteps() {
+    var all = clone(PROJECT_STEPS);
+    Object.keys(DETAILS).forEach(function (id) {
+      (DETAILS[id].initialActions || []).forEach(function (s) { all.push(s); });
+    });
+    return all;
+  }
+  function isReferenced(kind, name) {
+    if (!name) return false;
+    return allPresetSteps().some(function (s) {
+      return kind === 'entry' ? s.params.entryName === name : s.params.credentialAlias === name;
+    });
+  }
+
+  /* ---------------- 二次确认 ---------------- */
+  function askConfirm(title, text, okText, action) {
+    byId('confirm-title').textContent = title;
+    byId('confirm-text').textContent = text;
+    byId('confirm-ok').textContent = okText || '确定';
+    confirmAction = action;
+    byId('confirm-dialog').hidden = false;
+  }
+  function closeConfirm() { byId('confirm-dialog').hidden = true; confirmAction = null; }
+  byId('confirm-x').addEventListener('click', closeConfirm);
+  byId('confirm-cancel').addEventListener('click', closeConfirm);
+  byId('confirm-dialog').addEventListener('click', function (e) { if (e.target === byId('confirm-dialog')) closeConfirm(); });
+  byId('confirm-ok').addEventListener('click', function () {
+    var act = confirmAction;
+    closeConfirm();
+    if (act) act();
+  });
+
+  /* ---------------- 步骤编辑器（两级共用） ---------------- */
+  function blankStep() { return { action: '', params: {} }; }
+  function field(label, control) {
+    return '<div class="field"><label class="field__label">' + label + '</label>' + control + '</div>';
+  }
+  function selectHtml(fieldName, value, opts) {
+    return '<select class="select" data-field="' + fieldName + '">' + opts.map(function (o) {
+      var val = typeof o === 'string' ? o : o.value;
+      var label = typeof o === 'string' ? o : o.label;
+      return '<option value="' + esc(val) + '"' + (val === value ? ' selected' : '') + '>' + esc(label) + '</option>';
+    }).join('') + '</select>';
+  }
+  function inputHtml(fieldName, value, placeholder) {
+    return '<input class="input" data-field="' + fieldName + '" value="' + esc(value == null ? '' : value) + '" placeholder="' + esc(placeholder || '') + '">';
+  }
+  function paramsHtml(step, scope) {
+    var p = step.params || {};
+    switch (step.action) {
+      case 'navigate': {
+        var opts = entryOptions(scope);
+        var selOpts = [{ value: '', label: '请选择入口条目' }].concat(opts.map(function (n) { return { value: n, label: n }; }));
+        return field('地址（入口条目）', selectHtml('entryName', p.entryName || '', selOpts)) +
+          '<div class="form-note">存 entryName，不填字面 URL' + (opts.length ? '' : '；请先添加入口 URL') + '</div>';
+      }
+      case 'fill': {
+        var accounts = accountOptions(scope);
+        var accOpts = [{ value: '', label: '请选择账号别名' }].concat(accounts.map(function (n) { return { value: n, label: n }; }));
+        return field('定位文本', inputHtml('hint', p.hint, '如：placeholder=用户名')) +
+          field('内容形式', '<div class="form-row-inline" style="min-height:30px">' +
+            '<label><input type="radio" data-field="mode" value="text"' + (p.mode !== 'account' ? ' checked' : '') + '> 文本</label>' +
+            '<label><input type="radio" data-field="mode" value="account"' + (p.mode === 'account' ? ' checked' : '') + '> 账号</label></div>') +
+          (p.mode === 'account'
+            ? field('账号别名（明文不出现）', selectHtml('credentialAlias', p.credentialAlias || '', accOpts))
+            : field('文本内容', inputHtml('text', p.text, '如：admin')));
+      }
+      case 'click':
+      case 'select':
+      case 'find_text':
+        return field('定位文本', inputHtml('hint', p.hint, '如：text=登录'));
+      case 'press':
+        return field('按键', selectHtml('key', p.key || '', [{ value: '', label: '请选择按键' }].concat(KEYS)));
+      case 'wait':
+        return field('秒数（≤10）', '<input class="input" type="number" min="1" max="10" data-field="seconds" value="' + esc(p.seconds || '') + '" placeholder="3">');
+      default:
+        return '';
+    }
+  }
+  function renderEditor(host, steps, scope) {
+    if (!steps.length) {
+      host.innerHTML = '<div class="editor-empty">未配置' + (scope === 'project' ? '项目默认' : '环境级') +
+        '预置动作，AI 将自主完成登录等前置 <button class="btn btn--link btn--sm" type="button" data-op="add">[+ 添加步骤]</button></div>';
+    } else {
+      host.innerHTML = '<div class="psteps">' + steps.map(function (s, i) {
+        return '<div class="pstep" data-index="' + i + '">' +
+          '<div class="pstep__top">' +
+            '<span class="pstep__no">步骤 ' + (i + 1) + '</span>' +
+            selectHtml('action', s.action || '', ACTIONS).replace('class="select"', 'class="select pstep__action"') +
+            '<span class="pstep__ops">' +
+              '<button class="btn btn--link btn--sm" type="button" data-op="up"' + (i === 0 ? ' disabled' : '') + ' title="上移">↑</button>' +
+              '<button class="btn btn--link btn--sm" type="button" data-op="down"' + (i === steps.length - 1 ? ' disabled' : '') + ' title="下移">↓</button>' +
+              '<button class="btn btn--link btn--sm btn--link-danger" type="button" data-op="remove" title="删除"><span data-icon="trash"></span></button>' +
+            '</span>' +
+          '</div>' +
+          '<div class="pstep__params">' + paramsHtml(s, scope) + '</div>' +
+          '<div class="pstep__err"></div>' +
+        '</div>';
+      }).join('') + '</div>' +
+      '<div class="editor-foot"><button class="btn btn--default btn--sm" type="button" data-op="add">＋ 添加步骤</button>' +
+      '<span class="editor-foot__count">共 ' + steps.length + ' 步（≤20）</span></div>';
+    }
+    if (window.RTIcons) window.RTIcons.hydrate(host);
+    var counter = scope === 'project' ? byId('preset-editor-count') : byId('env-editor-count');
+    if (counter) counter.textContent = '共 ' + steps.length + ' 步（≤20）';
+  }
+  function bindEditor(host, steps, scope) {
+    function model() { return steps; }
+    host.addEventListener('click', function (e) {
+      var btn = e.target.closest('button[data-op]');
+      if (!btn || btn.disabled) return;
+      var op = btn.getAttribute('data-op');
+      if (op === 'add') {
+        if (steps.length >= 20) { RT.toast('预置动作最多 20 步', { type: 'danger' }); return; }
+        steps.push(blankStep());
+      } else {
+        var row = btn.closest('.pstep');
+        if (!row) return;
+        var idx = Number(row.getAttribute('data-index'));
+        if (op === 'up' && idx > 0) { var a = steps[idx - 1]; steps[idx - 1] = steps[idx]; steps[idx] = a; }
+        if (op === 'down' && idx < steps.length - 1) { var b = steps[idx + 1]; steps[idx + 1] = steps[idx]; steps[idx] = b; }
+        if (op === 'remove') steps.splice(idx, 1);
+      }
+      renderEditor(host, model(), scope);
+    });
+    host.addEventListener('change', function (e) {
+      var el = e.target;
+      var row = el.closest ? el.closest('.pstep') : null;
+      if (!row) return;
+      var idx = Number(row.getAttribute('data-index'));
+      var fieldName = el.getAttribute('data-field');
+      if (!fieldName) return;
+      if (fieldName === 'action') {
+        steps[idx] = { action: el.value, params: {} };
+        renderEditor(host, model(), scope);
+      } else if (fieldName === 'mode') {
+        if (el.type === 'radio' && !el.checked) return;
+        steps[idx].params.mode = el.value;
+        if (el.value === 'account') delete steps[idx].params.text;
+        else delete steps[idx].params.credentialAlias;
+        renderEditor(host, model(), scope);
+      } else {
+        steps[idx].params[fieldName] = el.value;
+      }
+    });
+    host.addEventListener('input', function (e) {
+      var el = e.target;
+      var row = el.closest ? el.closest('.pstep') : null;
+      if (!row || el.tagName === 'SELECT' || el.type === 'radio') return;
+      var fieldName = el.getAttribute('data-field');
+      if (!fieldName) return;
+      steps[Number(row.getAttribute('data-index'))].params[fieldName] = el.value;
+    });
+  }
+  function validateSteps(steps, scope) {
+    var errs = [];
+    if (steps.length > 20) errs.push({ index: -1, msg: '预置动作步数不能超过 20' });
+    var entries = entryOptions(scope);
+    var accounts = accountOptions(scope);
+    steps.forEach(function (s, i) {
+      var msg = '';
+      var p = s.params || {};
+      function need(cond, text) { if (!cond && !msg) msg = text; }
+      if (!s.action) msg = '未选择原语';
+      if (s.action === 'navigate') {
+        need(p.entryName, '未选择入口条目');
+        need(!p.entryName || entries.indexOf(p.entryName) >= 0, '入口引用「' + (p.entryName || '') + '」不存在');
+      } else if (s.action === 'fill') {
+        need(p.hint, '缺少定位文本');
+        if (p.mode === 'account') {
+          need(p.credentialAlias, '未选择账号别名');
+          need(!p.credentialAlias || accounts.indexOf(p.credentialAlias) >= 0, '账号引用「' + (p.credentialAlias || '') + '」不存在');
+        } else {
+          need(p.text, '缺少文本内容');
+        }
+      } else if (s.action === 'click' || s.action === 'select' || s.action === 'find_text') {
+        need(p.hint, '缺少定位文本');
+      } else if (s.action === 'press') {
+        need(p.key, '未选择按键');
+      } else if (s.action === 'wait') {
+        var n = Number(p.seconds);
+        need(!!p.seconds && n >= 1 && n <= 10, '等待秒数须为 1–10');
+      }
+      if (msg) errs.push({ index: i, msg: '步骤 ' + (i + 1) + '：' + msg });
+    });
+    return errs;
+  }
+  function paintStepErrors(host, errs) {
+    var rows = host.querySelectorAll('.pstep');
+    Array.prototype.forEach.call(rows, function (row) { row.classList.remove('has-error'); row.querySelector('.pstep__err').textContent = ''; });
+    errs.forEach(function (err) {
+      if (err.index < 0 || !rows[err.index]) return;
+      rows[err.index].classList.add('has-error');
+      rows[err.index].querySelector('.pstep__err').textContent = err.msg;
+    });
+  }
+
+  /* ---------------- 置顶项目级编辑器 ---------------- */
+  var presetEditorHost = byId('preset-editor-host');
+  bindEditor(presetEditorHost, projectSteps, 'project');
+  function renderPresetBar() {
+    byId('preset-count').textContent = PROJECT_STEPS.length;
+    byId('preset-error').hidden = !projectError;
+    byId('preset-editor').hidden = !projectExpanded;
+    byId('preset-edit').hidden = projectExpanded || projectError;
+    if (projectExpanded) renderEditor(presetEditorHost, projectSteps, 'project');
+  }
+  byId('preset-edit').addEventListener('click', function () {
+    projectSteps = clone(PROJECT_STEPS);
+    projectExpanded = true;
+    renderPresetBar();
+  });
+  byId('preset-cancel').addEventListener('click', function () { projectExpanded = false; renderPresetBar(); });
+  byId('preset-done').addEventListener('click', function () {
+    var errs = validateSteps(projectSteps, 'project');
+    paintStepErrors(presetEditorHost, errs);
+    if (errs.length) { RT.toast(errs[0].msg, { type: 'danger' }); return; }
+    if (demo === 'save-error') { RT.toast('保存失败：1000011033 预置动作结构不合法（原型演示）', { type: 'danger' }); return; }
+    PROJECT_STEPS = clone(projectSteps);
+    syncCounts();
+    projectExpanded = false;
+    renderPresetBar();
+    renderList();
+    RT.toast('项目默认预置动作已保存', { type: 'success' });
+  });
+  byId('preset-retry').addEventListener('click', function () {
+    projectError = false;
+    setDemo('normal');
+    RT.toast('项目默认预置动作已重新加载', { type: 'success' });
+  });
+
+  /* ---------------- 列表 ---------------- */
+  function renderList() {
+    var normal = demo !== 'loading' && demo !== 'empty' && demo !== 'list-error';
+    byId('env-list-error').hidden = demo !== 'list-error';
+    byId('env-list-loading').hidden = demo !== 'loading';
+    byId('env-list-empty').hidden = demo !== 'empty';
+    byId('env-items').hidden = !normal;
+    if (!normal) {
+      byId('env-copy').disabled = true;
+      return;
+    }
+    syncCounts();
+    var ordered = ENVS.slice().sort(function (a, b) { return (b.isDefault ? 1 : 0) - (a.isDefault ? 1 : 0); });
+    byId('env-items').innerHTML = ordered.map(function (e) {
+      var d = detailOf(e.id) || { entries: [], accounts: [] };
+      return '<li class="env-item' + (e.id === selectedId && !isNew ? ' is-active' : '') + '" data-id="' + esc(e.id) + '" tabindex="0">' +
+        '<div class="env-item__main"><span class="env-item__name">' + esc(e.name) + '</span>' +
+        (e.isDefault ? '<span class="tag tag--warning">默认</span>' : '') + '</div>' +
+        '<div class="env-item__meta">入口 ' + d.entries.length + ' · 账号 ' + d.accounts.length + ' · 预置动作：' + modeText(e.presetMode) + '</div>' +
+        '<div class="env-item__acts">' +
+          (e.isDefault ? '' : '<button class="btn btn--link btn--sm" type="button" data-act="default">设为默认</button>') +
+          '<button class="btn btn--link btn--sm" type="button" data-act="copy">复制</button>' +
+        '</div></li>';
+    }).join('');
+    byId('env-copy').disabled = isNew || !selectedId;
+  }
+  function selectEnv(id) {
+    if (dirty) {
+      askConfirm('未保存修改', '当前修改未保存，切换将丢弃。确认切换环境？', '切换', function () { doSelect(id); });
+      return;
+    }
+    doSelect(id);
+  }
+  function doSelect(id) {
+    selectedId = id;
+    isNew = false;
+    isCopy = false;
+    var d = detailOf(id);
+    var meta = listOf().filter(function (e) { return e.id === id; })[0] || {};
+    draft = Object.assign({ name: '', description: '', isDefault: false }, clone(d), {
+      name: meta.name || '',
+      description: meta.description || '',
+      isDefault: !!meta.isDefault
+    });
+    envSteps = clone(d.initialActions || []);
+    dirty = false;
+    byId('copy-tip').hidden = true;
+    renderAll();
+  }
+
+  /* ---------------- 表单 ---------------- */
+  function switchEl(el, on) { el.classList.toggle('switch--on', !!on); el.setAttribute('aria-checked', on ? 'true' : 'false'); }
+  function renderEntries() {
+    byId('entry-rows').innerHTML = draft.entries.map(function (entry, i) {
+      return '<tr data-index="' + i + '">' +
+        '<td><input class="cell-input" data-field="name" value="' + esc(entry.name) + '" placeholder="条目名称"></td>' +
+        '<td><input class="cell-input" data-field="url" value="' + esc(entry.url) + '" placeholder="https://..."></td>' +
+        '<td class="kv__op"><button class="btn btn--link btn--sm btn--link-danger" type="button" data-remove="entry" title="删除入口"><span data-icon="trash"></span></button></td></tr>';
+    }).join('') || '<tr><td colspan="3" style="color:var(--n-400);font-size:var(--font-size-xs)">暂无入口，点击「＋ 添加入口」新增</td></tr>';
+  }
+  function renderAccounts() {
+    byId('account-rows').innerHTML = draft.accounts.map(function (a, i) {
+      var mask = a.passwordSet
+        ? '<span class="masked">●●●●● <span class="tag tag--neutral">已设置</span></span>'
+        : '<input class="cell-input" data-field="password" type="password" value="' + esc(a.password || '') + '" placeholder="必填">';
+      return '<tr data-index="' + i + '">' +
+        '<td><input class="cell-input" data-field="username" value="' + esc(a.username) + '" placeholder="用户名"></td>' +
+        '<td><input class="cell-input" data-field="alias" value="' + esc(a.alias) + '" placeholder="别名"></td>' +
+        '<td><input class="cell-input" data-field="role" value="' + esc(a.role) + '" placeholder="角色"></td>' +
+        '<td><input class="cell-input" data-field="note" value="' + esc(a.note) + '" placeholder="备注"></td>' +
+        '<td>' + mask + '</td>' +
+        '<td class="kv__op"><button class="btn btn--link btn--sm btn--link-danger" type="button" data-remove="account" title="删除账号"><span data-icon="trash"></span></button></td></tr>';
+    }).join('') || '<tr><td colspan="6" style="color:var(--n-400);font-size:var(--font-size-xs)">暂无账号，点击「＋ 添加账号」新增</td></tr>';
+  }
+  function renderPresetGroup() {
+    var radios = document.querySelectorAll('input[name="f-preset"]');
+    Array.prototype.forEach.call(radios, function (r) { r.checked = r.value === draft.presetMode; });
+    var desc = {
+      inherit: '使用项目级默认预置动作；项目级为空时由 AI 自主完成登录等前置。',
+      override: '使用本环境步骤，编辑器展开；随环境保存提交。',
+      disabled: '本环境不使用任何预置动作（与覆盖为空不同），登录等前置由 AI 自主完成。'
+    };
+    byId('preset-mode-desc').textContent = desc[draft.presetMode] || '';
+    var show = draft.presetMode === 'override';
+    byId('env-editor-wrap').hidden = !show;
+    if (show) renderEditor(byId('env-editor-host'), envSteps, 'env');
+  }
+  function renderForm() {
+    var show = demo !== 'loading' && demo !== 'empty';
+    byId('form-loading').hidden = demo !== 'loading';
+    byId('form-empty').hidden = demo !== 'empty';
+    byId('form-body').hidden = !show;
+    byId('form-save').disabled = !show || demo === 'loading';
+    byId('form-delete').disabled = !show || isNew;
+    byId('form-cancel').hidden = !isNew && !isCopy;
+    if (!show || !draft) return;
+    byId('form-title').textContent = isNew ? (isCopy ? '新建（复制填充）' : '新建环境') : draft.name;
+    byId('form-default-tag').hidden = !draft.isDefault;
+    byId('form-dirty-tag').hidden = !dirty;
+    byId('f-name').value = draft.name || '';
+    byId('f-desc').value = draft.description || '';
+    switchEl(byId('f-default'), draft.isDefault);
+    byId('f-default-hint').hidden = !draft.isDefault;
+    byId('f-data').value = draft.dataState || '';
+    byId('f-tips').value = draft.tips || '';
+    byId('f-width').value = draft.execParams.width;
+    byId('f-height').value = draft.execParams.height;
+    byId('f-timeout').value = Math.round((draft.execParams.timeoutMs || 10000) / 1000);
+    switchEl(byId('f-evaluate'), draft.execParams.allowEvaluate);
+    switchEl(byId('f-readonly'), draft.execParams.readOnly);
+    var evaluateDisabled = !!draft.execParams.readOnly;
+    byId('f-evaluate').disabled = evaluateDisabled;
+    byId('f-readonly-hint').hidden = !evaluateDisabled;
+    byId('f-evaluate-hint').textContent = evaluateDisabled ? '只读环境下 evaluate 强制关闭' : '默认关闭；开启需满足安全护栏';
+    renderEntries();
+    renderAccounts();
+    renderPresetGroup();
+  }
+  function renderAll() {
+    renderPresetBar();
+    renderList();
+    renderForm();
+    if (window.RTIcons) window.RTIcons.hydrate(document);
+  }
+  function setDemo(next) {
+    demo = next;
+    var target = document.querySelector('input[name="ft-demo"][value="' + next + '"]');
+    if (target) target.checked = true;
+    if (next === 'preset-error') projectError = true;
+    else projectError = false;
+    if (next === 'empty') { isNew = false; selectedId = ''; }
+    renderAll();
+  }
+  function markDirty(group) {
+    dirty = true;
+    byId('form-dirty-tag').hidden = false;
+    if (group) {
+      var el = byId(group);
+      if (el) {
+        el.classList.add('is-error');
+        window.setTimeout(function () { el.classList.remove('is-error'); }, 1200);
+      }
+    }
+  }
+
+  /* ---------------- 表单交互 ---------------- */
+  byId('f-name').addEventListener('input', function () { draft.name = this.value; markDirty(); });
+  byId('f-desc').addEventListener('input', function () { draft.description = this.value; markDirty(); });
+  byId('f-data').addEventListener('input', function () { draft.dataState = this.value; markDirty(); });
+  byId('f-tips').addEventListener('input', function () { draft.tips = this.value; markDirty(); });
+  ['f-width', 'f-height'].forEach(function (id) {
+    byId(id).addEventListener('input', function () { draft.execParams[id === 'f-width' ? 'width' : 'height'] = Number(this.value); markDirty(); });
+  });
+  byId('f-timeout').addEventListener('input', function () { draft.execParams.timeoutMs = Number(this.value || 0) * 1000; markDirty(); });
+  byId('f-default').addEventListener('click', function () {
+    draft.isDefault = !draft.isDefault;
+    switchEl(this, draft.isDefault);
+    byId('f-default-hint').hidden = !draft.isDefault;
+    markDirty();
+  });
+  byId('f-readonly').addEventListener('click', function () {
+    draft.execParams.readOnly = !draft.execParams.readOnly;
+    if (draft.execParams.readOnly) draft.execParams.allowEvaluate = false;
+    switchEl(this, draft.execParams.readOnly);
+    switchEl(byId('f-evaluate'), draft.execParams.allowEvaluate);
+    renderForm();
+    markDirty();
+  });
+  byId('f-evaluate').addEventListener('click', function () {
+    if (this.disabled) return;
+    draft.execParams.allowEvaluate = !draft.execParams.allowEvaluate;
+    switchEl(this, draft.execParams.allowEvaluate);
+    markDirty();
+  });
+  document.querySelectorAll('input[name="f-preset"]').forEach(function (r) {
+    r.addEventListener('change', function () {
+      if (!r.checked) return;
+      draft.presetMode = r.value;
+      if (r.value === 'override' && !envSteps.length) envSteps = [blankStep()];
+      renderPresetGroup();
+      markDirty('group-preset');
+    });
+  });
+
+  byId('entry-rows').addEventListener('input', function (e) {
+    var tr = e.target.closest('tr[data-index]');
+    if (!tr) return;
+    draft.entries[Number(tr.getAttribute('data-index'))][e.target.getAttribute('data-field')] = e.target.value;
+    markDirty();
+  });
+  byId('account-rows').addEventListener('input', function (e) {
+    var tr = e.target.closest('tr[data-index]');
+    if (!tr || !e.target.getAttribute('data-field')) return;
+    draft.accounts[Number(tr.getAttribute('data-index'))][e.target.getAttribute('data-field')] = e.target.value;
+    markDirty();
+  });
+  function removeRow(kind, tr) {
+    var idx = Number(tr.getAttribute('data-index'));
+    var row = kind === 'entry' ? draft.entries[idx] : draft.accounts[idx];
+    var refName = kind === 'entry' ? row.name : row.alias;
+    if (isReferenced(kind, refName)) {
+      RT.toast('该条目被预置动作引用，请先修改（1000011041）', { type: 'danger' });
+      return;
+    }
+    if (kind === 'entry') draft.entries.splice(idx, 1); else draft.accounts.splice(idx, 1);
+    markDirty();
+    renderForm();
+    RT.toast('已删除条目，记得保存环境', { type: 'success' });
+  }
+  byId('entry-rows').addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-remove="entry"]');
+    if (btn) removeRow('entry', btn.closest('tr'));
+  });
+  byId('account-rows').addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-remove="account"]');
+    if (btn) removeRow('account', btn.closest('tr'));
+  });
+  byId('entry-add').addEventListener('click', function () {
+    draft.entries.push({ name: '', url: '' });
+    markDirty(); renderEntries();
+  });
+  byId('account-add').addEventListener('click', function () {
+    draft.accounts.push({ username: '', alias: '', role: '', note: '', password: '', passwordSet: false });
+    markDirty(); renderAccounts();
+  });
+
+  var envEditorHost = byId('env-editor-host');
+  bindEditor(envEditorHost, envSteps, 'env');
+
+  /* ---------------- 新建 / 复制 / 保存 / 删除 / 默认 ---------------- */
+  function beginNew(copyFromId) {
+    if (dirty && copyFromId) {
+      askConfirm('未保存修改', '当前修改未保存，复制将丢弃。确认继续？', '继续', function () { doNew(copyFromId); });
+      return;
+    }
+    doNew(copyFromId);
+  }
+  function doNew(copyFromId) {
+    var base = copyFromId ? detailOf(copyFromId) : null;
+    draft = base ? clone(base) : {
+      entries: [], accounts: [], dataState: '', tips: '',
+      presetMode: 'inherit', initialActions: [],
+      execParams: { width: 1440, height: 900, timeoutMs: 10000, allowEvaluate: false, readOnly: false }
+    };
+    draft.name = '';
+    draft.description = base ? base.description : '';
+    draft.isDefault = false;
+    draft.accounts.forEach(function (a) { a.passwordSet = false; a.password = ''; });
+    envSteps = clone(base ? base.initialActions || [] : []);
+    if (draft.presetMode === 'override' && !envSteps.length) envSteps = [blankStep()];
+    selectedId = '';
+    isNew = true;
+    isCopy = !!copyFromId;
+    dirty = false;
+    byId('copy-tip').hidden = !isCopy;
+    renderAll();
+    byId('f-name').focus();
+  }
+  byId('env-create').addEventListener('click', function () { beginNew(null); });
+  byId('env-empty-create').addEventListener('click', function () { setDemo('normal'); beginNew(null); });
+  byId('env-copy').addEventListener('click', function () { if (!isNew && selectedId) beginNew(selectedId); });
+
+  function validateForm() {
+    var errs = [];
+    if (!draft.name || !draft.name.trim()) errs.push({ group: 'group-basic', msg: '环境名称必填' });
+    if (isNew && ENVS.some(function (e) { return e.name.toLowerCase() === draft.name.trim().toLowerCase(); })) {
+      errs.push({ group: 'group-basic', msg: '1000011031 环境名称已存在' });
+    }
+    var names = {};
+    draft.entries.forEach(function (e, i) {
+      if (!e.name || !e.url) errs.push({ group: 'group-entries', msg: '入口 ' + (i + 1) + '：名称与 URL 均必填' });
+      if (e.url && !/^https?:\/\//i.test(e.url)) errs.push({ group: 'group-entries', msg: '1000011032 入口 URL 不合法（须 http(s)）：' + e.url });
+      if (e.name) {
+        if (names['e:' + e.name]) errs.push({ group: 'group-entries', msg: '1000011046 入口名称重复：' + e.name });
+        names['e:' + e.name] = true;
+      }
+    });
+    var aliases = {};
+    draft.accounts.forEach(function (a, i) {
+      if (!a.alias) errs.push({ group: 'group-accounts', msg: '账号 ' + (i + 1) + '：别名必填' });
+      if (!a.passwordSet && !a.password) errs.push({ group: 'group-accounts', msg: '1000011034 新账号「' + (a.alias || i + 1) + '」密码不能为空' });
+      if (a.alias) {
+        if (aliases[a.alias]) errs.push({ group: 'group-accounts', msg: '1000011046 账号别名重复：' + a.alias });
+        aliases[a.alias] = true;
+      }
+    });
+    if (draft.presetMode === 'override') {
+      validateSteps(envSteps, 'env').forEach(function (err) { errs.push({ group: 'group-preset', msg: err.msg }); });
+    }
+    return errs;
+  }
+  byId('form-save').addEventListener('click', function () {
+    if (!draft || demo === 'loading') return;
+    var errs = validateForm();
+    paintStepErrors(envEditorHost, errs);
+    if (demo === 'save-error') errs.push({ group: 'group-basic', msg: '1000011031 名称已存在（原型演示的服务端拒绝）' });
+    if (errs.length) {
+      var first = errs[0];
+      RT.toast(first.msg, { type: 'danger' });
+      if (first.group) {
+        var el = byId(first.group);
+        if (el) { el.classList.add('is-error'); el.scrollIntoView({ block: 'nearest' }); window.setTimeout(function () { el.classList.remove('is-error'); }, 1600); }
+      }
+      return;
+    }
+    var saved = clone(draft);
+    saved.initialActions = draft.presetMode === 'override' ? clone(envSteps) : clone(draft.initialActions || []);
+    delete saved.password;
+    saved.accounts = saved.accounts.map(function (a) {
+      return { username: a.username, alias: a.alias, role: a.role, note: a.note, passwordSet: true, password: '' };
+    });
+    if (isNew) {
+      var id = 'e-' + Date.now();
+      ENVS.push({ id: id, name: saved.name, description: saved.description, isDefault: saved.isDefault, presetMode: saved.presetMode });
+      DETAILS[id] = saved;
+      selectedId = id;
+      isNew = false;
+      isCopy = false;
+      RT.toast('环境已创建', { type: 'success' });
+    } else {
+      var idx = ENVS.map(function (e) { return e.id; }).indexOf(selectedId);
+      ENVS[idx].name = saved.name;
+      ENVS[idx].description = saved.description;
+      ENVS[idx].presetMode = saved.presetMode;
+      DETAILS[selectedId] = saved;
+      RT.toast('已保存', { type: 'success' });
+    }
+    if (saved.isDefault) ENVS.forEach(function (e) { e.isDefault = e.id === selectedId; });
+    syncCounts();
+    dirty = false;
+    byId('copy-tip').hidden = true;
+    renderAll();
+  });
+  byId('form-cancel').addEventListener('click', function () {
+    if (selectedId && DETAILS[selectedId]) doSelect(selectedId);
+    else setDemo(ENVS.length ? 'normal' : 'empty');
+  });
+  byId('form-delete').addEventListener('click', function () {
+    if (isNew || !selectedId) return;
+    var env = ENVS.filter(function (e) { return e.id === selectedId; })[0];
+    askConfirm('删除环境', '删除后被计划引用的展示将降级为已删除环境，执行中批次不受影响。确认删除「' + env.name + '」？', '删除', function () {
+      ENVS = ENVS.filter(function (e) { return e.id !== selectedId; });
+      delete DETAILS[selectedId];
+      var next = ENVS[0] ? ENVS[0].id : '';
+      selectedId = next;
+      if (!next) setDemo('empty');
+      else doSelect(next);
+      RT.toast('已删除环境', { type: 'success' });
+    });
+  });
+  byId('env-items').addEventListener('click', function (e) {
+    var item = e.target.closest('.env-item');
+    if (!item) return;
+    var act = e.target.closest('button[data-act]');
+    if (act) {
+      var key = act.getAttribute('data-act');
+      var id = item.getAttribute('data-id');
+      if (key === 'copy') { beginNew(id); return; }
+      if (key === 'default') {
+        var target = ENVS.filter(function (x) { return x.id === id; })[0];
+        askConfirm('设为默认', '确认将「' + target.name + '」设为默认？将取消其他环境的默认标记。', '确定', function () {
+          ENVS.forEach(function (x) { x.isDefault = x.id === id; });
+          if (selectedId === id && draft) draft.isDefault = true;
+          renderAll();
+          RT.toast('已设为默认', { type: 'success' });
+        });
+        return;
+      }
+    }
+    selectEnv(item.getAttribute('data-id'));
+  });
+  byId('env-items').addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    var item = e.target.closest ? e.target.closest('.env-item') : null;
+    if (item && e.target === item) { e.preventDefault(); selectEnv(item.getAttribute('data-id')); }
+  });
+
+  document.querySelectorAll('input[name="ft-demo"]').forEach(function (r) {
+    r.addEventListener('change', function () { if (r.checked) setDemo(r.value); });
+  });
+  byId('env-list-retry').addEventListener('click', function () { setDemo('normal'); RT.toast('已重新加载环境列表', { type: 'success' }); });
+
+  syncCounts();
+  doSelect(selectedId);
+})();
+</script>
+</body>
+</html>
