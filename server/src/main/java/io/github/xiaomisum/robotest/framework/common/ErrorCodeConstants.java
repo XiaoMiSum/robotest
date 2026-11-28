@@ -87,6 +87,8 @@ public class ErrorCodeConstants {
     public static final ErrorCode FT_SKIPPED_MANUAL_REJECTED = ErrorCode.of(1000011039, "跳过仅由 AI 执行产生");
     public static final ErrorCode FT_ENV_NOT_FOUND = ErrorCode.of(1000011040, "环境不存在");
     public static final ErrorCode FT_ENV_ENTRY_REFERENCED = ErrorCode.of(1000011041, "条目被预置动作引用，请先修改");
+    public static final ErrorCode RUNNER_NOT_AVAILABLE = ErrorCode.of(1000011042, "无可用执行端");
+    public static final ErrorCode RUNNER_BUSY = ErrorCode.of(1000011045, "执行端忙，请稍后重试");
     public static final ErrorCode FT_ENV_ENTRY_DUPLICATE = ErrorCode.of(1000011046, "入口名称或账号别名重复");
     public static final ErrorCode FT_PRESET_REFERENCE_UNRESOLVED = ErrorCode.of(1000011047, "预置动作引用条目不存在");
 

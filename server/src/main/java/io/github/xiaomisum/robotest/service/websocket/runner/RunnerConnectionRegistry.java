@@ -1,0 +1,63 @@
+package io.github.xiaomisum.robotest.service.websocket.runner;
+
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Component;
+import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.WebSocketSession;
+
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+
+/**
+ * 按 runner_id 路由的活动连接注册表（AI UI 详设 4.1）。
+ * <p>V1 单节点内存态。删除必须带 sessionId 条件，避免旧连接关闭回调把新连接置下线。
+ */
+@Slf4j
+@Component
+public class RunnerConnectionRegistry {
+
+    private final ConcurrentMap<String, Connection> connections = new ConcurrentHashMap<>();
+
+    /** 注册当前连接；同 runner_id 的旧连接立即关闭，但不在此改写数据库状态。 */
+    public void register(String runnerId, RunnerIdentity identity, WebSocketSession session) {
+        Connection next = new Connection(runnerId, session.getId(), identity, session);
+        Connection previous = connections.put(runnerId, next);
+        if (previous != null && !previous.sessionId().equals(session.getId()) && previous.session().isOpen()) {
+            try {
+                previous.session().close(CloseStatus.POLICY_VIOLATION.withReason("Runner connection replaced"));
+            } catch (Exception ignored) {
+                // 旧连接关闭失败不影响新连接接管
+            }
+        }
+    }
+
+    public boolean isCurrent(String runnerId, String sessionId) {
+        Connection current = connections.get(runnerId);
+        return current != null && current.sessionId().equals(sessionId);
+    }
+
+    public Optional<WebSocketSession> currentSession(String runnerId) {
+        Connection current = connections.get(runnerId);
+        return current == null ? Optional.empty() : Optional.of(current.session());
+    }
+
+    /** 真实在线容量判据：表记录在线还不够，必须有仍打开的活动连接。 */
+    public boolean isActive(String runnerId) {
+        Connection current = connections.get(runnerId);
+        return current != null && current.session().isOpen();
+    }
+
+    /** 仅当 sessionId 与当前连接一致时才摘除，返回 true 的调用方才允许触发 offline。 */
+    public boolean removeIfCurrent(String runnerId, String sessionId) {
+        Connection current = connections.get(runnerId);
+        if (current == null || !current.sessionId().equals(sessionId)) {
+            return false;
+        }
+        return connections.remove(runnerId, current);
+    }
+
+    private record Connection(String runnerId, String sessionId, RunnerIdentity identity,
+                              WebSocketSession session) {
+    }
+}

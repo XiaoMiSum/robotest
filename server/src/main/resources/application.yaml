@@ -91,6 +91,26 @@ robotest:
       execution-timeout-minutes: ${TASK_EXECUTION_TIMEOUT_MINUTES:30}
       # 执行状态轮询间隔（毫秒）
       poll-interval-ms: ${TASK_POLL_INTERVAL_MS:5000}
+  runner:
+    # Runner 注册控制面（AI UI 详设 4.1）：凭据只走握手 Authorization 头，不进 URL 或帧载荷
+    # CLI 共享实例部署级注册密钥；留空拒绝所有 cli 握手（≥256 bit 随机，90 天轮换）
+    shared-key: ${RUNNER_SHARED_KEY:}
+    # 即时吊销开关；已建连接在下一次心跳被拒并断开
+    shared-key-revoked: ${RUNNER_SHARED_KEY_REVOKED:false}
+    # 共享准入信任域；无表列，留空时共享实例 fail-closed
+    trust-domain: ${RUNNER_TRUST_DOMAIN:}
+    # 精确 Origin 白名单（逗号分隔）；留空不额外校验（非浏览器客户端）
+    allowed-origins: ${RUNNER_ALLOWED_ORIGINS:}
+    # 批次租约时长（秒）
+    lease-ttl-seconds: ${RUNNER_LEASE_TTL_SECONDS:120}
+    # 心跳失活阈值（秒）
+    heartbeat-timeout-seconds: ${RUNNER_HEARTBEAT_TIMEOUT_SECONDS:60}
+    # 租约 / 心跳清扫周期（毫秒）
+    sweep-interval-ms: ${RUNNER_SWEEP_INTERVAL_MS:15000}
+    # V1 单节点保护；显式声明多节点时启动失败
+    multi-node: ${RUNNER_MULTI_NODE:false}
+    # 当前支持的协议版本
+    protocol-version: ${RUNNER_PROTOCOL_VERSION:v1}
 #################### 框架相关配置 ####################
 
 springdoc:
