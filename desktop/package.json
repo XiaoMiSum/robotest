@@ -1,0 +1,14 @@
+{
+  "name": "robotest-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "check": "node scripts/build.mjs --check-only",
+    "test": "node --test --experimental-test-coverage --test-coverage-lines=70 --test-coverage-functions=70 --test-coverage-branches=70 test/*.test.mjs",
+    "build": "node scripts/build.mjs"
+  }
+}
