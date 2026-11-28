@@ -14,6 +14,8 @@ export type FtFormGroup = 'basic' | 'entries' | 'accounts' | 'preset'
 export interface FtFormIssue {
   group: FtFormGroup
   msg: string
+  /** 预置动作错误保留步骤序号，供编辑器在行内红字定位 */
+  stepIndex?: number
 }
 
 export interface FtFormValidationOptions {
@@ -185,7 +187,7 @@ export function validateEnvironmentForm(
     validatePresetSteps(envSteps, {
       entryNames: options.entryNames,
       aliases: options.aliases,
-    }).forEach((issue) => issues.push({ group: 'preset', msg: issue.msg }))
+    }).forEach((issue) => issues.push({ group: 'preset', msg: issue.msg, stepIndex: issue.index }))
   }
 
   return issues
