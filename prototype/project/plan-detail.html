@@ -893,9 +893,10 @@
     running: { cls: '', title: 'AI 执行中', meta: '3/12 · 订单新建-正常流程 · 步骤 2/5 · 已 15 动作', pct: 42, progress: true, cancel: true },
     success: { cls: 'ai-batch--success', title: 'AI 执行完成 · 通过 8 · 失败 2 · 阻塞 1 · 跳过 1', meta: '批次 b-20261120-001 · 12 条用例', close: true },
     failed: { cls: 'ai-batch--danger', title: 'AI 执行失败', meta: '过程补充记录可在任务详情回看' },
-    canceled: { cls: 'ai-batch--muted', title: 'AI 执行已取消', meta: '已写入的执行结果保留' },
+    canceled: { cls: 'ai-batch--muted', title: 'AI 执行已取消', meta: '已写入的执行结果保留', relaunch: true },
     aborted: { cls: 'ai-batch--muted', title: 'AI 执行已终止', meta: '批次 b-20261119-003', sub: '中断原因：预算耗尽（1000018117）', relaunch: true }
   };
+  var batchCancelPending = false;
   function currentBatchState() {
     var el = document.querySelector('input[name="ai-batch-demo"]:checked');
     return el ? el.value : 'none';
@@ -917,6 +918,8 @@
     byId('ai-batch-fill').style.width = (cfg.pct || 100) + '%';
     byId('ai-batch-percent').textContent = (cfg.pct || 100) + '%';
     byId('ai-batch-cancel').hidden = !cfg.cancel;
+    byId('ai-batch-cancel').disabled = batchCancelPending;
+    byId('ai-batch-cancel').textContent = batchCancelPending ? '正在取消' : '取消';
     byId('ai-batch-relaunch').hidden = !cfg.relaunch;
     byId('ai-batch-close').hidden = !cfg.close;
   }
@@ -928,12 +931,19 @@
     el.addEventListener('change', renderAiBatch);
   });
   byId('ai-batch-detail').addEventListener('click', function () {
-    location.href = 'ai-task-detail.html?scene=' + (currentBatchState() === 'aborted' ? 'ui_execution_aborted' : 'ui_execution');
+    var scene = { success: 'completed', failed: 'failed', canceled: 'canceled&sample=running', aborted: 'budget' }[currentBatchState()];
+    location.href = 'ai-task-detail.html?scene=ui_execution' + (scene ? '_' + scene : '');
   });
   byId('ai-batch-cancel').addEventListener('click', function () {
     askConfirm('取消 AI 执行', '取消后已写入的执行结果保留，已发出的动作可能已生效。', function () {
       toast('正在取消', 'warning');
-      setBatchState('canceled');
+      batchCancelPending = true;
+      renderAiBatch();
+      window.setTimeout(function () {
+        batchCancelPending = false;
+        if (currentBatchState() === 'running') setBatchState('canceled');
+        else renderAiBatch();
+      }, 2000);
     }, true);
   });
   byId('ai-batch-relaunch').addEventListener('click', function () { openAiExecDialog(true); });
@@ -1016,13 +1026,17 @@
   document.querySelectorAll('input[name="ai-exec-scope"]').forEach(function (el) {
     el.addEventListener('change', function () {
       byId('ai-exec-tree').hidden = byId('ai-exec-scope-all').checked;
+      updateSelectedScope();
     });
   });
-  byId('ai-exec-tree').addEventListener('change', function () {
-    if (currentAiDemoState() !== 'no_candidate') return;
+  function updateSelectedScope() {
+    var demo = currentAiDemoState();
+    if (demo !== 'no_candidate' && demo !== 'runnable') return;
     var any = Array.prototype.some.call(byId('ai-exec-tree').querySelectorAll('input[type="checkbox"]'), function (c) { return c.checked; });
-    if (any) { byId('ai-exec-block').hidden = true; byId('ai-exec-start').disabled = false; }
-  });
+    byId('ai-exec-start').disabled = byId('ai-exec-scope-selected').checked && !any;
+    if (demo === 'no_candidate') byId('ai-exec-block').hidden = !byId('ai-exec-start').disabled;
+  }
+  byId('ai-exec-tree').addEventListener('change', updateSelectedScope);
   byId('ai-exec-model').addEventListener('change', function () {
     var opt = byId('ai-exec-model').selectedOptions[0];
     if (opt && opt.getAttribute('data-image') === 'false') setAiDemoState('image_capability_correctable');
@@ -1049,6 +1063,7 @@
     toast('AI 执行已开始', 'success');
   });
   renderAiBatch();
+  if (new URLSearchParams(location.search).get('relaunch') === '1') openAiExecDialog(true);
 
   // ==================== 调整用例（CaseSelector 简化稿） ====================
   function collectCaseGroups() {

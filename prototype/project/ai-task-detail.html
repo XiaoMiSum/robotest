@@ -401,6 +401,7 @@
     running: { label: '执行中', cls: 'tag--primary' },
     proposals_ready: { label: '待采纳', cls: 'tag--warning' },
     closed: { label: '已结束', cls: 'tag--info' },
+    failed: { label: '已失败', cls: 'tag--danger' },
     aborted: { label: '已终止', cls: 'tag--danger' },
     canceled: { label: '已取消', cls: 'tag--neutral' }
   };
@@ -408,6 +409,7 @@
     running: { label: '执行中', cls: 'tag--primary' },
     waiting_confirmation: { label: '挂起', cls: 'tag--info' },
     succeeded: { label: '已成功', cls: 'tag--success' },
+    failed: { label: '已失败', cls: 'tag--danger' },
     aborted: { label: '已终止', cls: 'tag--danger' },
     canceled: { label: '已取消', cls: 'tag--neutral' }
   };
@@ -915,7 +917,9 @@
     if (scene.loadError) byId('dt-load-error-text').textContent = scene.loadError;
     if (scene.notFound || scene.loadError || scene.aiUnavailable) return;
 
-    var statusMeta = taskStatusMeta(scene.status, scene.execution && scene.execution.status);
+    var statusMeta = scene.type === 'ui_execution' && scene.status === 'closed'
+      ? { label: '已完成', cls: 'tag--success' }
+      : taskStatusMeta(scene.status, scene.execution && scene.execution.status);
     var adoption = adoptionResult(scene.proposals || []);
     byId('dt-title').textContent = scene.title;
     byId('dt-breadcrumb').textContent = scene.title || '任务详情';
@@ -936,7 +940,8 @@
     var canReExecute = scene.status === 'aborted' || scene.status === 'canceled';
     var isUi = scene.type === 'ui_execution';
     actions.innerHTML = (canAbort
-      ? '<button class="btn btn--text btn--text-warning" type="button" data-action="' + (isUi ? 'cancel' : 'abort') + '">' + (isUi ? '取消' : '终止') + '</button>'
+      ? '<button class="btn btn--text btn--text-warning" type="button" data-action="' + (isUi ? 'cancel' : 'abort') + '"' +
+        (scene.cancelPending ? ' disabled>正在取消' : '>' + (isUi ? '取消' : '终止')) + '</button>'
       : '') +
       (canReExecute
         ? '<button class="btn btn--text btn--text-primary" type="button" data-action="' + (isUi ? 'relaunch' : 'reexecute') + '">' + (isUi ? '重新发起' : '再次执行') + '</button>'
@@ -995,8 +1000,7 @@
         byId('dt-confirm-ok').textContent = '确认取消';
         byId('dt-confirm-dialog').hidden = false;
       } else if (kind === 'relaunch') {
-        window.RTUX.toast('已按未执行 / 阻塞且结果已知的用例新建独立批次（原型演示）', { type: 'success' });
-        location.href = 'plan-detail.html';
+        location.href = 'plan-detail.html?relaunch=1';
       } else if (kind === 'reexecute') {
         var reScene = scenes[currentScene];
         reScene.status = 'running';
@@ -1078,18 +1082,29 @@
   byId('dt-confirm-ok').addEventListener('click', function () {
     byId('dt-confirm-dialog').hidden = true;
     var abortScene = scenes[currentScene];
-    var isCancel = confirmKind === 'cancel';
-    abortScene.status = isCancel ? 'canceled' : 'aborted';
-    abortScene.execution.status = isCancel ? 'canceled' : 'aborted';
-    abortScene.execution.terminateReason = isCancel
-      ? { code: 0, msg: '用户取消' }
-      : { code: 1000018210, msg: '用户手动终止' };
+    if (confirmKind === 'cancel') {
+      abortScene.cancelPending = true;
+      render(currentScene, { preserveView: true });
+      window.RTUX.toast('正在取消', { type: 'warning' });
+      window.setTimeout(function () {
+        abortScene.cancelPending = false;
+        abortScene.status = 'canceled';
+        abortScene.execution.status = 'canceled';
+        abortScene.execution.terminateReason = { code: 0, msg: '用户取消，已写入的执行结果保留' };
+        abortScene.trace.push({ seq: nextTraceSeq(abortScene), eventType: 'status_change',
+          summary: 'running → canceled（用户取消）', createdAt: new Date().toISOString() });
+        render(currentScene, { preserveView: true });
+      }, 2000);
+      return;
+    }
+    abortScene.status = 'aborted';
+    abortScene.execution.status = 'aborted';
+    abortScene.execution.terminateReason = { code: 1000018210, msg: '用户手动终止' };
     abortScene.trace.push({
       seq: nextTraceSeq(abortScene), eventType: 'status_change',
-      summary: 'running → ' + abortScene.status + (isCancel ? '（用户取消）' : '（用户手动终止）'), createdAt: new Date().toISOString()
+      summary: 'running → aborted（用户手动终止）', createdAt: new Date().toISOString()
     });
     render(currentScene, { preserveView: true });
-    if (isCancel) window.RTUX.toast('正在取消', { type: 'warning' });
   });
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape') return;
@@ -1101,6 +1116,23 @@
   });
 
   var params = new URLSearchParams(window.location.search);
+  function addUiSample(key, taskId, title, status, executionStatus, reason) {
+    var sample = JSON.parse(JSON.stringify(scenes.ui_execution));
+    sample.taskId = taskId;
+    sample.title = title;
+    sample.status = status;
+    sample.execution.status = executionStatus;
+    sample.execution.terminateReason = reason ? { code: 0, msg: reason } : null;
+    sample.trace.push({ seq: nextTraceSeq(sample), eventType: 'status_change', summary: 'running → ' + status });
+    scenes[key] = sample;
+  }
+  addUiSample('ui_execution_completed', 'task-ui-003', '支付链路回归 · AI 执行', 'closed', 'succeeded');
+  addUiSample('ui_execution_failed', 'task-ui-004', '结算对账冒烟 · AI 执行', 'failed', 'failed', '执行端返回异常；已写入的执行结果保留');
+  addUiSample('ui_execution_budget', 'task-ui-006', '履约链路回归 · AI 执行', 'aborted', 'aborted', '预算耗尽；已写入的执行结果保留');
+  addUiSample('ui_execution_canceled', 'task-ui-005', '优惠券规则冒烟 · AI 执行', 'canceled', 'canceled', '用户取消，已写入的执行结果保留');
+  if (params.get('sample') === 'running') {
+    addUiSample('ui_execution_canceled', 'task-ui-001', '电商下单回归 · AI 执行', 'canceled', 'canceled', '用户取消，已写入的执行结果保留');
+  }
   var initial = params.get('scene');
   render(initial && scenes[initial] ? initial : 'proposals_ready');
 })();

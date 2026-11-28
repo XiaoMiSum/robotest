@@ -308,7 +308,7 @@
                   </td>
                 </tr>
                 <tr data-page="1" data-status="closed" data-type="ui_execution" data-title="支付链路回归 · AI 执行">
-                  <td><a class="op-link" href="ai-task-detail.html?scene=ui_execution" style="margin-right:0">支付链路回归 · AI 执行</a></td>
+                  <td><a class="op-link" href="ai-task-detail.html?scene=ui_execution_completed" style="margin-right:0">支付链路回归 · AI 执行</a></td>
                   <td>执行</td>
                   <td><span class="tag tag--success tag--sm">已完成</span></td>
                   <td><span class="task-summary__muted">AI 执行完成 · 通过 8 · 失败 2 · 阻塞 1 · 跳过 1</span></td>
@@ -319,7 +319,7 @@
                   </td>
                 </tr>
                 <tr data-page="1" data-status="failed" data-type="ui_execution" data-title="结算对账冒烟 · AI 执行">
-                  <td><a class="op-link" href="ai-task-detail.html?scene=ui_execution" style="margin-right:0">结算对账冒烟 · AI 执行</a></td>
+                  <td><a class="op-link" href="ai-task-detail.html?scene=ui_execution_failed" style="margin-right:0">结算对账冒烟 · AI 执行</a></td>
                   <td>执行</td>
                   <td><span class="tag tag--danger tag--sm">已失败</span></td>
                   <td><span class="task-summary__muted" style="color:var(--st-danger)">AI 执行失败 · 过程补充记录可在任务详情回看</span></td>
@@ -330,7 +330,7 @@
                   </td>
                 </tr>
                 <tr data-page="1" data-status="canceled" data-type="ui_execution" data-title="优惠券规则冒烟 · AI 执行">
-                  <td><a class="op-link" href="ai-task-detail.html?scene=ui_execution" style="margin-right:0">优惠券规则冒烟 · AI 执行</a></td>
+                  <td><a class="op-link" href="ai-task-detail.html?scene=ui_execution_canceled" style="margin-right:0">优惠券规则冒烟 · AI 执行</a></td>
                   <td>执行</td>
                   <td><span class="tag tag--neutral tag--sm">已取消</span></td>
                   <td><span class="task-summary__muted">AI 执行已取消 · 已写入的执行结果保留</span></td>
@@ -342,7 +342,7 @@
                   </td>
                 </tr>
                 <tr data-page="1" data-status="aborted" data-type="ui_execution" data-title="履约链路回归 · AI 执行" data-terminate="预算耗尽，可重新发起">
-                  <td><a class="op-link" href="ai-task-detail.html?scene=ui_execution_aborted" style="margin-right:0">履约链路回归 · AI 执行</a></td>
+                  <td><a class="op-link" href="ai-task-detail.html?scene=ui_execution_budget" style="margin-right:0">履约链路回归 · AI 执行</a></td>
                   <td>执行</td>
                   <td><span class="tag tag--danger tag--sm" title="预算耗尽，可重新发起">已终止</span></td>
                   <td><span class="task-summary__muted" style="color:var(--st-danger)">AI 执行已终止 · 中断原因：预算耗尽</span></td>
@@ -648,33 +648,38 @@
         '确认取消',
         function () {
           confirmDialog.hidden = true;
-          row.setAttribute('data-status', 'canceled');
-          row.children[2].innerHTML = '<span class="tag tag--neutral tag--sm">已取消</span>';
-          row.children[3].innerHTML = '<span class="task-summary__muted">AI 执行已取消 · 已写入的执行结果保留</span>';
-          row.children[6].innerHTML =
-            '<button class="btn btn--link btn--sm" type="button" data-op="detail">查看详情</button>' +
-            '<button class="btn btn--link btn--sm" type="button" data-op="reexecute">重新发起</button>';
-          render();
+          op.disabled = true;
+          op.textContent = '正在取消';
           window.RTUX.toast('正在取消', { type: 'warning' });
+          window.setTimeout(function () {
+            row.setAttribute('data-status', 'canceled');
+            row.querySelector('a.op-link').href = 'ai-task-detail.html?scene=ui_execution_canceled&sample=running';
+            row.children[2].innerHTML = '<span class="tag tag--neutral tag--sm">已取消</span>';
+            row.children[3].innerHTML = '<span class="task-summary__muted">AI 执行已取消 · 已写入的执行结果保留</span>';
+            row.children[6].innerHTML =
+              '<button class="btn btn--link btn--sm" type="button" data-op="detail">查看详情</button>' +
+              '<button class="btn btn--link btn--sm" type="button" data-op="reexecute">重新发起</button>';
+            render();
+          }, 2000);
         }
       );
     } else if (opName === 'reexecute') {
-      // 真实实现：handleReExecute 直接调用 API，无二次确认
-      var isUi = row.getAttribute('data-type') === 'ui_execution';
+      if (row.getAttribute('data-type') === 'ui_execution') {
+        location.href = 'plan-detail.html?relaunch=1';
+        return;
+      }
       row.setAttribute('data-status', 'running');
       row.children[2].innerHTML = '<span class="tag tag--primary tag--sm">执行中</span>';
       row.children[3].innerHTML =
         '<div class="task-summary">' +
-          '<div class="progress task-summary__bar" style="flex:1;min-width:90px"><div class="progress__track"><div class="progress__fill progress__fill--' +
-          (isUi ? 'warning' : 'brand') + '" style="width:10%"></div></div></div>' +
-          '<span class="task-summary__text">' + (isUi ? '3/12 · 准备中' : '1/6 步 · 准备中') + '</span>' +
+          '<div class="progress task-summary__bar" style="flex:1;min-width:90px"><div class="progress__track"><div class="progress__fill progress__fill--brand" style="width:10%"></div></div></div>' +
+          '<span class="task-summary__text">1/6 步 · 准备中</span>' +
         '</div>';
       row.children[6].innerHTML =
         '<button class="btn btn--link btn--sm" type="button" data-op="detail">详情</button>' +
-        '<button class="btn btn--link-warning btn--sm" type="button" data-op="' +
-        (isUi ? 'cancel' : 'abort') + '">' + (isUi ? '取消' : '终止') + '</button>';
+        '<button class="btn btn--link-warning btn--sm" type="button" data-op="abort">终止</button>';
       render();
-      window.RTUX.toast(isUi ? '已新建独立批次，历史判定与轨迹保留' : '已发起再次执行', { type: 'success' });
+      window.RTUX.toast('已发起再次执行', { type: 'success' });
     }
   });
 
