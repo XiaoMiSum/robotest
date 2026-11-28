@@ -5,7 +5,7 @@
 
 ## 定位
 
-- 独立 npm 包（Node + TypeScript + Playwright），不进 `web/` / `server/` 构建链；
+- 独立 npm 包（Node + TypeScript），不进 `web/` / `server/` 构建链；Playwright 为待过会批准的依赖，未批准前不引入；
 - 只执行、只观察、只上报：不决策、不判定、不计预算、不持模型凭据与业务长期密钥；
 - 服务端通道契约未就绪前不实现真实 WSS 传输，不用臆造字段补设计空缺。
 
@@ -24,6 +24,6 @@
 
 ## 验证与边界
 
-- 本端命令：`pnpm run typecheck` + `pnpm run test`（浏览器用例另跑 `pnpm run test:browser`）；
+- 本端命令：`pnpm run typecheck` + `pnpm run test`；需 Playwright 的用例停放 `test/pending/`，批准前不编译不执行；
 - 只改 `runner/`；其他端目录与服务端 P3 契约由各自负责方推进；
 - 提交按 C7，一个提交一件事，不 push。

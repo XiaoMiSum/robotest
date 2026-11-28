@@ -13,9 +13,10 @@
 - 会话控制器（帧驱动）与可注入通道接口，配套本地回环通道测试替身；
 - 本地固定契约页与契约测试（不依赖真实服务端、不依赖浏览器）。
 
-未就绪（**有意留空，等待 Server P3 契约，不臆造**）：
+未就绪（**有意留空，等待契约或批准，不臆造**）：
 
-- 真实 `wss://{server}/ws/runner` 传输适配器与握手鉴权对接；
+- **Playwright 依赖待团队过会批准**（计划 §2.5 / WP-0.1）：当前**未引入**该包及其锁文件项；需它的浏览器用例停放 `test/pending/`，不参与默认构建与测试；
+- 真实 `wss://{server}/ws/runner` 传输适配器与握手鉴权对接（等待 Server P3 契约）；
 - 浏览器动作执行器与 CDP 观察采集的完整实现；
 - 截图上传、预置动作定位解析的浏览器侧执行。
 
@@ -25,16 +26,15 @@
 ## 命令
 
 ```bash
-pnpm install                  # 依赖：playwright（过会项，登记于计划 §2.5）；浏览器不随 install 下载
+pnpm install                  # 仅安装构建工具 typescript / @types/node，无 Playwright 等运行时依赖
 pnpm run typecheck            # 类型检查（strict，禁止 any）
 pnpm run test                 # 协议 / 护栏 / 会话契约测试（node:test，无需浏览器）
 pnpm run build                # 产物 dist/
-pnpm exec playwright install chromium   # 可选：仅在需要浏览器用例时安装
-pnpm run test:browser         # 固定契约页浏览器用例（浏览器缺失时跳过）
 ```
 
-`pnpm install` 建议加 `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`，避免在开发机静默下载浏览器；
-浏览器安装属于 WP-0.2 的联调环境准备项。
+> **Playwright 依赖待批准**：`test/pending/fixed-page.browser.test.ts` 只保留浏览器用例意图，
+> 未被编译、未被默认测试发现。过会批准且完成 WP-0.2 浏览器安装后再接入并实际执行；
+> 接入并真实通过前，不把该路径记为已验证。
 
 ## 边界
 
