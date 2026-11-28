@@ -31,8 +31,19 @@ function isFrameShape(value: unknown): value is FrameShape {
   return typeof payload === 'object' && payload !== null && !Array.isArray(payload);
 }
 
+function isStringRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 export function isServerFrame(value: unknown): value is ServerFrame {
-  return isFrameShape(value) && (SERVER_FRAME_TYPES as readonly string[]).includes(value.type);
+  if (!isFrameShape(value) || !(SERVER_FRAME_TYPES as readonly string[]).includes(value.type)) return false;
+  if (value.type === 'error') {
+    // 下行 error 与上行 error 方向不同；code/message 只接受字符串，未知 code 由上层决定策略。
+    return isStringRecord(value.payload)
+      && typeof value.payload['code'] === 'string'
+      && typeof value.payload['message'] === 'string';
+  }
+  return true;
 }
 
 export function isRunnerFrame(value: unknown): value is RunnerFrame {

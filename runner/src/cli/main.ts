@@ -1,8 +1,9 @@
-import { Redactor } from './redaction.js';
 import { loadConfig } from './config.js';
+import { redactForLog } from './redaction.js';
 import { PROTOCOL_VERSION } from '../protocol/version.js';
+import { RunnerControlClient } from '../channel/control-client.js';
 
-export function main(argv: readonly string[]): number {
+export async function main(argv: readonly string[]): Promise<number> {
   const [command, flag, value] = argv;
   if (command === '--version') {
     console.log(PROTOCOL_VERSION);
@@ -14,10 +15,30 @@ export function main(argv: readonly string[]): number {
   }
 
   const config = loadConfig(value);
-  const redactor = new Redactor();
-  if (config.sharedKey !== undefined) redactor.remember(config.sharedKey);
-  console.log(`runner: mode=${config.mode} channel=${redactor.redact(config.serverUrl)} protocol=${PROTOCOL_VERSION}`);
-  // 真实 WSS 适配器依赖 Server P3 的握手与分派契约，未确认前不臆造实现（详设 3.1）。
-  console.log('runner: 通道适配器待 Server P3 契约确认；当前仅协议与观察契约测试可用');
-  return 0;
+  console.log(`runner: mode=${config.mode} channel=${redactForLog(config.serverUrl)} protocol=${PROTOCOL_VERSION}`);
+  if (config.mode !== 'cli') {
+    console.error('runner: 当前 CLI 仅支持注册控制面 cli 模式；desktop-hosted 属 WP-7.1');
+    return 1;
+  }
+
+  const client = new RunnerControlClient({
+    url: config.serverUrl,
+    mode: config.mode,
+    runnerId: config.runnerId,
+    sharedKey: config.sharedKey,
+  });
+
+  const shutdown = () => {
+    console.log('runner: stopping');
+    client.stop();
+  };
+  process.once('SIGINT', shutdown);
+  process.once('SIGTERM', shutdown);
+  try {
+    await client.start();
+    return 0;
+  } finally {
+    process.removeListener('SIGINT', shutdown);
+    process.removeListener('SIGTERM', shutdown);
+  }
 }

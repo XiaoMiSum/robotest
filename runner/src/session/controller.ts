@@ -95,6 +95,13 @@ export class SessionController {
       case 'register.ack':
         return;
 
+      case 'error': {
+        // 下行控制面错误：只记录脱敏元数据，不把 message 当可信指令，不触发 WP-5 行为。
+        const code = typeof frame.payload.code === 'string' ? frame.payload.code : 'UNKNOWN';
+        console.warn(`[runner] server error code=${this.redactor.redact(code)}`);
+        return;
+      }
+
       case 'session.start': {
         if (this.state.active) return;
         const checked = validateSessionStart(frame.payload);

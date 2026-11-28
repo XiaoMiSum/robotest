@@ -1,0 +1,255 @@
+import { redactForLog } from '../cli/redaction.js';
+import type { RunnerFrame, ServerFrame } from '../protocol/frames.js';
+import { PROTOCOL_VERSION } from '../protocol/version.js';
+import { WsRunnerChannel, type WsChannelOptions } from './ws-channel.js';
+
+export interface ControlClientOptions {
+  url: string;
+  mode: 'cli' | 'desktop-hosted';
+  runnerId?: string;
+  sharedKey?: string;
+  /** 仅测试内部回环 fixture 注入；正式 CLI 不得传入。 */
+  allowInsecureLocal?: boolean;
+  heartbeatIntervalMs?: number;
+  connectTimeoutMs?: number;
+  registerTimeoutMs?: number;
+  initialBackoffMs?: number;
+  maxBackoffMs?: number;
+  now?: () => number;
+  sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
+  logger?: Pick<Console, 'info' | 'warn' | 'error'>;
+}
+
+type State = 'stopped' | 'connecting' | 'registering' | 'ready' | 'backoff';
+
+const UNRECOVERABLE_CLOSE_CODES = new Set([1008, 4401, 4403]);
+
+function defaultSleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new Error('aborted'));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    timer.unref?.();
+    const onAbort = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+      reject(new Error('aborted'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+function sanitizeCloseReason(reason: unknown): string {
+  if (typeof reason !== 'string' || reason.length === 0) return 'closed';
+  // 关闭原因不可信，限制长度并脱敏。
+  return redactForLog(reason.slice(0, 120));
+}
+
+/** WP-3.1 注册控制面：握手 Authorization、register/ack、15s idle 心跳、可中止退避重连。 */
+export class RunnerControlClient {
+  private readonly logger: Pick<Console, 'info' | 'warn' | 'error'>;
+  private readonly now: () => number;
+  private readonly sleep: (ms: number, signal: AbortSignal) => Promise<void>;
+  private readonly abort = new AbortController();
+  private channel: WsRunnerChannel | null = null;
+  private heartbeatTimer: NodeJS.Timeout | null = null;
+  private registerTimer: NodeJS.Timeout | null = null;
+  private state: State = 'stopped';
+  private runnerId: string | undefined;
+  private backoffMs: number;
+  private stopped = false;
+  private unrecoverable: string | null = null;
+
+  constructor(private readonly options: ControlClientOptions) {
+    this.logger = options.logger ?? console;
+    this.now = options.now ?? Date.now;
+    this.sleep = options.sleep ?? defaultSleep;
+    this.runnerId = options.runnerId;
+    this.backoffMs = options.initialBackoffMs ?? 1000;
+  }
+
+  get currentRunnerId(): string | undefined {
+    return this.runnerId;
+  }
+
+  get currentState(): State {
+    return this.state;
+  }
+
+  async start(): Promise<void> {
+    if (this.options.mode === 'cli' && !this.options.sharedKey) {
+      throw new Error('cli mode requires sharedKey');
+    }
+    if (!this.options.allowInsecureLocal && !this.options.url.startsWith('wss://')) {
+      throw new Error('formal CLI requires wss://');
+    }
+    this.stopped = false;
+    this.state = 'connecting';
+    while (!this.stopped && !this.unrecoverable) {
+      try {
+        await this.connectOnce();
+        this.backoffMs = this.options.initialBackoffMs ?? 1000;
+        await this.waitUntilDisconnected();
+      } catch (err) {
+        this.cleanupConnection();
+        if (this.stopped || this.unrecoverable) break;
+        const msg = redactForLog(err instanceof Error ? err.message : 'connect failed');
+        this.logger.warn(`[runner] control connection failed: ${msg}`);
+      }
+      if (this.stopped || this.unrecoverable) break;
+      await this.backoff();
+    }
+    this.cleanupConnection();
+    this.state = 'stopped';
+  }
+
+  stop(): void {
+    this.stopped = true;
+    this.state = 'stopped';
+    this.abort.abort();
+    this.cleanupConnection();
+  }
+
+  private async connectOnce(): Promise<void> {
+    this.state = 'connecting';
+    const headers: Record<string, string> = {};
+    if (this.options.sharedKey) headers['Authorization'] = `Bearer ${this.options.sharedKey}`;
+
+    const channel = new WsRunnerChannel({
+      url: this.options.url,
+      headers,
+      allowInsecureLocal: this.options.allowInsecureLocal,
+      connectTimeoutMs: this.options.connectTimeoutMs ?? 10_000,
+    } satisfies WsChannelOptions);
+    this.channel = channel;
+
+    let resolveDisconnect: (() => void) | null = null;
+    const disconnected = new Promise<void>((resolve) => { resolveDisconnect = resolve; });
+    this.disconnectPromise = disconnected;
+
+    channel.onFrame((frame) => this.handleFrame(frame, channel, resolveDisconnect));
+    channel.onClose((code) => {
+      if (UNRECOVERABLE_CLOSE_CODES.has(code)) this.unrecoverable = `closed:${code}`;
+      this.logger.warn(`[runner] control channel closed code=${code}`);
+      this.clearHeartbeat();
+      this.clearRegisterTimer();
+      if (this.channel === channel) this.channel = null;
+      resolveDisconnect?.();
+    });
+
+    await channel.connect();
+    this.state = 'registering';
+    this.sendRegister(channel);
+    this.armRegisterTimeout(resolveDisconnect);
+  }
+
+  private disconnectPromise: Promise<void> | null = null;
+
+  private async waitUntilDisconnected(): Promise<void> {
+    if (this.disconnectPromise) await this.disconnectPromise;
+  }
+
+  private sendRegister(channel: WsRunnerChannel): void {
+    const frame: RunnerFrame = {
+      type: 'register',
+      ts: new Date(this.now()).toISOString(),
+      payload: {
+        mode: this.options.mode,
+        protocolVersion: PROTOCOL_VERSION,
+        ...(this.runnerId ? { runnerId: this.runnerId } : {}),
+      },
+    };
+    channel.send(frame);
+  }
+
+  private armRegisterTimeout(resolveDisconnect: (() => void) | null): void {
+    this.clearRegisterTimer();
+    const ms = this.options.registerTimeoutMs ?? 10_000;
+    this.registerTimer = setTimeout(() => {
+      this.logger.warn('[runner] register ack timeout');
+      this.clearRegisterTimer();
+      this.channel?.close();
+      resolveDisconnect?.();
+    }, ms);
+    this.registerTimer.unref?.();
+  }
+
+  private handleFrame(frame: ServerFrame, channel: WsRunnerChannel, resolveDisconnect: (() => void) | null): void {
+    if (frame.type === 'register.ack') {
+      if (this.state !== 'registering') return;
+      const runnerId = frame.payload.runnerId;
+      if (typeof runnerId === 'string' && runnerId.length > 0) this.runnerId = runnerId;
+      this.clearRegisterTimer();
+      this.state = 'ready';
+      this.logger.info(`[runner] registered runnerId=${redactForLog(this.runnerId ?? 'unknown')}`);
+      this.startHeartbeat(channel);
+      return;
+    }
+    if (frame.type === 'error') {
+      const code = typeof frame.payload.code === 'string' ? frame.payload.code : 'UNKNOWN';
+      if (code === 'PROTOCOL_VERSION') this.unrecoverable = 'protocol_incompatible';
+      if (code === 'WS_PROTOCOL_INVALID' && this.state === 'registering') this.unrecoverable = 'policy_rejected';
+      this.logger.warn(`[runner] server error code=${redactForLog(code)}`);
+      if (this.unrecoverable) {
+        channel.close();
+        resolveDisconnect?.();
+      }
+      return;
+    }
+    // WP-3.1 控制面不处理会话帧；忽略而不记录原始帧。
+  }
+
+  private startHeartbeat(channel: WsRunnerChannel): void {
+    this.clearHeartbeat();
+    const interval = this.options.heartbeatIntervalMs ?? 15_000;
+    this.heartbeatTimer = setInterval(() => {
+      if (this.stopped || this.unrecoverable) return;
+      if (!channel.isOpen() || !this.runnerId) return;
+      const frame: RunnerFrame = {
+        type: 'heartbeat',
+        ts: new Date(this.now()).toISOString(),
+        payload: { runnerId: this.runnerId, status: 'idle' },
+      };
+      try {
+        channel.send(frame);
+      } catch (err) {
+        this.logger.warn(`[runner] heartbeat send failed: ${redactForLog(err instanceof Error ? err.message : 'unknown')}`);
+      }
+    }, interval);
+    this.heartbeatTimer.unref?.();
+  }
+
+  private async backoff(): Promise<void> {
+    const ms = this.backoffMs;
+    this.backoffMs = Math.min(ms * 2, this.options.maxBackoffMs ?? 30_000);
+    this.state = 'backoff';
+    this.logger.info(`[runner] reconnect in ${ms}ms`);
+    try {
+      await this.sleep(ms, this.abort.signal);
+    } catch {
+      // abort -> stop
+    }
+  }
+
+  private clearHeartbeat(): void {
+    if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
+    this.heartbeatTimer = null;
+  }
+
+  private clearRegisterTimer(): void {
+    if (this.registerTimer) clearTimeout(this.registerTimer);
+    this.registerTimer = null;
+  }
+
+  private cleanupConnection(): void {
+    this.clearHeartbeat();
+    this.clearRegisterTimer();
+    this.channel?.close();
+    this.channel = null;
+  }
+}

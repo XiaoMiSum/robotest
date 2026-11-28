@@ -1,11 +1,12 @@
 /**
- * 详设 3.1 / 3.2.2 中 `error` 帧使用的进程级错误码。
- * 与 REASON_CODES（动作失败分类）分列，避免把会话拒收码误当动作原因码上报。
+ * 进程级错误码。Runner 上报用 SESSION_ERROR_CODES；服务端 WP-3.1 控制面还会下发
+ * WS_PROTOCOL_INVALID / PROTOCOL_VERSION（详设 3.2.1）。上下行 error 帧同名但方向不同。
  */
 export const SESSION_ERROR_CODES = [
   'OWNER_MISMATCH',
   'READONLY_NOT_PROVEN',
   'PROTOCOL_VERSION',
+  'WS_PROTOCOL_INVALID',
   'BROWSER_CRASHED',
 ] as const;
 

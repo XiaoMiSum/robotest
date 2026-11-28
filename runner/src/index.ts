@@ -15,3 +15,5 @@ export * from './session/executor.js';
 export * from './session/controller.js';
 export * from './cli/redaction.js';
 export * from './cli/config.js';
+export * from './channel/ws-channel.js';
+export * from './channel/control-client.js';

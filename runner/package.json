@@ -17,10 +17,12 @@
     "test:browser": "pnpm run build && node --test \"dist/test/browser/*.test.js\""
   },
   "dependencies": {
-    "playwright": "1.65.1"
+    "playwright": "1.65.1",
+    "ws": "^8.23.0"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",
+    "@types/ws": "^8.18.2",
     "typescript": "~5.7.0"
   }
 }

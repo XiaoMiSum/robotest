@@ -48,8 +48,10 @@ export function loadConfig(filePath: string): RunnerConfig {
     throw new Error('serverUrl 必须是 wss:// 通道地址');
   }
   try {
-    new URL(serverUrl);
-  } catch {
+    const u = new URL(serverUrl);
+    if (u.username || u.password) throw new Error('serverUrl 不允许包含凭据');
+  } catch (e) {
+    if (e instanceof Error && e.message === 'serverUrl 不允许包含凭据') throw e;
     throw new Error('serverUrl 不是合法 URL');
   }
 

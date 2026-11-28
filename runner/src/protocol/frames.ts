@@ -81,6 +81,7 @@ export interface RegisterAckPayload {
 
 export type ServerFrame =
   | Frame<'register.ack', RegisterAckPayload>
+  | Frame<'error', ServerErrorPayload>
   | Frame<'session.start', SessionStartPayload>
   | Frame<'credential.grant', CredentialGrantPayload>
   | Frame<'initial_actions.execute', InitialActionsExecutePayload>
@@ -142,6 +143,12 @@ export interface ErrorPayload {
   message: string;
 }
 
+/** 服务端→Runner 控制面错误（详设 3.2.1）；与 Runner→Server error 方向不同。 */
+export interface ServerErrorPayload {
+  code: string;
+  message: string;
+}
+
 export type RunnerFrame =
   | Frame<'register', RegisterPayload>
   | Frame<'session.ready', SessionReadyPayload>
@@ -155,6 +162,7 @@ export type RunnerFrame =
 
 export const SERVER_FRAME_TYPES = [
   'register.ack',
+  'error',
   'session.start',
   'credential.grant',
   'initial_actions.execute',

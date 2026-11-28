@@ -1,6 +1,19 @@
 import type { RunnerFrame } from '../protocol/frames.js';
 import type { Observation } from '../protocol/observation.js';
 
+const LOG_SECRET_PATTERNS: Array<{ pattern: RegExp; replacement: string }> = [
+  { pattern: /("?(?:Authorization|authorization)"?\s*[:=]\s*"?Bearer\s+)[^\s",}]+/g, replacement: '$1***' },
+  { pattern: /("(?:password|passwd|pwd|credentials|sharedKey|ownerToken|token)"\s*:\s*)("[^"]*"|\{[^}]*\}|[^\s,}]+)/gi, replacement: '$1"***"' },
+];
+
+export function redactForLog(input: string): string {
+  let out = input;
+  for (const { pattern, replacement } of LOG_SECRET_PATTERNS) out = out.replace(pattern, replacement);
+  // URL userinfo 永不进日志。
+  out = out.replace(/\/\/([^/@\s]+)@/g, '//***@');
+  return out;
+}
+
 /** 统一脱敏过滤器：凭据值、Authorization、凭据帧内容在日志与回传中一律显示 ***。 */
 export class Redactor {
   private readonly secrets = new Set<string>();
@@ -16,9 +29,7 @@ export class Redactor {
   redact(input: string): string {
     let out = input;
     for (const secret of this.secrets) out = out.split(secret).join('***');
-    return out
-      .replace(/("?(?:Authorization|authorization)"?\s*[:=]\s*"?Bearer\s+)[^\s",}]+/g, '$1***')
-      .replace(/("(?:password|passwd|pwd|credentials)"\s*:\s*)("[^"]*"|\{[^}]*\})/gi, '$1"***"');
+    return redactForLog(out);
   }
 
   redactFrame(frame: RunnerFrame): string {

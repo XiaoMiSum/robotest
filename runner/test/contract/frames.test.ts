@@ -35,6 +35,12 @@ describe('协议帧与枚举（详设 3.2 / 4.1）', () => {
     assert.equal(isReasonCode('unknown'), false);
   });
 
+  it('服务端下行 error 帧可被识别，且与上行 error 方向区分', () => {
+    const down = serverFrame('error', { code: 'WS_PROTOCOL_INVALID', message: 'bad frame' });
+    assert.equal(isServerFrame(down), true);
+    assert.equal(isServerFrame({ ...down, payload: { code: 1, message: 'x' } }), false);
+  });
+
   it('帧结构校验拒绝畸形 ts 与未知类型', () => {
     const frame = serverFrame('session.start', sessionStart());
     assert.equal(isServerFrame(frame), true);
