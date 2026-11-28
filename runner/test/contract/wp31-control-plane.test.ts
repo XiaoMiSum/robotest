@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 import { afterEach, describe, it } from 'node:test';
 import { RunnerControlClient } from '../../src/channel/control-client.js';
 import { startMockRunnerServer, type MockRunnerServer } from '../helpers/mock-runner-server.js';
 
 const servers: MockRunnerServer[] = [];
 const clients: RunnerControlClient[] = [];
+const rawServers: Array<{ close: () => Promise<void> }> = [];
 
 async function sleep(ms: number): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, ms));
@@ -13,6 +15,7 @@ async function sleep(ms: number): Promise<void> {
 afterEach(async () => {
   for (const client of clients.splice(0)) client.stop();
   for (const server of servers.splice(0)) await server.close();
+  for (const server of rawServers.splice(0)) await server.close();
 });
 
 describe('WP-3.1 注册控制面（本端受控合约）', () => {
@@ -45,24 +48,111 @@ describe('WP-3.1 注册控制面（本端受控合约）', () => {
     assert.equal(server.received[0]?.['type'], 'register');
   });
 
-  it('认证拒绝时不重试风暴：连接失败后可停止', async () => {
-    const server = await startMockRunnerServer({ expectedAuthorization: 'Bearer expected-secret-1234567890123456' });
-    servers.push(server);
+  it('401 认证拒绝自然终止，不退避重试', async () => {
+    let hits = 0;
+    const http = createServer((req, res) => {
+      if (req.headers.upgrade) {
+        hits += 1;
+        res.statusCode = 401;
+        res.setHeader('x-secret', 'do-not-log');
+        res.end('unauthorized');
+        return;
+      }
+      res.statusCode = 404;
+      res.end();
+    });
+    await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', () => resolve()));
+    rawServers.push({ close: () => new Promise<void>((resolve) => http.close(() => resolve())) });
+    const addr = http.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+
+    const warnings: string[] = [];
     const client = new RunnerControlClient({
-      url: server.url,
+      url: `ws://127.0.0.1:${port}/ws/runner`,
       mode: 'cli',
       sharedKey: 'wrong-secret-12345678901234567890',
       allowInsecureLocal: true,
-      initialBackoffMs: 20,
+      initialBackoffMs: 10,
+      maxBackoffMs: 10,
+      logger: { info: () => {}, warn: (m) => warnings.push(String(m)), error: () => {} },
+    });
+    clients.push(client);
+
+    await client.start();
+    await sleep(80);
+
+    assert.equal(client.currentState, 'stopped');
+    assert.equal(hits, 1);
+    assert.ok(warnings.some((m) => m.includes('rejected')));
+    assert.equal(warnings.some((m) => m.includes('do-not-log')), false);
+  });
+
+  it('403 策略拒绝自然终止，不退避重试', async () => {
+    let hits = 0;
+    const http = createServer((req, res) => {
+      if (req.headers.upgrade) {
+        hits += 1;
+        res.statusCode = 403;
+        res.end('forbidden');
+        return;
+      }
+      res.statusCode = 404;
+      res.end();
+    });
+    await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', () => resolve()));
+    rawServers.push({ close: () => new Promise<void>((resolve) => http.close(() => resolve())) });
+    const addr = http.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+
+    const client = new RunnerControlClient({
+      url: `ws://127.0.0.1:${port}/ws/runner`,
+      mode: 'cli',
+      sharedKey: 'shared-secret-12345678901234567890',
+      allowInsecureLocal: true,
+      initialBackoffMs: 10,
+      maxBackoffMs: 10,
+      logger: { info: () => {}, warn: () => {}, error: () => {} },
+    });
+    clients.push(client);
+    await client.start();
+    await sleep(80);
+    assert.equal(client.currentState, 'stopped');
+    assert.equal(hits, 1);
+  });
+
+  it('临时握手失败保持退避重连，stop 可中止', async () => {
+    let hits = 0;
+    const http = createServer((req, res) => {
+      if (req.headers.upgrade) {
+        hits += 1;
+        res.statusCode = 503;
+        res.end('busy');
+        return;
+      }
+      res.statusCode = 404;
+      res.end();
+    });
+    await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', () => resolve()));
+    rawServers.push({ close: () => new Promise<void>((resolve) => http.close(() => resolve())) });
+    const addr = http.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+
+    const client = new RunnerControlClient({
+      url: `ws://127.0.0.1:${port}/ws/runner`,
+      mode: 'cli',
+      sharedKey: 'shared-secret-12345678901234567890',
+      allowInsecureLocal: true,
+      initialBackoffMs: 10,
       maxBackoffMs: 20,
-      connectTimeoutMs: 500,
+      logger: { info: () => {}, warn: () => {}, error: () => {} },
     });
     clients.push(client);
     const p = client.start();
     await sleep(120);
+    assert.ok(hits >= 2);
     client.stop();
     await p;
-    assert.ok(server.received.length === 0);
+    assert.equal(client.currentState, 'stopped');
   });
 
   it('15s idle 心跳发送（测试用短周期）', async () => {
@@ -98,7 +188,7 @@ describe('WP-3.1 注册控制面（本端受控合约）', () => {
     let registerCount = 0;
     const server = await startMockRunnerServer({
       expectedAuthorization: 'Bearer shared-secret-12345678901234567890',
-      onRegister: (frame, ws) => {
+      onRegister: (_frame, ws) => {
         registerCount += 1;
         server.send(ws, {
           type: 'register.ack', ts: new Date().toISOString(),

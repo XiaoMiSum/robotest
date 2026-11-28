@@ -1,7 +1,7 @@
 import { redactForLog } from '../cli/redaction.js';
 import type { RunnerFrame, ServerFrame } from '../protocol/frames.js';
 import { PROTOCOL_VERSION } from '../protocol/version.js';
-import { WsRunnerChannel, type WsChannelOptions } from './ws-channel.js';
+import { WsRunnerChannel, isAuthRejectedHandshake, type WsChannelOptions } from './ws-channel.js';
 
 export interface ControlClientOptions {
   url: string;
@@ -89,6 +89,7 @@ export class RunnerControlClient {
       throw new Error('formal CLI requires wss://');
     }
     this.stopped = false;
+    this.unrecoverable = null;
     this.state = 'connecting';
     while (!this.stopped && !this.unrecoverable) {
       try {
@@ -98,6 +99,11 @@ export class RunnerControlClient {
       } catch (err) {
         this.cleanupConnection();
         if (this.stopped || this.unrecoverable) break;
+        if (isAuthRejectedHandshake(err)) {
+          this.unrecoverable = 'auth_rejected';
+          this.logger.warn(`[runner] control connection rejected: ${redactForLog(err instanceof Error ? err.message : 'handshake rejected')}`);
+          break;
+        }
         const msg = redactForLog(err instanceof Error ? err.message : 'connect failed');
         this.logger.warn(`[runner] control connection failed: ${msg}`);
       }
@@ -125,27 +131,37 @@ export class RunnerControlClient {
       headers,
       allowInsecureLocal: this.options.allowInsecureLocal,
       connectTimeoutMs: this.options.connectTimeoutMs ?? 10_000,
+      signal: this.abort.signal,
     } satisfies WsChannelOptions);
     this.channel = channel;
 
-    let resolveDisconnect: (() => void) | null = null;
+    let resolveDisconnect: () => void = () => undefined;
     const disconnected = new Promise<void>((resolve) => { resolveDisconnect = resolve; });
     this.disconnectPromise = disconnected;
 
-    channel.onFrame((frame) => this.handleFrame(frame, channel, resolveDisconnect));
+    channel.onFrame((frame) => {
+      if (this.channel !== channel) return;
+      this.handleFrame(frame, channel, resolveDisconnect);
+    });
     channel.onClose((code) => {
+      if (this.channel !== channel) return;
       if (UNRECOVERABLE_CLOSE_CODES.has(code)) this.unrecoverable = `closed:${code}`;
       this.logger.warn(`[runner] control channel closed code=${code}`);
       this.clearHeartbeat();
       this.clearRegisterTimer();
-      if (this.channel === channel) this.channel = null;
+      this.channel = null;
       resolveDisconnect?.();
     });
 
     await channel.connect();
+    if (this.stopped) {
+      channel.close();
+      resolveDisconnect?.();
+      return;
+    }
     this.state = 'registering';
     this.sendRegister(channel);
-    this.armRegisterTimeout(resolveDisconnect);
+    this.armRegisterTimeout(channel, resolveDisconnect);
   }
 
   private disconnectPromise: Promise<void> | null = null;
@@ -167,13 +183,14 @@ export class RunnerControlClient {
     channel.send(frame);
   }
 
-  private armRegisterTimeout(resolveDisconnect: (() => void) | null): void {
+  private armRegisterTimeout(channel: WsRunnerChannel, resolveDisconnect: (() => void) | null): void {
     this.clearRegisterTimer();
     const ms = this.options.registerTimeoutMs ?? 10_000;
     this.registerTimer = setTimeout(() => {
+      if (this.channel !== channel) return;
       this.logger.warn('[runner] register ack timeout');
       this.clearRegisterTimer();
-      this.channel?.close();
+      channel.close();
       resolveDisconnect?.();
     }, ms);
     this.registerTimer.unref?.();

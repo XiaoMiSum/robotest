@@ -1,4 +1,5 @@
 import WebSocket from 'ws';
+import type { ClientRequest, IncomingMessage } from 'node:http';
 import type { RunnerChannel } from './channel.js';
 import type { RunnerFrame, ServerFrame } from '../protocol/frames.js';
 import { isServerFrame } from '../protocol/validate.js';
@@ -10,6 +11,21 @@ export interface WsChannelOptions {
   /** 仅测试内部回环 fixture 注入；正式 CLI 不得传入。 */
   allowInsecureLocal?: boolean;
   connectTimeoutMs?: number;
+  signal?: AbortSignal;
+}
+
+export class WsHandshakeError extends Error {
+  readonly statusCode: number | undefined;
+
+  constructor(message: string, statusCode?: number) {
+    super(message);
+    this.name = 'WsHandshakeError';
+    this.statusCode = statusCode;
+  }
+}
+
+export function isAuthRejectedHandshake(err: unknown): boolean {
+  return err instanceof WsHandshakeError && (err.statusCode === 401 || err.statusCode === 403);
 }
 
 function assertAllowedUrl(url: string, allowInsecureLocal: boolean): URL {
@@ -44,7 +60,14 @@ export class WsRunnerChannel implements RunnerChannel {
     if (this.closed) throw new Error('channel closed');
     const url = assertAllowedUrl(this.options.url, this.options.allowInsecureLocal === true);
     const timeoutMs = this.options.connectTimeoutMs ?? 10_000;
+    const signal = this.options.signal;
+
     await new Promise<void>((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(new WsHandshakeError('runner connect aborted'));
+        return;
+      }
+
       const ws = new WebSocket(url, {
         headers: this.options.headers,
         followRedirects: false,
@@ -52,40 +75,63 @@ export class WsRunnerChannel implements RunnerChannel {
         handshakeTimeout: timeoutMs,
       });
       let settled = false;
-      const timer = setTimeout(() => {
-        if (settled) return;
-        settled = true;
-        ws.terminate();
-        reject(new Error('runner connect timeout'));
-      }, timeoutMs);
-      timer.unref?.();
 
       const cleanup = () => {
         clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
         ws.removeListener('open', onOpen);
         ws.removeListener('error', onError);
+        ws.removeListener('unexpected-response', onUnexpectedResponse);
       };
+      const fail = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        // 终止后 ws 可能异步发出 error；已移除监听器，补 no-op 防止未处理异常。
+        ws.on('error', () => undefined);
+        try { ws.terminate(); } catch { /* ignore */ }
+        reject(err);
+      };
+      const timer = setTimeout(() => fail(new WsHandshakeError('runner connect timeout')), timeoutMs);
+      timer.unref?.();
+
+      const onAbort = () => fail(new WsHandshakeError('runner connect aborted'));
+      signal?.addEventListener('abort', onAbort, { once: true });
+
+      const onUnexpectedResponse = (_req: ClientRequest, res: IncomingMessage) => {
+        const status = res.statusCode;
+        // 只提取状态码；响应体/headers 不可信且可能含敏感信息，不读取不记录。
+        res.resume();
+        const message = status === 401 || status === 403
+          ? `runner handshake rejected (${status})`
+          : 'runner connect failed';
+        fail(new WsHandshakeError(message, status));
+      };
+
       const onOpen = () => {
         if (settled) return;
         settled = true;
         cleanup();
         this.socket = ws;
         ws.on('message', (data) => this.handleMessage(data));
+        ws.on('error', (err) => {
+          // 连接后 error 也需监听，避免未处理错误；不暴露原始错误对象。
+          console.warn(`[runner] channel error: ${redactForLog(err instanceof Error ? err.message : 'unknown')}`);
+        });
         ws.on('close', (code) => {
           if (this.socket === ws) this.socket = null;
           for (const handler of [...this.closeHandlers]) handler(code);
         });
         resolve();
       };
+
       const onError = () => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        ws.terminate();
-        reject(new Error('runner connect failed'));
+        fail(new WsHandshakeError('runner connect failed'));
       };
+
       ws.once('open', onOpen);
       ws.once('error', onError);
+      ws.once('unexpected-response', onUnexpectedResponse);
     });
   }
 
