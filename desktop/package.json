@@ -3,13 +3,19 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "main": "src/main/index.mjs",
   "engines": {
     "node": ">=20"
   },
   "scripts": {
     "check": "node scripts/build.mjs --check-only",
     "test": "node --test --experimental-test-coverage --test-coverage-lines=70 --test-coverage-functions=70 --test-coverage-branches=70 test/*.test.mjs",
-    "build": "node scripts/build.mjs"
+    "generate:preload": "node scripts/generate-preload.mjs",
+    "manifest": "node scripts/build.mjs",
+    "build": "pnpm run generate:preload && pnpm run check && pnpm run manifest",
+    "start": "pnpm run generate:preload && electron .",
+    "smoke": "pnpm run generate:preload && electron . --smoke",
+    "package:test": "pnpm run generate:preload && pnpm run check && electron-builder --config electron-builder.test.yml --mac --arm64 --dir"
   },
   "devDependencies": {
     "electron": "45.5.0",

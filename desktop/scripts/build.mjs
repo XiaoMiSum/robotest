@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { INVOKE_METHODS, IPC_CHANNELS, SUBSCRIBE_METHOD } from '../src/shared/ipc-contract.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CHECK_ONLY = process.argv.includes('--check-only');
-const FORBIDDEN_SPECIFIERS = new Set(['electron', 'child_process', 'node:child_process', 'vm', 'node:vm']);
+const FORBIDDEN_SPECIFIERS = new Set(['child_process', 'node:child_process', 'vm', 'node:vm']);
+const ELECTRON_SPECIFIERS = new Set(['electron', 'electron/renderer', 'electron/common']);
+const ELECTRON_IMPORTERS = new Set(['src/main/index.mjs', 'src/preload/generated.cjs']);
 const FORBIDDEN_CALLS = /\b(?:exec|execFile|spawn|fork)\s*\(|\bnew Function\s*\(/;
 const DANGEROUS_CHANNEL = /(?:exec|spawn|shell|command|script|eval)/i;
 
@@ -15,7 +17,7 @@ function collectSources(dir, found = []) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) collectSources(full, found);
-    else if (entry.isFile() && entry.name.endsWith('.mjs')) found.push(full);
+    else if (entry.isFile() && /\.(?:mjs|cjs)$/.test(entry.name)) found.push(full);
   }
   return found;
 }
@@ -23,12 +25,18 @@ function collectSources(dir, found = []) {
 const failures = [];
 const sourceFiles = collectSources(path.join(ROOT, 'src')).sort();
 
+if (!existsSync(path.join(ROOT, 'src/preload/generated.cjs'))) {
+  failures.push('缺少 src/preload/generated.cjs，请先运行 pnpm run generate:preload');
+}
+
 for (const file of sourceFiles) {
   const source = readFileSync(file, 'utf8');
   const rel = path.relative(ROOT, file);
   for (const match of source.matchAll(/(?:from\s+|import\s*\(|require\s*\()(['"])([^'"]+)\1/g)) {
     const specifier = match[2];
-    if (FORBIDDEN_SPECIFIERS.has(specifier) || (!specifier.startsWith('node:') && !specifier.startsWith('.'))) {
+    if (ELECTRON_SPECIFIERS.has(specifier)) {
+      if (!ELECTRON_IMPORTERS.has(rel)) failures.push(`${rel}: 仅主进程与生成的 preload 可引入 ${specifier}`);
+    } else if (FORBIDDEN_SPECIFIERS.has(specifier) || (!specifier.startsWith('node:') && !specifier.startsWith('.'))) {
       failures.push(`${rel}: 禁止依赖 ${specifier}`);
     }
   }
@@ -56,9 +64,9 @@ if (failures.length > 0) {
   console.log(`桌面壳检查通过：${sourceFiles.length} 个源文件，${Object.keys(INVOKE_METHODS).length + 1} 个窄桥方法`);
 } else {
   const manifest = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     package: 'robotest-desktop',
-    electronPackaging: 'pending-dependency-approval',
+    electronPackaging: 'approved-unsigned-local-test',
     files: sourceFiles.map((file) => ({
       path: path.relative(ROOT, file),
       sha256: createHash('sha256').update(readFileSync(file)).digest('hex'),
@@ -71,6 +79,6 @@ if (failures.length > 0) {
   const outputDir = path.join(ROOT, '.build');
   mkdirSync(outputDir, { recursive: true });
   writeFileSync(path.join(outputDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
-  console.log('桌面壳零依赖清单已生成：.build/manifest.json');
-  console.log('Electron 打包在依赖过会前不提供，本产物不是可执行安装包。');
+  console.log('桌面壳清单已生成：.build/manifest.json');
+  console.log('Electron 测试打包请用 pnpm run package:test；本清单不是安装包。');
 }

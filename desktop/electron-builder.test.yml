@@ -1,0 +1,20 @@
+appId: io.github.xiaomisum.robotest.desktop.smoke
+productName: RoboTestDesktopSmoke
+directories:
+  output: dist-test
+files:
+  - package.json
+  - src/main/**
+  - src/preload/generated.cjs
+  - src/shared/**
+  - src/host/**
+  - test-entry/**
+asar: true
+npmRebuild: false
+publish: never
+mac:
+  target:
+    - dir
+  identity: null
+  hardenedRuntime: false
+  gatekeeperAssess: false

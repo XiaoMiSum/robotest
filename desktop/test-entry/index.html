@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>RoboTest Desktop 内部冒烟入口</title>
+  </head>
+  <body>
+    <pre id="result">loading</pre>
+    <script>
+      (async () => {
+        try {
+          const bridge = window.electronBridge;
+          if (!bridge) throw new Error('electronBridge 未注入');
+          const state = await bridge.getRunnerState();
+          const logs = await bridge.getRunnerLogTail({ lines: 3 });
+          const unsafeCall = await bridge.startRunner({ command: 'sh' });
+          const result = {
+            state,
+            logs,
+            unsafeCallRejected: unsafeCall.ok === false && unsafeCall.error === 'DESKTOP_INVALID_PAYLOAD',
+          };
+          document.getElementById('result').textContent = JSON.stringify(result);
+          document.body.dataset.smoke = result.unsafeCallRejected ? 'done' : 'error';
+        } catch (error) {
+          document.getElementById('result').textContent = JSON.stringify({ error: error.message });
+          document.body.dataset.smoke = 'error';
+        }
+      })();
+    </script>
+  </body>
+</html>

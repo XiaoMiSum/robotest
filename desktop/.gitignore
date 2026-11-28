@@ -1,2 +1,5 @@
 /.build/
+/dist/
+/dist-test/
 node_modules/
+src/preload/generated.cjs

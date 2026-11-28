@@ -1,10 +1,4 @@
-import {
-  DESKTOP_ERRORS,
-  INVOKE_METHODS,
-  IPC_CHANNELS,
-  SUBSCRIBE_METHOD,
-  validatePayload,
-} from '../shared/ipc-contract.mjs';
+import { DESKTOP_ERRORS, INVOKE_METHODS, IPC_CHANNELS, SUBSCRIBE_METHOD, validatePayload } from '../shared/ipc-contract.mjs';
 
 function rejected(error) {
   return Promise.resolve({ ok: false, error });
