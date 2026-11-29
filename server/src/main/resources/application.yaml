@@ -168,6 +168,8 @@ migoo:
       - /api/public/api-reports/**
       # CI 侧批次接口（GitLab 集成详设 4.6）：认证由 CiTokenAuthFilter 按 ROBOTEST-CI-TOKEN 头执行
       - /api/ci/**
+      # 仅此路由使用批次截图授权，由 RunnerScreenshotService 校验。
+      - /api/ai/runner/screenshots
       - /ws/**
       - /debug/**
       - /v3/api-docs/**
@@ -195,4 +197,3 @@ mybatis-plus:
       logic-delete-value: true
       logic-not-delete-value: false
   mapper-locations: classpath*:mapper/*.xml
-

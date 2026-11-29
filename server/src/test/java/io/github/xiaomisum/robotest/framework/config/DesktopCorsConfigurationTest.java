@@ -100,6 +100,20 @@ class DesktopCorsConfigurationTest {
     }
 
     @Test
+    void screenshotUploadDoesNotGrantDesktopCors() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("OPTIONS", "/api/ai/runner/screenshots");
+        request.addHeader(HttpHeaders.ORIGIN, DesktopCorsConfiguration.DESKTOP_ORIGIN);
+        request.addHeader(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        MockFilterChain chain = new MockFilterChain();
+
+        filter.doFilter(request, response, chain);
+
+        assertNotNull(chain.getRequest());
+        assertNull(response.getHeader(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN));
+    }
+
+    @Test
     void onlyApiPathsAreCorsHandled() {
         assertNotNull(source.getCorsConfiguration(new MockHttpServletRequest("GET", "/api/auth/login")));
         assertNull(source.getCorsConfiguration(new MockHttpServletRequest("GET", "/ws/documents/room")));

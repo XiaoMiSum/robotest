@@ -62,7 +62,7 @@
 
 | type | payload | 触发 |
 | ---- | ------- | ---- |
-| `register.ack` | `{ runnerId, owner, protocolVersion }` | `register` 校验通过；`owner` 为 `owner_id` 字符串或 `null`（共享） |
+| `register.ack` | `{ runnerId, owner, protocolVersion, connectionNonce? }` | `register` 校验通过；`owner` 为 `owner_id` 字符串或 `null`（共享）；`v2` 返回本次注册生成的 nonce |
 | `error` | `{ code, message }` | `protocolVersion` 不兼容 → `PROTOCOL_VERSION`；结构非法 / 未声明帧 → `WS_PROTOCOL_INVALID`；消息已脱敏 |
 
 ### 4.3 明确不实现（WP-5 / WP-4 边界）
@@ -122,6 +122,10 @@
 无实例返回 `data: null`；`status` 结合心跳新鲜度派生；`currentTaskId` 非空表示忙。前端轮询 5s 或由壳推送触发重查，面板不直连 Runner。
 
 ## 7. 配置项
+
+批次启动令牌使用 `robotest.runner.batch-issuer`、`robotest.runner.batch-key-id` 和 `robotest.runner.batch-private-key`（Ed25519 PKCS#8 DER 的标准 Base64）。三项均不配置时禁止签发；仅配置部分字段时报错。私钥应由部署机密配置注入。
+
+`POST /api/ai/runner/screenshots` 使用独立上传授权，接口契约见 Runner 详设 3.3.2。注册、回执关联及上传校验可以独立测试；批次下行和授权分发仍未接入，现有客户端不会获得上传凭据。
 
 | 配置 | 环境变量 | 默认 | 说明 |
 | ---- | -------- | ---- | ---- |

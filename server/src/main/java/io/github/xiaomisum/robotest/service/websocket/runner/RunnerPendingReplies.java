@@ -61,7 +61,31 @@ class RunnerPendingReplies {
                 || !connections.isCurrentBatchConnection(runnerId, connectionId)) {
             return false;
         }
-        return pending.remove(connectionId, wait) && wait.result().complete(reply);
+        synchronized (wait) {
+            var reference = reply.payload().get("screenshotRef");
+            if (reference != null && !reference.isNull()
+                    && (!reference.isString() || !reference.asString().equals(wait.screenshotRef))) {
+                return false;
+            }
+            return pending.remove(connectionId, wait) && wait.result().complete(reply);
+        }
+    }
+
+    Pending screenshotWait(String runnerId, String connectionId, UUID taskId, UUID sessionId,
+                           UUID requestId, Long budgetSeq) {
+        Pending wait = pending.get(connectionId);
+        if (wait == null || !wait.runnerId.equals(runnerId) || !wait.taskId.equals(taskId)
+                || !wait.key.sessionId().equals(sessionId)
+                || !Objects.equals(wait.key.requestId(), requestId)
+                || !Objects.equals(wait.key.budgetSeq(), budgetSeq)
+                || (requestId == null && budgetSeq == null) || !isPending(wait)) {
+            return null;
+        }
+        return wait;
+    }
+
+    boolean isPending(Pending wait) {
+        return pending.get(wait.key.connectionId()) == wait && !wait.result.isDone();
     }
 
     void connectionClosed(String connectionId) {
@@ -71,7 +95,24 @@ class RunnerPendingReplies {
         }
     }
 
-    private record Pending(String runnerId, UUID taskId, RunnerReplyKey key,
-                           CompletableFuture<RunnerProtocol.Envelope> result) {
+    static final class Pending {
+        private final String runnerId;
+        private final UUID taskId;
+        private final RunnerReplyKey key;
+        private final CompletableFuture<RunnerProtocol.Envelope> result;
+        boolean uploading;
+        String screenshotRef;
+
+        Pending(String runnerId, UUID taskId, RunnerReplyKey key, CompletableFuture<RunnerProtocol.Envelope> result) {
+            this.runnerId = runnerId;
+            this.taskId = taskId;
+            this.key = key;
+            this.result = result;
+        }
+
+        String runnerId() { return runnerId; }
+        UUID taskId() { return taskId; }
+        RunnerReplyKey key() { return key; }
+        CompletableFuture<RunnerProtocol.Envelope> result() { return result; }
     }
 }

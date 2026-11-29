@@ -1,9 +1,11 @@
 package io.github.xiaomisum.robotest.service.websocket.runner;
 
 import tools.jackson.databind.JsonNode;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import xyz.migoo.framework.common.util.JsonUtils;
 
 import java.time.Instant;
+import java.util.UUID;
 
 /**
  * WP-3.1 帧信封与载荷解析（Runner 详设 3.2）。
@@ -28,7 +30,8 @@ public final class RunnerProtocol {
     public record Frame(String type, Object payload, String ts) {
     }
 
-    public record RegisterAckPayload(String runnerId, String owner, String protocolVersion) {
+    public record RegisterAckPayload(String runnerId, String owner, String protocolVersion,
+                                     @JsonInclude(JsonInclude.Include.NON_NULL) UUID connectionNonce) {
     }
 
     public record ErrorPayload(String code, String message) {
@@ -67,8 +70,12 @@ public final class RunnerProtocol {
     }
 
     public static String registerAck(String runnerId, String owner, String protocolVersion) {
+        return registerAck(runnerId, owner, protocolVersion, null);
+    }
+
+    public static String registerAck(String runnerId, String owner, String protocolVersion, UUID connectionNonce) {
         return frame(RunnerConstants.FRAME_REGISTER_ACK,
-                new RegisterAckPayload(runnerId, owner, protocolVersion));
+                new RegisterAckPayload(runnerId, owner, protocolVersion, connectionNonce));
     }
 
     public static String error(String code, String message) {

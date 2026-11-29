@@ -88,6 +88,8 @@ class RunnerHandlerTest {
         handler.afterConnectionEstablished(session);
         when(service.register("runner-1", cliIdentity, version)).thenReturn(Optional.of(
                 new RunnerInstanceService.RegisteredRunner("runner-1", RunnerConstants.MODE_CLI, null, version)));
+        UUID nonce = "v2".equals(version) ? UUID.randomUUID() : null;
+        when(registry.register("runner-1", cliIdentity, version, session)).thenReturn(nonce);
 
         handler.handleTextMessage(session, new TextMessage(frame("register",
                 "{\"mode\":\"cli\",\"protocolVersion\":\"%s\",\"runnerId\":\"runner-1\"}".formatted(version))));
@@ -100,6 +102,10 @@ class RunnerHandlerTest {
         assertTrue(payload.contains("runner-1"));
         assertTrue(payload.contains("\"owner\":null"));
         assertTrue(payload.contains("\"protocolVersion\":\"" + version + "\""));
+        assertEquals(nonce != null, payload.contains("\"connectionNonce\""));
+        if (nonce != null) {
+            assertTrue(payload.contains(nonce.toString()));
+        }
     }
 
     @Test

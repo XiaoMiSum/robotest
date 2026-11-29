@@ -113,12 +113,12 @@ public class RunnerHandler extends TextWebSocketHandler {
             close(session, CloseStatus.POLICY_VIOLATION);
             return;
         }
-        registry.register(runnerId, identity, frame.protocolVersion(), session);
+        UUID nonce = registry.register(runnerId, identity, frame.protocolVersion(), session);
         session.getAttributes().put(RUNNER_ID_ATTRIBUTE, runnerId);
         session.getAttributes().put(REGISTERED_ATTRIBUTE, Boolean.TRUE);
         RunnerInstanceService.RegisteredRunner value = registered.get();
         String owner = value.ownerId() == null ? null : value.ownerId().toString();
-        send(session, RunnerProtocol.registerAck(value.runnerId(), owner, value.protocolVersion()));
+        send(session, RunnerProtocol.registerAck(value.runnerId(), owner, value.protocolVersion(), nonce));
     }
 
     private void handleHeartbeat(WebSocketSession session, RunnerIdentity identity,

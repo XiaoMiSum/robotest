@@ -6,6 +6,7 @@ import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.WebSocketSession;
 
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
@@ -20,8 +21,9 @@ public class RunnerConnectionRegistry {
     private final ConcurrentMap<String, Connection> connections = new ConcurrentHashMap<>();
 
     /** 注册当前连接；同 runner_id 的旧连接立即关闭，但不在此改写数据库状态。 */
-    public void register(String runnerId, RunnerIdentity identity, String protocolVersion, WebSocketSession session) {
-        Connection next = new Connection(runnerId, session.getId(), identity, protocolVersion, session);
+    public UUID register(String runnerId, RunnerIdentity identity, String protocolVersion, WebSocketSession session) {
+        UUID nonce = RunnerConstants.BATCH_PROTOCOL_VERSION.equals(protocolVersion) ? UUID.randomUUID() : null;
+        Connection next = new Connection(runnerId, session.getId(), identity, protocolVersion, nonce, session);
         Connection previous = connections.put(runnerId, next);
         if (previous != null && !previous.sessionId().equals(session.getId()) && previous.session().isOpen()) {
             try {
@@ -30,6 +32,7 @@ public class RunnerConnectionRegistry {
                 // 旧连接关闭失败不影响新连接接管
             }
         }
+        return nonce;
     }
 
     public boolean isCurrent(String runnerId, String sessionId) {
@@ -58,6 +61,14 @@ public class RunnerConnectionRegistry {
         return isOpenBatchConnection(current) && current.sessionId().equals(connectionId);
     }
 
+    Optional<BatchBinding> batchBinding(String runnerId, String connectionId) {
+        Connection current = connections.get(runnerId);
+        if (!isOpenBatchConnection(current) || !current.sessionId().equals(connectionId)) {
+            return Optional.empty();
+        }
+        return Optional.of(new BatchBinding(current.nonce(), current.identity()));
+    }
+
     private boolean isOpenBatchConnection(Connection connection) {
         return connection != null && RunnerConstants.BATCH_PROTOCOL_VERSION.equals(connection.protocolVersion())
                 && connection.session().isOpen();
@@ -73,6 +84,8 @@ public class RunnerConnectionRegistry {
     }
 
     private record Connection(String runnerId, String sessionId, RunnerIdentity identity, String protocolVersion,
-                              WebSocketSession session) {
+                              UUID nonce, WebSocketSession session) {
     }
+
+    record BatchBinding(UUID nonce, RunnerIdentity identity) {}
 }
