@@ -88,7 +88,7 @@ Runner **不使用数据库**（无 DB 实体，此为裁剪说明）；仅持�
 | ---- | ---- | ---- |
 | `register` | `mode`（`desktop-hosted` / `cli`）、`protocolVersion`、`runnerId?`（重连复用） | 握手成功后的首帧身份声明，凭据不进帧载荷 |
 | `session.ready` | `resolved`（解析后的入口/账号摘要，不含密码） | 会话就绪（凭据与白名单校验通过） |
-| `initial_actions.result` | `ok`、`failedStep`（序号）、`reasonCode`、`observation` | 预置动作结果；`ok=false` → 服务端将批次置 `aborted`（`abort_meta.reason=preset_failed`，不烧 AI 预算，概设 4.9） |
+| `initial_actions.result` | `ok`、`stepResults[]`、`failedStep?`、`reasonCode?`、`observation?` | 整组只回一帧；逐步结果和失败位置见 4.6。`ok=false` → 批次置 `aborted`，不烧 AI 预算（概设 4.9） |
 | `action.result` | `budgetSeq`、`ok`、`observation`（成功时）、`reasonCode`（失败时）、`stale`（ref 是否失效）、`screenshotRef?` | 单动作结果；失败时 `observation` 为**带原因码的失败观察**（元素表 + 语义摘要） |
 | `observe.result` | `requestId`、`observation`、`screenshotRef?` | 观察回传 |
 | `trajectory.hint` | `kind`（`credential_leak` 等）、`masked` | 发现疑似明文密码等需要脱敏留痕的事件（概设 4.8 脱敏兜底的 Runner 侧上报） |
@@ -231,7 +231,8 @@ X-Runner-Request-Id: 18dac53e-03ed-4bb3-84c5-451610c231bf
 * `initial_actions.execute` 的 `steps` 由**服务端**完成三态解析（环境 `override` → 本环境序列；`disabled` → 不下发；`inherit` → 项目级序列，概设 4.9）与引用解析（entryName → 当前环境 URL、accountAlias → 当前环境凭据）后下发，Runner 收到的是**已解析、已过白名单校验**的确定性序列。
 * Runner 直跑、不经模型、**不接受 evaluate**（下发含 evaluate 即以 `allowlist_violation` 拒收）；允许 `ref_hint` 定位（与 AI 决策通道的 ref 纪律不冲突，概设 4.9）。
 * 定位解析顺序（`ref_hint`）：可见文本精确匹配 → placeholder 匹配 → 简易选择器（限定 `data-testid` / `name` / `id` 属性）；多命中或零命中 → `failedStep` + `not_found`，服务端将批次置 `aborted`（`abort_meta.reason=preset_failed`）并写明第几步。
-* 该通道的每次执行也逐帧回传 `initial_actions.result`（成功步的观察摘要进轨迹留痕，`kind=action`、阶段为 `precondition`）。
+* 每次请求只回一帧最终 `initial_actions.result`。`stepResults[]` 按执行顺序记录实际执行的步骤，最多 20 条；每项包含从 0 开始的 `stepIndex`、`ok`，失败项包含 `reasonCode`，有观察时可附脱敏的 `observationSummary: {frameId, title, truncated}`（`title` 最多 256 字符）。顶层 `observation` 仍可携带最后一步的脱敏观察。全部成功时逐步结果覆盖整组；执行中失败时失败项为最后一项，顶层 `failedStep` 和 `reasonCode` 与该项一致。执行前整组校验拒绝时 `stepResults=[]`，`failedStep` 指向校验失败位置。`failedStep` 为从 0 开始的索引；界面展示时加 1。未执行项不得出现在逐步结果里。
+* 服务端校验结果与本次下发的步序一致后，按实际执行项写预置动作轨迹（阶段为 `precondition`）；缺失或不一致的回执不得推进到用例执行。预置 `select` 的 `params.value` 为非空白选项值，按原值精确选择，不用标签或第一项替代。
 
 ### 4.7 护栏汇总（Runner 侧落地）
 
@@ -312,3 +313,4 @@ X-Runner-Request-Id: 18dac53e-03ed-4bb3-84c5-451610c231bf
 | V1.0 | 2026-11-28 | 明确握手凭据校验与首帧模式校验的时机及拒绝行为。 |
 | V1.0 | 2026-11-28 | 补齐服务端下行控制通道 `error` 帧及其与 Runner 上报错误的区别（3.2）。 |
 | V1.0 | 2026-11-29 | 定义独立签名的会话启动令牌和限范围截图上传授权（3.2、3.3）。 |
+| V1.0 | 2026-11-29 | 明确预置动作单次最终回执、逐步结果和选项值语义（3.2、4.6）。 |

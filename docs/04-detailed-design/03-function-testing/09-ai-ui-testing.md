@@ -532,7 +532,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 实现形态：新建**独立步进式执行策略**，与通用 Agent 工具循环并列注册（AI 底座 4.2、2.6.5；**不复用 `AgentExecutionRunner` 的 tool-loop**、不恢复旧 `TaskHandler` 引擎或兼容双轨）；仅任务状态、预算护栏、轨迹、取消与失活清扫复用 AI Task 双平面既有机制，进度按 3.8 的 REST 事件口径上报，单任务内驱动：
 
 1. **冻结结构化上下文**：发起即从 `ft_plan_node_snapshot` 按 `case / precondition / step / expected` 节点提取结构化用例数据（节点 ID、type、title、parent_id、sort_order，不截断），模块锚点由用例快照的 `document_snapshot_id` 定位文档模块后沿 `ft_plan_module_snapshot.parent_id` 上溯（未关联模块则为空），环境内容、模型与步级 / 批次预算一并写入 `ai_task.input`；未同步修改不进本次执行。正文不预先落库，在每次模型调用前由本策略按冻结结构拼装为 markdown。
-2. **预置动作**：按 3.6 三态解析 → 下发 `initial_actions.execute` → 失败即批次终止（`aborted`，`abort_meta.reason=preset_failed`，`error_msg` 写明第几步与原因码），**不为任何用例写执行记录 / 判定**（用例保持未执行、不计 skipped），不烧 AI 预算。
+2. **预置动作**：按 4.4 三态解析 → 下发 `initial_actions.execute` → 按 Runner 详设 4.6 校验单次最终回执并记录实际执行的逐步结果。失败即批次终止（`aborted`，执行失败为 `abort_meta.reason=preset_failed`，引用无法解析为 `preset_unresolved`；`error_msg` 写明已知步骤与原因），**不为任何用例写执行记录 / 判定**（用例保持未执行、不计 skipped），不烧 AI 预算。
 3. **用例级循环**（`sort_order`）：前置阶段 → 逐步动作循环 → 验证阶段 → 判定回写 → 止损检查（连续 3 条 `block` 自动停批 → `aborted`，`abort_meta.reason=consecutive_blocked` 并记录已完成 / 未执行条目）。
 4. **动作循环**：组包（从 `ai_task.input` 读结构化用例数据拼 markdown 正文 + 当前步骤 + 压缩后的轨迹历史 + 最新观察，含 80% 收敛注入与同动作 3 败头铁注入）→ 单次模型调用（`AiModelClient` 门面，处理器直接传场景 `ui_execution_decision`，调用前后刷新任务心跳）→ 解析模型输出为「下一动作」或「步骤完成」（JSON 契约见 4.5，解析失败至多重试 2 次，仍失败转用例 `block`）→ 下发 → 等 `action.result` → 预算/取消检查（每动作一次，`budgetSeq` 对账）→ 写一条 `status_change` 进度事件（`detail.kind=ui_progress`，见 3.8）；动作明细写 `ui_action_log`（唯一事实源，含 `case_sort`；失败动作留存完整 `observation`）。无步骤用例在拆解完成时写 `detail.kind=ui_decompose` 事件，步骤分母取自拆解结果但不回写用例。
 5. **验证阶段**：`observe(reason=verify)` 取证（强制截图）→ 组包判定场景（处理器直接传 `ui_execution_verdict`，多模态单图）→ 四值输出 → 服务端校验证据引用（观察序号 / 截图 key 存在且属于本用例验证阶段，校验失败转 `block`）→ 证据与结论写执行记录 `note`；判定明细写 `ui_action_log`（留存完整 `observation`）。
@@ -566,6 +566,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 ```
 
 - **允许原语子集**：`navigate / click / fill / press / select / wait / find_text`（禁 `evaluate` 与其余原语，违反 → 1000011033）。
+- **下拉选择**：`select.params.hint` 为必填定位文本，`select.params.value` 为必填字符串，不能只含空白；按原值匹配选项，不裁剪、不以标签或首项代替。项目级和环境级保存都校验（不符 → 1000011033）。历史缺值配置可读取并补填；若被选为有效预置序列，执行前终止批次为 `preset_failed`，提示「第 N 步：预置参数不完整」，不下发任何预置步骤，不生成用例判定。
 - **引用式参数**（解决"3 个环境配 3 遍"与环境切换，已裁决）：`entryName` 引用本环境入口条目名、`credentialAlias` 引用本环境账号别名（明文不入库不入编辑器）；**保存时**校验引用可解析——环境级作用于本环境，项目级须在项目内至少一个环境可解析（否则 1000011047）；**执行时**由服务端按当前环境解析，解析失败 → 批次终止（`aborted`，`abort_meta.reason=preset_unresolved`）并写明步骤。
 - **三态生效**：`preset_mode=override` 使用本环境序列；`disabled` 不下发；`inherit` 使用项目级序列；项目级为空时不下发，由 AI 自主完成前置。
 - **规模校验**：步数 ≤20（超出 1000011033）。
@@ -636,7 +637,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 - **参数表单**：
   - `navigate`：地址 = **下拉选择本环境入口条目**（存 `entryName`，不填字面 URL）；
   - `fill`：定位 = 文本输入（`hint`）；内容 = 普通文本 或 **账号下拉**（选中存 `credentialAlias`，明文不出现）；
-  - `click/select`：定位 = 文本输入；`wait`：秒数（≤10）；`press`：键名下拉；`find_text`：文本输入。
+  - `click`：定位文本；`select`：定位文本和选项值均必填；`wait`：秒数（≤10）；`press`：键名下拉；`find_text`：文本输入。
 - **校验（保存前前端即拦）**：原语与参数必填、步数 ≤20、引用条目存在；服务端 3.6 同步双校验（1000011033），错误定位到具体步骤序号。
 - **数据来源**：下拉选项即当前页面已加载的入口/账号子表数据，零额外请求。
 
@@ -744,3 +745,4 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 | V1.0 | 2026-11-29 | 预检明确区分批次执行暂不可用与 Runner 不在线（3.7）。 |
 | V1.0 | 2026-11-29 | 补齐 AI 判定回写的执行关联、去重索引与迁移顺序（2.2、6.2）。 |
 | V1.0 | 2026-11-29 | 对齐会话启动签发和证据上传归属（2.4、4.1）。 |
+| V1.0 | 2026-11-29 | 明确预置动作逐步留痕与 `select` 的选项值校验（4.2、4.4、5.2）。 |
