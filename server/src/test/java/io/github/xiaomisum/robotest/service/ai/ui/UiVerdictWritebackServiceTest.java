@@ -15,6 +15,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -146,7 +147,7 @@ class UiVerdictWritebackServiceTest {
     @Test
     void append_caseNotInFrozenSet_skipsWrongOwnership() {
         AiTask task = task();
-        task.setInput(frozen(Map.of("cases", List.of(Map.of("nodeId", UUID.randomUUID().toString())))));
+        task.setInput(realInput(PLAN_ID, UUID.randomUUID()));
         when(taskMapper.selectByIdForUpdate(TASK_ID)).thenReturn(task);
         when(executionMapper.selectLatestByTaskIdForUpdate(TASK_ID)).thenReturn(execution());
 
@@ -156,14 +157,44 @@ class UiVerdictWritebackServiceTest {
     }
 
     @Test
-    void append_missingFrozenPlan_skips() {
+    void append_rootOnlyInput_appendsWithRootPlanAndCaseIds() {
         AiTask task = task();
-        task.setInput(Map.of("frozen", Map.of("cases", List.of(Map.of("nodeId", CASE_ID.toString())))));
+        task.setInput(rootOnlyInput(PLAN_ID, CASE_ID));
+        when(taskMapper.selectByIdForUpdate(TASK_ID)).thenReturn(task);
+        when(executionMapper.selectLatestByTaskIdForUpdate(TASK_ID)).thenReturn(execution());
+        when(appender.append(any())).thenReturn(PlanExecutionRecordAppender.AppendResult.APPENDED);
+
+        assertTrue(service.appendVerifiedVerdict(TASK_ID, EXECUTION_ID, CASE_ID,
+                verdict(UiVerdictValidator.Verdict.PASS), "root shape"));
+        ArgumentCaptor<PlanExecutionRecordAppender.Command> captor =
+                ArgumentCaptor.forClass(PlanExecutionRecordAppender.Command.class);
+        verify(appender).append(captor.capture());
+        assertEquals(PLAN_ID, captor.getValue().planId());
+        assertEquals(CASE_ID, captor.getValue().snapshotNodeId());
+    }
+
+    @Test
+    void append_missingPlanIdAnywhere_skips() {
+        AiTask task = task();
+        task.setInput(Map.of("scope", "all", "caseIds", List.of(CASE_ID.toString())));
         when(taskMapper.selectByIdForUpdate(TASK_ID)).thenReturn(task);
         when(executionMapper.selectLatestByTaskIdForUpdate(TASK_ID)).thenReturn(execution());
 
         assertFalse(service.appendVerifiedVerdict(TASK_ID, EXECUTION_ID, CASE_ID,
                 verdict(UiVerdictValidator.Verdict.PASS), "no plan"));
+        verifyNoInteractions(appender);
+    }
+
+    @Test
+    void append_waitingConfirmationExecution_skipsBecauseOnlyRunningIsAllowed() {
+        AiTask task = task();
+        when(taskMapper.selectByIdForUpdate(TASK_ID)).thenReturn(task);
+        AiTaskExecution latest = execution();
+        latest.setStatus(Constants.AiTaskExecutionStatus.WAITING_CONFIRMATION);
+        when(executionMapper.selectLatestByTaskIdForUpdate(TASK_ID)).thenReturn(latest);
+
+        assertFalse(service.appendVerifiedVerdict(TASK_ID, EXECUTION_ID, CASE_ID,
+                verdict(UiVerdictValidator.Verdict.PASS), "waiting confirmation"));
         verifyNoInteractions(appender);
     }
 
@@ -197,8 +228,7 @@ class UiVerdictWritebackServiceTest {
         task.setProjectId(PLAN_ID);
         task.setSubmittedBy(USER_ID);
         task.setCreatedAt(TASK_CREATED_AT);
-        task.setInput(frozen(Map.of("planId", PLAN_ID.toString(),
-                "cases", List.of(Map.of("nodeId", CASE_ID.toString())))));
+        task.setInput(realInput(PLAN_ID, CASE_ID));
         return task;
     }
 
@@ -210,8 +240,21 @@ class UiVerdictWritebackServiceTest {
         return execution;
     }
 
-    private static Map<String, Object> frozen(Map<String, Object> body) {
-        return Map.of("frozen", body);
+    /** 与 UiExecutionSupport.freeze 一致的真实形状：planId / caseIds 在根，冻结用例在 input.frozen.cases。 */
+    private static Map<String, Object> realInput(UUID planId, UUID caseId) {
+        Map<String, Object> input = rootOnlyInput(planId, caseId);
+        input.put("frozen", Map.of("planId", planId.toString(),
+                "scope", "selected",
+                "cases", List.of(Map.of("nodeId", caseId.toString(), "children", List.of()))));
+        return input;
+    }
+
+    private static Map<String, Object> rootOnlyInput(UUID planId, UUID caseId) {
+        Map<String, Object> input = new LinkedHashMap<>();
+        input.put("planId", planId.toString());
+        input.put("scope", "selected");
+        input.put("caseIds", List.of(caseId.toString()));
+        return input;
     }
 
     private static UiVerdictValidator.Result verdict(UiVerdictValidator.Verdict value) {

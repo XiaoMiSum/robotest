@@ -48,15 +48,18 @@ public class UiVerdictWritebackService {
             return false;
         }
         AiTaskExecution latest = executionMapper.selectLatestByTaskIdForUpdate(taskId);
-        if (latest == null || !executionId.equals(latest.getId()) || !isActive(latest.getStatus())) {
+        if (latest == null || !executionId.equals(latest.getId()) || !isRunning(latest.getStatus())) {
             return false;
         }
-        Map<?, ?> frozen = frozenOf(task.getInput());
-        if (frozen == null || !containsCase(frozen, snapshotNodeId)) {
-            return false;
+        Map<String, Object> input = task.getInput();
+        Map<?, ?> frozen = frozenOf(input);
+        // 实际冻结形状：planId 在 task.input 根（UiExecutionInput.toInputMap），cases 在 input.frozen；
+        // 也兼容调用方直接传冻结体本身，避免把合法批次误判为错归属。
+        UUID planId = parseUuid(input == null ? null : input.get("planId"));
+        if (planId == null && frozen != null) {
+            planId = parseUuid(frozen.get("planId"));
         }
-        UUID planId = parseUuid(frozen.get("planId"));
-        if (planId == null) {
+        if (planId == null || !containsCase(input, frozen, snapshotNodeId)) {
             return false;
         }
         return appender.append(new PlanExecutionRecordAppender.Command(planId, snapshotNodeId,
@@ -72,13 +75,24 @@ public class UiVerdictWritebackService {
         return frozen instanceof Map<?, ?> map ? map : null;
     }
 
-    private static boolean containsCase(Map<?, ?> frozen, UUID snapshotNodeId) {
-        if (!(frozen.get("cases") instanceof List<?> cases)) {
+    private static boolean containsCase(Map<String, Object> input, Map<?, ?> frozen, UUID snapshotNodeId) {
+        String nodeId = snapshotNodeId.toString();
+        return containsNodeId(input == null ? null : input.get("cases"), nodeId)
+                || containsNodeId(input == null ? null : input.get("caseIds"), nodeId)
+                || (frozen != null && (containsNodeId(frozen.get("cases"), nodeId)
+                || containsNodeId(frozen.get("caseIds"), nodeId)));
+    }
+
+    private static boolean containsNodeId(Object rawCases, String nodeId) {
+        if (!(rawCases instanceof List<?> cases)) {
             return false;
         }
-        String nodeId = snapshotNodeId.toString();
-        return cases.stream().anyMatch(item -> item instanceof Map<?, ?> map
-                && nodeId.equals(String.valueOf(map.get("nodeId"))));
+        return cases.stream().anyMatch(item -> {
+            if (item instanceof Map<?, ?> map) {
+                return nodeId.equals(String.valueOf(map.get("nodeId")));
+            }
+            return item != null && nodeId.equals(item.toString());
+        });
     }
 
     private static String resultOf(UiVerdictValidator.Verdict verdict) {
@@ -90,8 +104,7 @@ public class UiVerdictWritebackService {
         };
     }
 
-    private static boolean isActive(String status) {
-        return Constants.AiTaskExecutionStatus.RUNNING.equals(status)
-                || Constants.AiTaskExecutionStatus.WAITING_CONFIRMATION.equals(status);
+    private static boolean isRunning(String status) {
+        return Constants.AiTaskExecutionStatus.RUNNING.equals(status);
     }
 }

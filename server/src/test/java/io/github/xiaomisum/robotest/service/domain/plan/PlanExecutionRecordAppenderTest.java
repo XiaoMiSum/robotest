@@ -16,16 +16,16 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -65,7 +65,8 @@ class PlanExecutionRecordAppenderTest {
         ReflectionTestUtils.setField(appender, "recordMapper", recordMapper);
         ReflectionTestUtils.setField(appender, "nodeSnapshotMapper", nodeSnapshotMapper);
         ReflectionTestUtils.setField(appender, "planSnapshotLock", planSnapshotLock);
-        when(nodeSnapshotMapper.selectByIdForUpdate(NODE_ID)).thenReturn(validNode());
+        lenient().when(nodeSnapshotMapper.selectByIdForUpdate(NODE_ID)).thenReturn(validNode());
+        lenient().when(recordMapper.insertAiRecord(any(TestPlanExecutionRecord.class))).thenReturn(1);
     }
 
     @Test
@@ -80,10 +81,13 @@ class PlanExecutionRecordAppenderTest {
         assertEquals(PlanExecutionRecordAppender.AppendResult.APPENDED, result);
         verify(planSnapshotLock).lock(PLAN_ID);
         ArgumentCaptor<TestPlanExecutionRecord> recordCaptor = ArgumentCaptor.forClass(TestPlanExecutionRecord.class);
-        verify(recordMapper).insert(recordCaptor.capture());
+        verify(recordMapper).insertAiRecord(recordCaptor.capture());
         assertEquals(Constants.ExecutionRecordSource.AI, recordCaptor.getValue().getSource());
         assertEquals(EXECUTION_ID, recordCaptor.getValue().getExecutionId());
         assertEquals(Constants.ExecutionResult.BLOCK, recordCaptor.getValue().getResult());
+        assertNotNull(recordCaptor.getValue().getId());
+        assertNotNull(recordCaptor.getValue().getCreatedAt());
+        assertNotNull(recordCaptor.getValue().getUpdatedAt());
         ArgumentCaptor<TestPlanNodeSnapshot> nodeCaptor = ArgumentCaptor.forClass(TestPlanNodeSnapshot.class);
         verify(nodeSnapshotMapper).updateById(nodeCaptor.capture());
         assertEquals(Constants.ExecutionResult.BLOCK, nodeCaptor.getValue().getLastResult());
@@ -100,19 +104,20 @@ class PlanExecutionRecordAppenderTest {
                 Constants.ExecutionRecordSource.AI, Constants.ExecutionResult.PASS, TASK_CREATED_AT));
 
         assertEquals(PlanExecutionRecordAppender.AppendResult.SKIPPED_DUPLICATE, result);
-        verify(recordMapper, never()).insert(any(TestPlanExecutionRecord.class));
+        verify(recordMapper, never()).insertAiRecord(any(TestPlanExecutionRecord.class));
         verify(nodeSnapshotMapper, never()).updateById(any(TestPlanNodeSnapshot.class));
     }
 
     @Test
-    void append_duplicateKeyFromIndex_skipsWithoutSnapshotUpdate() {
-        doThrow(new DuplicateKeyException("uk_ft_plan_execution_record_node_execution"))
-                .when(recordMapper).insert(any(TestPlanExecutionRecord.class));
+    void append_conflictDoNothing_skipsWithoutSnapshotUpdate() {
+        when(recordMapper.insertAiRecord(any(TestPlanExecutionRecord.class))).thenReturn(0);
 
         PlanExecutionRecordAppender.AppendResult result = appender.append(command(
                 Constants.ExecutionRecordSource.AI, Constants.ExecutionResult.PASS, TASK_CREATED_AT));
 
         assertEquals(PlanExecutionRecordAppender.AppendResult.SKIPPED_DUPLICATE, result);
+        verify(recordMapper).insertAiRecord(any(TestPlanExecutionRecord.class));
+        verify(recordMapper, never()).insert(any(TestPlanExecutionRecord.class));
         verify(nodeSnapshotMapper, never()).updateById(any(TestPlanNodeSnapshot.class));
     }
 
@@ -128,7 +133,7 @@ class PlanExecutionRecordAppenderTest {
                 Constants.ExecutionRecordSource.AI, Constants.ExecutionResult.PASS, TASK_CREATED_AT));
 
         assertEquals(PlanExecutionRecordAppender.AppendResult.SKIPPED_NEWER_MANUAL, result);
-        verify(recordMapper, never()).insert(any(TestPlanExecutionRecord.class));
+        verify(recordMapper, never()).insertAiRecord(any(TestPlanExecutionRecord.class));
         verify(nodeSnapshotMapper, never()).updateById(any(TestPlanNodeSnapshot.class));
     }
 
@@ -144,7 +149,7 @@ class PlanExecutionRecordAppenderTest {
                 Constants.ExecutionRecordSource.AI, Constants.ExecutionResult.PASS, TASK_CREATED_AT));
 
         assertEquals(PlanExecutionRecordAppender.AppendResult.APPENDED, result);
-        verify(recordMapper).insert(any(TestPlanExecutionRecord.class));
+        verify(recordMapper).insertAiRecord(any(TestPlanExecutionRecord.class));
     }
 
     @Test
@@ -158,6 +163,7 @@ class PlanExecutionRecordAppenderTest {
         verify(recordMapper, never()).existsByNodeAndExecution(any(), any(), any());
         ArgumentCaptor<TestPlanExecutionRecord> captor = ArgumentCaptor.forClass(TestPlanExecutionRecord.class);
         verify(recordMapper).insert(captor.capture());
+        verify(recordMapper, never()).insertAiRecord(any(TestPlanExecutionRecord.class));
         assertNull(captor.getValue().getExecutionId());
         assertEquals(Constants.ExecutionRecordSource.MANUAL, captor.getValue().getSource());
     }
@@ -189,7 +195,7 @@ class PlanExecutionRecordAppenderTest {
         assertEquals(PlanExecutionRecordAppender.AppendResult.SKIPPED_INVALID_NODE,
                 appender.append(command(Constants.ExecutionRecordSource.AI, Constants.ExecutionResult.PASS,
                         TASK_CREATED_AT)));
-        verify(recordMapper, never()).insert(any(TestPlanExecutionRecord.class));
+        verify(recordMapper, never()).insertAiRecord(any(TestPlanExecutionRecord.class));
     }
 
     private static TestPlanNodeSnapshot validNode() {

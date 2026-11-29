@@ -1,5 +1,6 @@
 package io.github.xiaomisum.robotest.service.domain.plan;
 
+import com.github.f4b6a3.uuid.UuidCreator;
 import io.github.xiaomisum.robotest.framework.common.Constants;
 import io.github.xiaomisum.robotest.model.entity.plan.TestPlanExecutionRecord;
 import io.github.xiaomisum.robotest.model.entity.plan.TestPlanNodeSnapshot;
@@ -7,7 +8,6 @@ import io.github.xiaomisum.robotest.repository.plan.TestPlanExecutionRecordMappe
 import io.github.xiaomisum.robotest.repository.plan.TestPlanNodeSnapshotMapper;
 import io.github.xiaomisum.robotest.service.ai.ui.PlanSnapshotLock;
 import jakarta.annotation.Resource;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -69,10 +69,21 @@ public class PlanExecutionRecordAppender {
         record.setSource(command.source());
         record.setResult(command.result());
         record.setNote(command.note());
-        record.setExecutedAt(LocalDateTime.now());
-        try {
+        LocalDateTime executedAt = LocalDateTime.now();
+        record.setExecutedAt(executedAt);
+        int inserted;
+        if (Constants.ExecutionRecordSource.AI.equals(command.source())) {
+            // 自定义 ON CONFLICT 语句不走 MP insertFill，按框架默认策略显式填 id / 时间戳
+            record.setId(UuidCreator.getTimeOrderedEpoch());
+            record.setCreatedAt(executedAt);
+            record.setUpdatedAt(executedAt);
+            inserted = recordMapper.insertAiRecord(record);
+        } else {
+            // 人工记录不吞唯一冲突：保留 MP insertFill 并让冲突异常正常上抛、整笔回滚
             recordMapper.insert(record);
-        } catch (DuplicateKeyException e) {
+            inserted = 1;
+        }
+        if (inserted == 0) {
             return AppendResult.SKIPPED_DUPLICATE;
         }
 

@@ -619,6 +619,8 @@ public class TestPlanServiceImpl implements TestPlanService {
     @Transactional(rollbackFor = Exception.class)
     public void submitExecutionRecord(UUID projectId, UUID planId, UUID userId,
             TestPlanRecordReqDTO reqDTO) {
+        // 计划状态必须在锁内读取：与追加执行记录、计划状态迁移共用同一把锁，避免与结束状态竞争
+        planSnapshotLock.lock(planId);
         TestPlan plan = requirePlan(projectId, planId, userId);
         requireNotBlocked(plan);
 
@@ -809,6 +811,8 @@ public class TestPlanServiceImpl implements TestPlanService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void completePlan(UUID projectId, UUID planId, UUID userId) {
+        // 结束态与执行记录追加同锁：锁内读状态后才允许迁移，杜绝交错写入
+        planSnapshotLock.lock(planId);
         TestPlan plan = requirePlan(projectId, planId, userId);
         requireNotBlocked(plan);
         TestPlan update = new TestPlan();
@@ -822,6 +826,7 @@ public class TestPlanServiceImpl implements TestPlanService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void blockPlan(UUID projectId, UUID planId, UUID userId) {
+        planSnapshotLock.lock(planId);
         TestPlan plan = requirePlan(projectId, planId, userId);
         if (!Constants.Status.NEW.equals(plan.getStatus())
                 && !Constants.Status.IN_PROGRESS.equals(plan.getStatus())) {
@@ -839,6 +844,7 @@ public class TestPlanServiceImpl implements TestPlanService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void resumePlan(UUID projectId, UUID planId, UUID userId) {
+        planSnapshotLock.lock(planId);
         TestPlan plan = requirePlan(projectId, planId, userId);
         if (!Constants.Status.BLOCKED.equals(plan.getStatus())) {
             throw ServiceExceptionUtil.get(ErrorCodeConstants.PLAN_ONLY_BLOCKED_CAN_RESUME);
