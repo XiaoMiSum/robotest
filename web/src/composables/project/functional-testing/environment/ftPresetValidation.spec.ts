@@ -85,6 +85,17 @@ describe('ftPresetValidation', () => {
     ])
   })
 
+  it('select 拦截历史缺值及纯空白，校验成功时保留选项原值', () => {
+    const options = { entryNames: [], aliases: [] }
+    expect(validatePresetSteps([{ action: 'select', params: { hint: '地区' } }], options))
+      .toEqual([{ index: 0, msg: '步骤 1：缺少选项值' }])
+    const step = { action: 'select', params: { hint: '地区', value: ' ' } }
+    expect(validatePresetSteps([step], options)).toHaveLength(1)
+    step.params.value = ' cn-east '
+    expect(validatePresetSteps([step], options)).toEqual([])
+    expect(clonePresetSteps([step])[0]?.params?.value).toBe(' cn-east ')
+  })
+
   it('引用检测只认对应原语与引用字段', () => {
     const steps = [
       step('navigate', { entryName: 'Web端' }),

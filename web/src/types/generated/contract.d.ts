@@ -3654,6 +3654,7 @@ export interface components {
         };
         FtPresetActionDTO: {
             action: string;
+            /** @description 原语参数。select 保存时须提供非空白字符串 hint 和 value；value 按原值精确匹配选项。 */
             params?: {
                 [key: string]: unknown;
             };

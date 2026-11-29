@@ -170,6 +170,13 @@ function removeStep(index: number): void {
           </template>
           <template v-else-if="step.action === 'click' || step.action === 'select' || step.action === 'find_text'">
             <el-input class="preset-editor__field" v-bind="paramProps(step, 'hint')" placeholder="定位文本" />
+            <el-input
+              v-if="step.action === 'select'"
+              class="preset-editor__field"
+              v-bind="paramProps(step, 'value')"
+              aria-label="选项值（必填）"
+              placeholder="选项值（必填），如 cn-east"
+            />
           </template>
           <el-select
             v-else-if="step.action === 'press'"

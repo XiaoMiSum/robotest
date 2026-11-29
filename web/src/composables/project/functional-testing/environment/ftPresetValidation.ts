@@ -74,6 +74,7 @@ export function validatePresetSteps(
       }
     } else if (step.action === 'click' || step.action === 'select' || step.action === 'find_text') {
       need(Boolean(readText(params, 'hint')), '缺少定位文本')
+      if (step.action === 'select') need(Boolean(readText(params, 'value')), '缺少选项值')
     } else if (step.action === 'press') {
       need(Boolean(readText(params, 'key')), '未选择按键')
     } else if (step.action === 'wait') {
