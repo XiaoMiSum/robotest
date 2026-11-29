@@ -21,6 +21,9 @@ public class TestPlanExecutionRecord extends BaseUuidDO<TestPlanExecutionRecord>
     private UUID snapshotNodeId;
     @TableField(typeHandler = UUIDTypeHandler.class)
     private UUID executorId;
+    @TableField(typeHandler = UUIDTypeHandler.class)
+    private UUID executionId;
+    private String source;
     private String result;
     private String note;
     private LocalDateTime executedAt;

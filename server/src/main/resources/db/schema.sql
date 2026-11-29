@@ -2143,6 +2143,11 @@ CREATE INDEX idx_ft_plan_environment_id ON ft_plan (environment_id);
 COMMENT ON COLUMN ft_plan.environment_id IS '绑定的功能测试环境 ID（逻辑外键 → ft_environment.id）；历史文本列 environment 保留只读展示，不自动匹配';
 
 ALTER TABLE ft_plan_execution_record ADD COLUMN source varchar(10) NOT NULL DEFAULT 'manual';
+ALTER TABLE ft_plan_execution_record ADD COLUMN execution_id uuid NULL;
+COMMENT ON COLUMN ft_plan_execution_record.execution_id IS 'AI 批次执行实例 ID（逻辑关联 ai_task_execution.id）；人工及历史记录为空';
+CREATE UNIQUE INDEX uk_ft_plan_execution_record_node_execution
+    ON ft_plan_execution_record (snapshot_node_id, execution_id)
+    WHERE is_deleted = FALSE AND execution_id IS NOT NULL;
 COMMENT ON COLUMN ft_plan_execution_record.source IS '执行记录来源：manual/ai；既有行默认 manual，无回填脚本';
 
 ALTER TABLE ai_task ADD COLUMN abort_meta jsonb NULL;
