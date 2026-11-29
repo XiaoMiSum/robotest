@@ -73,9 +73,9 @@ Runner **不使用数据库**（无 DB 实体，此为裁剪说明）；仅持�
 
 | 帧 | 载荷要点 | 说明 |
 | ---- | ---- | ---- |
-| `register.ack` | `runnerId`、`owner`（`owner_id` 或 null 摘要）、`protocolVersion` | 注册确认（首帧身份声明的回应；鉴权已在握手阶段完成） |
+| `register.ack` | `runnerId`、`owner`（`owner_id` 或 null 摘要）、`protocolVersion`、`connectionNonce`（仅 `v2`，每次注册生成的新 UUID） | 注册确认；`connectionNonce` 用于会话启动令牌绑定，重连不得复用 |
 | `error` | `code`（`PROTOCOL_VERSION` / `WS_PROTOCOL_INVALID`）、`message`（已脱敏） | 建连后报告注册版本不兼容或控制帧无效；与 3.2.2 的 Runner 上报错误方向不同。握手鉴权失败不发送此帧。 |
-| `session.start` | `batchToken`（批次签发）、`leaseTtlSec`（租约时长）、`caseCount`（本批次用例数）、`originWhitelist`（入口 URL origin 并集）、`execParams`（viewport / 动作超时 / `allowEvaluate` / `readOnly`）、`uploadGrant`（截图上传的批次级授权：预签名地址或一次性上传令牌）、`budgetSeq` | 批次开始；**不携带用例正文**（正文只在服务端组包使用，Runner 不需要）、**不携带任何账号凭据**；Runner 校验 `batchToken` 与归属后回 `session.ready`；`execParams.readOnly=true` 时 `allowEvaluate` 强制视为 false，Runner 二次校验并拒收 evaluate |
+| `session.start` | `taskId`（任务 UUID）、`batchToken`（会话启动授权，见 3.3）、`leaseTtlSec`（租约时长）、`caseCount`（本批次用例数）、`originWhitelist`（入口 URL origin 并集）、`execParams`（viewport / 动作超时 / `allowEvaluate` / `readOnly`）、`uploadGrant`（独立截图上传授权，见 3.3）、`budgetSeq` | 批次开始；**不携带用例正文或账号凭据**；Runner 校验签名、授权归属与执行约束后回 `session.ready`；`execParams.readOnly=true` 时 `allowEvaluate` 强制视为 false，Runner 二次校验并拒收 evaluate |
 | `credential.grant` | `caseId`、`expiresAt`（≤10 分钟）、`credentials`（当前用例引用账号的 `别名 → 明文密码` 映射） | 按用例最小化授予凭据；用例切换或到期由 Runner 清零，服务端同步记授权 / 使用 / 撤销审计。**帧内容不落日志、不进异常堆栈** |
 | `initial_actions.execute` | `steps`（解析后的确定性原语序列，服务端已按当前环境解析引用与白名单）、`presetSource`（`project` / `environment`） | 预置动作直跑，不经模型 |
 | `action.execute` | `action`（15 执行原语枚举）、`params`（ref / 文本 / 占位符原文 / JS 源码 / 键名 / 秒数…）、`budgetSeq`（服务端预算序号，回传时原样带回供对账） | 单动作下发；一个 `action.execute` 对应一次预算计数 |
@@ -121,7 +121,7 @@ Runner **不使用数据库**（无 DB 实体，此为裁剪说明）；仅持�
 - `tabs` 为当前浏览器上下文的全部标签页（`handle` 为会话内稳定句柄），AI 以 `handle` 切换 / 关闭标签，不使用序号猜测。
 - **敏感值**：密码类字段的 `value` 一律不进入 `elements`、截图文本与轨迹；其余输入值按字段类型脱敏后提供（概设 4.4）。
 - `truncated=true` 时服务端组包必须注入截断提示。
-- `screenshotRef` 为文件域对象 key（非 URL、非 `file://`），帧内不传二进制；上传须携带 `session.start` 下发的 `uploadGrant` 授权，服务端校验授权与批次归属后落库。
+- `screenshotRef` 为授权上传成功后由服务端返回的对象 key（非 URL、非 `file://`），帧内不传二进制；上传及证据归属校验见 3.3。
 
 #### 3.2.4 失败原因码枚举（单一事实源）
 
@@ -140,6 +140,39 @@ Runner **不使用数据库**（无 DB 实体，此为裁剪说明）；仅持�
 | `budget_seq_mismatch` | 预算序号对账失败 | 服务端以本地预算为准并记录异常 |
 
 > 原因码表只在此登记；服务端的重试、换路、止损决策逻辑见服务侧分册，Runner 不做任何决策。`readOnly=true` 时下发 `evaluate` 一律回 `allow_evaluate_disabled`（强制关闭）；识别到破坏性动作（非 evaluate）回 `readonly_violation` 并结束会话，二者按失败来源区分。
+
+### 3.3 会话启动与截图上传授权
+
+#### 3.3.1 会话启动令牌
+
+- `batchToken` 是由服务端独立私钥签发的紧凑 JWS（`alg=EdDSA`，仅 Ed25519；`typ=robotest-runner-batch+jwt`）。头部 `kid` 只从 Runner 启动时为该 WSS 服务配置的信任公钥表中选键；拒绝未知 `kid`、其他算法、令牌内的公钥或远程取钥指示。私钥不下发，不复用 `ownerToken` 签名密钥或 `sharedKey`。轮换时先分发新公钥，再切换签发密钥，旧令牌过期后移除旧公钥。
+- 必填声明：`iss` 精确匹配 Runner 配置的签发方，`aud` 固定为 `robotest-runner-batch`，`iat`、`exp` 为整数 Unix 秒，且 `0 < exp - iat ≤ 30` 秒。Runner 允许 `iat` 最多超前本机 5 秒，达到 `exp` 即拒绝。签名和声明均有效才可使用；启动后令牌过期不替代会话租约与终止规则。
+- 签名声明还包括 `runnerId`、`connectionNonce`、`sessionId`、`taskId`、`mode`、`ownerId`。Runner 对照当前已认证注册连接、启动帧和本地模式逐一校验；专属模式还要求 `ownerId` 等于注册确认中的本人 UUID，共享模式要求 `ownerId=null` 且执行配置为只读。令牌只用于启动，不授予文件、模型或业务接口权限。同一连接已消费的 `sessionId` 在令牌有效期内不得再次接受；断连丢弃注册绑定和启动状态，旧令牌因 `connectionNonce` 改变而失效。
+- 缺失、无效、过期或重放的令牌不创建会话、不回 `session.ready`，由服务端有界等待收尾。签名和其他会话绑定通过但用户归属错误时回 `OWNER_MISMATCH`，共享会话未满足只读时回 `READONLY_NOT_PROVEN`；均不回 `session.ready`。令牌、私钥和上传授权不写入任务、轨迹或日志。
+
+#### 3.3.2 截图上传授权
+
+- `uploadGrant` 为独立的不可预测不透明凭据（至少 256 位随机），仅用于 `POST /api/ai/runner/screenshots`。服务端只保存其摘要及绑定信息：实例、连接、任务、会话、任务业务归属和到期时间。授权有效期不得超过批次截止时间；断连、取消、任务终态或租约失效即停止受理。它不授予读取、列举、删除或指定对象 key 的权限。
+- Runner 使用已配置 WSS 服务的同主机同端口 HTTPS，禁止重定向；上传地址不从页面或帧载荷取值。请求使用 `Authorization: Bearer <uploadGrant>`，`Content-Type: image/png`，请求体为 PNG 字节。观察截图携带 `X-Runner-Request-Id`（`observe.requestId`），动作截图携带 `X-Runner-Budget-Seq`（`action.execute.budgetSeq`），二者必须且只能有一个；服务端只接受与授权会话当前等待项匹配的上传。该机器接口使用授权绑定获取业务归属，不接受浏览器用户会话、客户端路径或工作空间参数，不配置 CORS 许可。
+- 服务端流式限制每次上传不超过 300 KB（307200 字节），在解码前检查 PNG 声明的尺寸，校验 PNG 类型及最长边不超过 1280 px，并限制上传次数和并发。对象 key 由服务端在授权会话的前缀下分配：`ai-ui/{taskId}/{sessionId}/{objectId}.png`，`objectId` 为服务端生成的 UUID。成功返回 `data: { "screenshotRef": "ai-ui/{taskId}/{sessionId}/{objectId}.png" }`。无效授权返回 `401`，请求体超限返回 `413`，无效关联头或 PNG 返回 `400`，没有匹配的等待项或该等待项已有上传在途或已登记时返回 `409`，限流返回 `429`；失败不返回对象 key。
+- 对每个等待项最多登记一个成功对象，重复请求不得覆盖已登记对象。服务端在登记时再次校验授权和等待项，失效后的在途上传不返回可用引用。服务端仅将本次会话成功上传、且与该用例 `observe(reason=verify)` 的等待项一致的对象作为判定证据；同前缀字符串不能作为上传证明。成功上传但未被有效回执引用的对象走孤儿清扫。Runner 未取得有效上传结果时不得生成、猜测或复用 `screenshotRef`。
+
+```http
+POST /api/ai/runner/screenshots
+Authorization: Bearer <uploadGrant>
+Content-Type: image/png
+X-Runner-Request-Id: 18dac53e-03ed-4bb3-84c5-451610c231bf
+
+<PNG bytes>
+```
+
+```json
+{
+  "screenshotRef": "ai-ui/70d00cf4-5fe6-47c5-922c-f59c33c78826/c543da03-748f-4619-962a-e984d072898c/b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3.png"
+}
+```
+
+响应示例仅展示 `data`。上传成功后，Runner 才将 `screenshotRef` 附在对应回执中；验证观察缺少有效截图时按证据不足处理，不判通过。
 
 ## 4. 业务逻辑设计
 
@@ -278,3 +311,4 @@ Runner **不使用数据库**（无 DB 实体，此为裁剪说明）；仅持�
 | V1.0 | 2026-11-28 | 首次发布 Runner 核心与通道协议 V1.0 详细设计基线。 |
 | V1.0 | 2026-11-28 | 明确握手凭据校验与首帧模式校验的时机及拒绝行为。 |
 | V1.0 | 2026-11-28 | 补齐服务端下行控制通道 `error` 帧及其与 Runner 上报错误的区别（3.2）。 |
+| V1.0 | 2026-11-29 | 定义独立签名的会话启动令牌和限范围截图上传授权（3.2、3.3）。 |
