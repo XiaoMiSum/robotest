@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { ExecutionAction, ActionParams } from '../../src/protocol/action.js';
-import type { Observation } from '../../src/protocol/observation.js';
 import { PROTOCOL_VERSION, PROTOCOL_VERSION_V2 } from '../../src/protocol/version.js';
-import { SessionController } from '../../src/session/controller.js';
-import type { ActionExecutor, ExecutionOutcome } from '../../src/session/executor.js';
+import type { ActionExecutor, ExecutionOutcome, ObservationCapture } from '../../src/session/executor.js';
 import { RunnerControlClient } from '../../src/channel/control-client.js';
-import { LoopbackChannel } from '../helpers/loopback-channel.js';
+import { createTestController } from '../helpers/controller.js';
 import { startMockRunnerServer, type MockRunnerServer } from '../helpers/mock-runner-server.js';
 import {
   OTHER_REQUEST_ID,
@@ -38,10 +36,10 @@ class DeferredExecutor implements ActionExecutor {
     return { ok: true, observation: makeObservation(), stale: false };
   }
 
-  async observe(): Promise<Observation> {
+  async observe(): Promise<ObservationCapture> {
     this.calls.push('observe');
     await this.defer();
-    return makeObservation();
+    return { observation: makeObservation() };
   }
 
   private defer(): Promise<void> {
@@ -53,12 +51,7 @@ class DeferredExecutor implements ActionExecutor {
 }
 
 function makeController(executor: ActionExecutor) {
-  const channel = new LoopbackChannel();
-  const controller = new SessionController(channel, executor, {
-    mode: 'cli',
-    runnerId: 'runner-1',
-  });
-  return { channel, controller };
+  return createTestController({ executor });
 }
 
 async function sleep(ms: number): Promise<void> {
@@ -191,7 +184,7 @@ describe('批次会话关联隔离（详设 3.2，本地回环）', () => {
 
   it('异步动作在会话结束后迟到，不挂到新会话', async () => {
     const executor = new DeferredExecutor();
-    const { channel, controller } = makeController(executor);
+    const { channel, controller, tokens } = makeController(executor);
     await controller.handle(serverFrame('session.start', sessionStart({ sessionId: SESSION_ID })));
     const pending = controller.handle(serverFrame('action.execute', {
       sessionId: SESSION_ID, action: 'click', params: { ref: 'e1' }, budgetSeq: 1,
@@ -200,7 +193,10 @@ describe('批次会话关联隔离（详设 3.2，本地回环）', () => {
 
     await controller.handle(serverFrame('session.end', { sessionId: SESSION_ID, reason: 'cancelled' }));
     assert.equal(channel.last()?.type, 'session.closed');
-    await controller.handle(serverFrame('session.start', sessionStart({ sessionId: OTHER_SESSION_ID })));
+    await controller.handle(serverFrame('session.start', sessionStart({
+      sessionId: OTHER_SESSION_ID,
+      batchToken: tokens.sign({ sessionId: OTHER_SESSION_ID }),
+    })));
     channel.clearSent();
 
     executor.release(0);

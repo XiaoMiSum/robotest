@@ -29,6 +29,7 @@ export interface ResolvedExecParams {
 }
 
 export interface SessionStartPayload extends SessionScoped {
+  taskId: string;
   batchToken: string;
   leaseTtlSec?: number;
   caseCount: number;
@@ -40,6 +41,7 @@ export interface SessionStartPayload extends SessionScoped {
 }
 
 export interface ResolvedSessionStart extends SessionScoped {
+  taskId: string;
   batchToken: string;
   leaseTtlSec: number;
   caseCount: number;
@@ -79,6 +81,8 @@ export interface RegisterAckPayload {
   runnerId: string;
   owner: string | null;
   protocolVersion: string;
+  /** v2 每次注册生成的新 UUID；令牌绑定后重连不得复用（详设 3.2.1）。 */
+  connectionNonce?: string;
 }
 
 export type ServerFrame =

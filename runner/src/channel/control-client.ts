@@ -1,4 +1,5 @@
 import { redactForLog } from '../cli/redaction.js';
+import type { ConnectionIdentity } from '../protocol/connection.js';
 import type { RunnerFrame, ServerFrame } from '../protocol/frames.js';
 import { PROTOCOL_VERSION } from '../protocol/version.js';
 import { WsRunnerChannel, isAuthRejectedHandshake, type WsChannelOptions } from './ws-channel.js';
@@ -61,6 +62,7 @@ export class RunnerControlClient {
   private registerTimer: NodeJS.Timeout | null = null;
   private state: State = 'stopped';
   private runnerId: string | undefined;
+  private binding: ConnectionIdentity | null = null;
   private backoffMs: number;
   private stopped = false;
   private unrecoverable: string | null = null;
@@ -75,6 +77,11 @@ export class RunnerControlClient {
 
   get currentRunnerId(): string | undefined {
     return this.runnerId;
+  }
+
+  /** 仅 v2 register.ack 带 connectionNonce 时形成可绑定令牌的连接身份；断连即清空。 */
+  get currentBinding(): ConnectionIdentity | null {
+    return this.binding;
   }
 
   get currentState(): State {
@@ -147,6 +154,7 @@ export class RunnerControlClient {
       if (this.channel !== channel) return;
       if (UNRECOVERABLE_CLOSE_CODES.has(code)) this.unrecoverable = `closed:${code}`;
       this.logger.warn(`[runner] control channel closed code=${code}`);
+      this.binding = null;
       this.clearHeartbeat();
       this.clearRegisterTimer();
       this.channel = null;
@@ -201,6 +209,13 @@ export class RunnerControlClient {
       if (this.state !== 'registering') return;
       const runnerId = frame.payload.runnerId;
       if (typeof runnerId === 'string' && runnerId.length > 0) this.runnerId = runnerId;
+      const owner = frame.payload.owner;
+      const ownerId = typeof owner === 'string' && owner.length > 0 ? owner : null;
+      const nonce = frame.payload.connectionNonce;
+      this.binding = typeof runnerId === 'string' && runnerId.length > 0
+        && typeof nonce === 'string' && nonce.length > 0
+        ? { runnerId, mode: this.options.mode, ownerId, connectionNonce: nonce }
+        : null;
       this.clearRegisterTimer();
       this.state = 'ready';
       this.logger.info(`[runner] registered runnerId=${redactForLog(this.runnerId ?? 'unknown')}`);
@@ -266,6 +281,7 @@ export class RunnerControlClient {
   private cleanupConnection(): void {
     this.clearHeartbeat();
     this.clearRegisterTimer();
+    this.binding = null;
     this.channel?.close();
     this.channel = null;
   }

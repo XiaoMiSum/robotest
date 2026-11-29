@@ -1,9 +1,12 @@
 import type { RunnerChannel } from '../channel/channel.js';
+import type { ScreenshotAssociation, ScreenshotUploader } from '../channel/screenshot-uploader.js';
 import { Redactor, redactObservation } from '../cli/redaction.js';
 import { guardEvaluate } from '../guards/evaluate-guard.js';
 import type { ActionParams } from '../protocol/action.js';
+import type { ConnectionIdentity } from '../protocol/connection.js';
 import type {
   HeartbeatPayload,
+  ResolvedSessionStart,
   RunnerFrame,
   RunnerMode,
   ServerFrame,
@@ -12,6 +15,8 @@ import type { Observation } from '../protocol/observation.js';
 import type { SessionErrorCode } from '../protocol/session-error-code.js';
 import { validateActionExecute, validateObserve, validateSessionStart } from '../protocol/validate.js';
 import { PROTOCOL_VERSION } from '../protocol/version.js';
+import type { BatchTokenVerifier } from './batch-token.js';
+import { BatchTokenReplayGuard } from './batch-token.js';
 import { CredentialMap } from './credentials.js';
 import type { ActionExecutor } from './executor.js';
 import { SessionState } from './state.js';
@@ -21,6 +26,10 @@ type FramePayload<T extends RunnerFrame['type']> = Extract<RunnerFrame, { type: 
 export interface ControllerOptions {
   mode: RunnerMode;
   runnerId: string;
+  /** 当前已认证连接；重连换 nonce 后旧令牌与旧会话状态即作废。 */
+  connection: () => ConnectionIdentity | null;
+  tokenVerifier: BatchTokenVerifier;
+  uploader: ScreenshotUploader;
   now?: () => number;
 }
 
@@ -29,14 +38,16 @@ export class SessionController {
   private readonly state: SessionState;
   private readonly credentials = new CredentialMap();
   private readonly redactor = new Redactor();
+  private readonly replay = new BatchTokenReplayGuard();
   private readonly now: () => number;
   private unsubscribe: (() => void) | null = null;
   private blocked = false;
+  private boundNonce: string | null = null;
 
   constructor(
     private readonly channel: RunnerChannel,
     private readonly executor: ActionExecutor,
-    options: ControllerOptions,
+    private readonly options: ControllerOptions,
   ) {
     this.state = new SessionState(options.mode, options.runnerId);
     this.now = options.now ?? Date.now;
@@ -55,9 +66,7 @@ export class SessionController {
   stop(): void {
     this.unsubscribe?.();
     this.unsubscribe = null;
-    this.credentials.clear();
-    this.redactor.clear();
-    this.state.end();
+    this.discardConnectionState();
     this.channel.close();
   }
 
@@ -97,7 +106,45 @@ export class SessionController {
     return this.credentials.injectPlaceholders(value ?? '', this.now()).injected;
   }
 
+  private discardConnectionState(): void {
+    this.replay.reset();
+    this.boundNonce = null;
+    this.credentials.clear();
+    this.redactor.clear();
+    this.state.end();
+    this.blocked = false;
+  }
+
+  /** 断连或换 nonce 后，旧会话状态不得再被任何批次帧推进。 */
+  private syncConnection(): ConnectionIdentity | null {
+    const binding = this.options.connection();
+    if (binding === null || binding.runnerId !== this.state.runnerId || binding.mode !== this.state.mode) {
+      this.discardConnectionState();
+      return null;
+    }
+    if (binding.connectionNonce !== this.boundNonce) {
+      this.discardConnectionState();
+      this.boundNonce = binding.connectionNonce;
+    }
+    return binding;
+  }
+
+  private async uploadScreenshot(
+    config: ResolvedSessionStart,
+    png: Uint8Array | undefined,
+    association: ScreenshotAssociation,
+  ): Promise<string | undefined> {
+    if (config.uploadGrant === undefined || png === undefined) return undefined;
+    try {
+      // 只有上传响应中的对象 key 可作为引用；失败时留空由服务端按证据不足处理。
+      return await this.options.uploader.upload({ grant: config.uploadGrant, png, association });
+    } catch {
+      return undefined;
+    }
+  }
+
   async handle(frame: ServerFrame): Promise<void> {
+    const binding = this.syncConnection();
     switch (frame.type) {
       case 'register.ack':
         return;
@@ -110,10 +157,26 @@ export class SessionController {
       }
 
       case 'session.start': {
-        if (this.state.active) return;
+        if (this.state.active || binding === null) return;
         const checked = validateSessionStart(frame.payload);
         // 详设未为畸形 session.start 定义 error 码；失败即不发 ready，由服务端有界等待兜底。
         if (!checked.ok) return;
+        const nowMs = this.now();
+        const verified = this.options.tokenVerifier.verify(frame.payload.batchToken, {
+          nowMs,
+          binding,
+          sessionId: checked.value.sessionId,
+          taskId: checked.value.taskId,
+          mode: this.state.mode,
+          readOnly: checked.value.execParams.readOnly,
+        });
+        if (!verified.ok) {
+          if (verified.code !== 'invalid') {
+            this.sendError(verified.code, `session start rejected (${verified.code})`, checked.value.sessionId);
+          }
+          return;
+        }
+        if (!this.replay.consume(checked.value.sessionId, verified.claims.exp, nowMs)) return;
         this.credentials.clear();
         this.state.begin(checked.value);
         this.blocked = false;
@@ -225,14 +288,23 @@ export class SessionController {
         if (outcome.reasonCode === 'whitelist_violation' || outcome.reasonCode === 'readonly_violation') {
           this.blocked = true;
         }
+        const screenshotRef = await this.uploadScreenshot(config, outcome.screenshot, { kind: 'action', budgetSeq });
+        if (!this.state.isCurrent(epoch, sessionId)) return;
+        let ok = outcome.ok;
+        let reasonCode = outcome.reasonCode;
+        if (payload.action === 'screenshot' && screenshotRef === undefined && ok) {
+          // 截图原语没有有效对象 key 即未产生可用证据，不能按成功回执。
+          ok = false;
+          reasonCode = 'no_response';
+        }
         this.send('action.result', {
           sessionId,
           budgetSeq,
-          ok: outcome.ok,
+          ok,
           observation: this.safeObservation(outcome.observation, sessionId),
-          reasonCode: outcome.reasonCode,
+          reasonCode,
           stale: outcome.stale,
-          screenshotRef: outcome.screenshotRef,
+          ...(screenshotRef === undefined ? {} : { screenshotRef }),
         });
         return;
       }
@@ -245,12 +317,17 @@ export class SessionController {
         if (!checked.ok || !this.state.matches(payload.sessionId) || !this.state.claimRequestId(payload.requestId)) return;
         const { sessionId, requestId } = payload;
         const epoch = this.state.epoch;
-        const observation = await this.executor.observe(payload.reason, config);
+        const capture = await this.executor.observe(payload.reason, config);
+        if (!this.state.isCurrent(epoch, sessionId)) return;
+        const screenshotRef = payload.reason === 'verify'
+          ? await this.uploadScreenshot(config, capture.screenshot, { kind: 'observe', requestId })
+          : undefined;
         if (!this.state.isCurrent(epoch, sessionId)) return;
         this.send('observe.result', {
           sessionId,
           requestId,
-          observation: this.safeObservation(observation, sessionId),
+          observation: this.safeObservation(capture.observation, sessionId),
+          ...(screenshotRef === undefined ? {} : { screenshotRef }),
         });
         return;
       }

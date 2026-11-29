@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { afterEach, describe, it } from 'node:test';
 import { RunnerControlClient } from '../../src/channel/control-client.js';
+import { CONNECTION_NONCE, OWNER_ID } from '../helpers/frames.js';
 import { startMockRunnerServer, type MockRunnerServer } from '../helpers/mock-runner-server.js';
 
 const servers: MockRunnerServer[] = [];
@@ -242,6 +243,35 @@ describe('WP-3.1 注册控制面（本端受控合约）', () => {
     await client.start();
     assert.equal(registerCount, 1);
     assert.equal(client.currentState, 'stopped');
+  });
+
+  it('register.ack 带 nonce 时形成绑定身份，断连即清空', async () => {
+    const key = 'shared-secret-12345678901234567890';
+    const server = await startMockRunnerServer({
+      expectedAuthorization: `Bearer ${key}`,
+      onRegister: (_frame, ws) => {
+        server.send(ws, {
+          type: 'register.ack', ts: new Date().toISOString(),
+          payload: {
+            runnerId: 'runner-bind', owner: OWNER_ID, protocolVersion: 'v2', connectionNonce: CONNECTION_NONCE,
+          },
+        });
+      },
+    });
+    servers.push(server);
+    const client = new RunnerControlClient({
+      url: server.url, mode: 'cli', sharedKey: key, allowInsecureLocal: true, heartbeatIntervalMs: 60_000,
+    });
+    clients.push(client);
+    void client.start();
+    for (let i = 0; i < 50 && client.currentState !== 'ready'; i += 1) await sleep(20);
+    assert.deepEqual(client.currentBinding, {
+      runnerId: 'runner-bind', mode: 'cli', ownerId: OWNER_ID, connectionNonce: CONNECTION_NONCE,
+    });
+
+    server.connections[0]?.terminate();
+    for (let i = 0; i < 50 && client.currentBinding !== null; i += 1) await sleep(20);
+    assert.equal(client.currentBinding, null);
   });
 
   it('WS_PROTOCOL_INVALID 在注册阶段视为不可恢复策略拒绝', async () => {

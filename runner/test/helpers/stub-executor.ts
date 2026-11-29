@@ -1,5 +1,5 @@
 import type { ActionParams, ExecutionAction } from '../../src/protocol/action.js';
-import type { ActionExecutor, ExecutionOutcome } from '../../src/session/executor.js';
+import type { ActionExecutor, ExecutionOutcome, ObservationCapture } from '../../src/session/executor.js';
 import type { Observation } from '../../src/protocol/observation.js';
 
 export function makeObservation(overrides: Partial<Observation> = {}): Observation {
@@ -19,6 +19,7 @@ export class StubExecutor implements ActionExecutor {
   readonly calls: Array<{ action: ExecutionAction; params: ActionParams }> = [];
   readonly outcomes = new Map<ExecutionAction, Partial<ExecutionOutcome>>();
   observation: Observation = makeObservation();
+  screenshot: Uint8Array | undefined;
 
   async execute(action: ExecutionAction, params: ActionParams): Promise<ExecutionOutcome> {
     this.calls.push({ action, params });
@@ -28,11 +29,14 @@ export class StubExecutor implements ActionExecutor {
       observation: override?.observation ?? this.observation,
       reasonCode: override?.reasonCode,
       stale: override?.stale ?? false,
-      screenshotRef: override?.screenshotRef,
+      screenshot: override?.screenshot,
     };
   }
 
-  async observe(): Promise<Observation> {
-    return this.observation;
+  async observe(): Promise<ObservationCapture> {
+    return {
+      observation: this.observation,
+      ...(this.screenshot === undefined ? {} : { screenshot: this.screenshot }),
+    };
   }
 }

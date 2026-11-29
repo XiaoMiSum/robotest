@@ -1,0 +1,10 @@
+export const SESSION_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+export const OTHER_SESSION_ID = '9f8c7b6a-5d4e-4f30-8a2b-1c0d9e8f7a6b';
+export const TASK_ID = '70d00cf4-5fe6-47c5-922c-f59c33c78826';
+export const REQUEST_ID = 'c56a4180-65aa-42ec-a945-5fd21dec0538';
+export const OTHER_REQUEST_ID = 'a1b2c3d4-e5f6-4789-8abc-0123456789de';
+export const RUNNER_ID = 'runner-1';
+export const OWNER_ID = '11111111-2222-4333-8444-555555555555';
+export const CONNECTION_NONCE = 'c543da03-748f-4619-962a-e984d072898c';
+export const UPLOAD_GRANT = 'upload-grant-0123456789abcdef0123456789abcdef';
+export const FIXED_NOW_MS = Date.parse('2026-11-28T00:00:00.000Z');

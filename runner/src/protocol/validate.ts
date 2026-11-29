@@ -45,6 +45,13 @@ export function isServerFrame(value: unknown): value is ServerFrame {
       && typeof value.payload['code'] === 'string'
       && typeof value.payload['message'] === 'string';
   }
+  if (value.type === 'register.ack') {
+    const payload = value.payload;
+    return typeof payload['runnerId'] === 'string'
+      && (payload['owner'] === null || typeof payload['owner'] === 'string')
+      && typeof payload['protocolVersion'] === 'string'
+      && (payload['connectionNonce'] === undefined || isCorrelationId(payload['connectionNonce']));
+  }
   return true;
 }
 
@@ -76,7 +83,7 @@ function isOrigin(value: unknown): value is string {
 }
 
 export function validateSessionStart(payload: SessionStartPayload): Validation<ResolvedSessionStart> {
-  if (!isCorrelationId(payload.sessionId)) {
+  if (!isCorrelationId(payload.sessionId) || !isCorrelationId(payload.taskId)) {
     return { ok: false, code: 'budget_seq_mismatch' };
   }
   if (typeof payload.batchToken !== 'string' || payload.batchToken.length === 0) {
@@ -99,6 +106,7 @@ export function validateSessionStart(payload: SessionStartPayload): Validation<R
     ok: true,
     value: {
       sessionId: payload.sessionId,
+      taskId: payload.taskId,
       batchToken: payload.batchToken,
       leaseTtlSec,
       caseCount: payload.caseCount,

@@ -1,22 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { RunnerMode } from '../../src/protocol/frames.js';
-import { SessionController } from '../../src/session/controller.js';
-import { LoopbackChannel } from '../helpers/loopback-channel.js';
+import { createTestController } from '../helpers/controller.js';
 import { REQUEST_ID, SESSION_ID, serverFrame, sessionStart } from '../helpers/frames.js';
-import { makeObservation, StubExecutor } from '../helpers/stub-executor.js';
+import { makeObservation } from '../helpers/stub-executor.js';
 
 const SECRET = 'correct-horse-battery';
 
 function create(mode: RunnerMode = 'cli') {
-  const channel = new LoopbackChannel();
-  const executor = new StubExecutor();
-  const controller = new SessionController(channel, executor, {
-    mode,
-    runnerId: 'runner-1',
-    now: () => Date.parse('2026-11-28T00:00:00.000Z'),
-  });
-  return { channel, executor, controller };
+  return createTestController({ mode });
 }
 
 describe('会话帧契约（详设 3.1 / 3.2 / 4.5）', () => {
