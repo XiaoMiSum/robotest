@@ -131,6 +131,7 @@
             <label><input type="radio" name="ft-demo" value="empty"> 列表空态</label>
             <label><input type="radio" name="ft-demo" value="list-error"> 列表错误</label>
             <label><input type="radio" name="ft-demo" value="preset-error"> 预置动作加载失败</label>
+            <label><input type="radio" name="ft-demo" value="legacy-select"> 历史选项值缺失</label>
             <label><input type="radio" name="ft-demo" value="save-error"> 保存失败</label>
           </div>
         </header>
@@ -532,9 +533,11 @@
             : field('文本内容', inputHtml('text', p.text, '如：admin')));
       }
       case 'click':
-      case 'select':
       case 'find_text':
         return field('定位文本', inputHtml('hint', p.hint, '如：text=登录'));
+      case 'select':
+        return field('定位文本', inputHtml('hint', p.hint, '如：placeholder=地区')) +
+          field('选项值（必填）', inputHtml('value', p.value, '如：cn-east'));
       case 'press':
         return field('按键', selectHtml('key', p.key || '', [{ value: '', label: '请选择按键' }].concat(KEYS)));
       case 'wait':
@@ -570,11 +573,11 @@
     var counter = scope === 'project' ? byId('preset-editor-count') : byId('env-editor-count');
     if (counter) counter.textContent = '共 ' + steps.length + ' 步（≤20）';
   }
-  function bindEditor(host, steps, scope) {
-    function model() { return steps; }
+  function bindEditor(host, model, scope) {
     host.addEventListener('click', function (e) {
       var btn = e.target.closest('button[data-op]');
       if (!btn || btn.disabled) return;
+      var steps = model();
       var op = btn.getAttribute('data-op');
       if (op === 'add') {
         if (steps.length >= 20) { RT.toast('预置动作最多 20 步', { type: 'danger' }); return; }
@@ -588,6 +591,7 @@
         if (op === 'remove') steps.splice(idx, 1);
       }
       renderEditor(host, model(), scope);
+      if (scope === 'env') markDirty();
     });
     host.addEventListener('change', function (e) {
       var el = e.target;
@@ -596,6 +600,7 @@
       var idx = Number(row.getAttribute('data-index'));
       var fieldName = el.getAttribute('data-field');
       if (!fieldName) return;
+      var steps = model();
       if (fieldName === 'action') {
         steps[idx] = { action: el.value, params: {} };
         renderEditor(host, model(), scope);
@@ -608,6 +613,7 @@
       } else {
         steps[idx].params[fieldName] = el.value;
       }
+      if (scope === 'env') markDirty();
     });
     host.addEventListener('input', function (e) {
       var el = e.target;
@@ -615,7 +621,8 @@
       if (!row || el.tagName === 'SELECT' || el.type === 'radio') return;
       var fieldName = el.getAttribute('data-field');
       if (!fieldName) return;
-      steps[Number(row.getAttribute('data-index'))].params[fieldName] = el.value;
+      model()[Number(row.getAttribute('data-index'))].params[fieldName] = el.value;
+      if (scope === 'env') markDirty();
     });
   }
   function validateSteps(steps, scope) {
@@ -640,7 +647,8 @@
           need(p.text, '缺少文本内容');
         }
       } else if (s.action === 'click' || s.action === 'select' || s.action === 'find_text') {
-        need(p.hint, '缺少定位文本');
+        need(typeof p.hint === 'string' && p.hint.trim(), '缺少定位文本');
+        if (s.action === 'select') need(typeof p.value === 'string' && p.value.trim(), '缺少选项值');
       } else if (s.action === 'press') {
         need(p.key, '未选择按键');
       } else if (s.action === 'wait') {
@@ -663,7 +671,7 @@
 
   /* ---------------- 置顶项目级编辑器 ---------------- */
   var presetEditorHost = byId('preset-editor-host');
-  bindEditor(presetEditorHost, projectSteps, 'project');
+  bindEditor(presetEditorHost, function () { return projectSteps; }, 'project');
   function renderPresetBar() {
     byId('preset-count').textContent = PROJECT_STEPS.length;
     byId('preset-error').hidden = !projectError;
@@ -673,6 +681,9 @@
   }
   byId('preset-edit').addEventListener('click', function () {
     projectSteps = clone(PROJECT_STEPS);
+    if (demo === 'legacy-select') {
+      projectSteps.push({ action: 'select', params: { hint: 'placeholder=地区' } });
+    }
     projectExpanded = true;
     renderPresetBar();
   });
@@ -683,6 +694,7 @@
     if (errs.length) { RT.toast(errs[0].msg, { type: 'danger' }); return; }
     if (demo === 'save-error') { RT.toast('保存失败：1000011033 预置动作结构不合法（原型演示）', { type: 'danger' }); return; }
     PROJECT_STEPS = clone(projectSteps);
+    if (demo === 'legacy-select') setDemo('normal');
     syncCounts();
     projectExpanded = false;
     renderPresetBar();
@@ -922,7 +934,7 @@
   });
 
   var envEditorHost = byId('env-editor-host');
-  bindEditor(envEditorHost, envSteps, 'env');
+  bindEditor(envEditorHost, function () { return envSteps; }, 'env');
 
   /* ---------------- 新建 / 复制 / 保存 / 删除 / 默认 ---------------- */
   function beginNew(copyFromId) {
@@ -982,7 +994,9 @@
       }
     });
     if (draft.presetMode === 'override') {
-      validateSteps(envSteps, 'env').forEach(function (err) { errs.push({ group: 'group-preset', msg: err.msg }); });
+      validateSteps(envSteps, 'env').forEach(function (err) {
+        errs.push({ group: 'group-preset', index: err.index, msg: err.msg });
+      });
     }
     return errs;
   }
