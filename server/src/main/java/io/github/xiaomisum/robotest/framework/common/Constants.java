@@ -243,6 +243,12 @@ public final class Constants {
         String SKIPPED = "skipped";
     }
 
+    /** 执行记录来源（详设 2.2）：人工标记与 AI 判定各写独立追加行 */
+    public interface ExecutionRecordSource {
+        String MANUAL = "manual";
+        String AI = "ai";
+    }
+
     public interface BugOperation {
         String CREATE = "create";
         String UPDATE = "update";

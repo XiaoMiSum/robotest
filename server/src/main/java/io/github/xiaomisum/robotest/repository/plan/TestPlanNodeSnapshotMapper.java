@@ -100,6 +100,13 @@ public interface TestPlanNodeSnapshotMapper extends BaseMapperX<TestPlanNodeSnap
                 .orderByAsc(TestPlanNodeSnapshot::getId));
     }
 
+    /** 追加执行记录前锁定节点行；与计划级咨询锁同用，防止并发改判交叉写入 */
+    default TestPlanNodeSnapshot selectByIdForUpdate(UUID id) {
+        return selectOne(new LambdaQueryWrapperX<TestPlanNodeSnapshot>()
+                .eq(TestPlanNodeSnapshot::getId, id)
+                .last("FOR UPDATE"));
+    }
+
     /** 顺序建议采纳只重排 sortOrder（详设 4.4）：更新载体仅带 id + 本次变更列（C11） */
     default void updateSortOrder(UUID id, Integer sortOrder) {
         TestPlanNodeSnapshot update = new TestPlanNodeSnapshot();

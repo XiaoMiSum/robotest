@@ -49,6 +49,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 import xyz.migoo.framework.common.exception.ServiceException;
 import xyz.migoo.framework.common.pojo.PageParam;
 import xyz.migoo.framework.common.pojo.PageResult;
@@ -105,6 +106,8 @@ class TestPlanServiceImplTest {
         private WorkspaceUserMapper workspaceUserMapper;
         @Mock
         private PlanSnapshotLock planSnapshotLock;
+        @Spy
+        private PlanExecutionRecordAppender planExecutionRecordAppender = new PlanExecutionRecordAppender();
         @Mock
         private TestPlanService self;
         @Spy
@@ -137,6 +140,12 @@ class TestPlanServiceImplTest {
                 otherUserId = UUID.fromString("00000000-0000-0000-0000-000000000011");
                 lenient().when(testCaseRequirementService.resolvePlannedCases(any(), any())).thenReturn(Map.of());
                 lenient().when(testCaseRequirementService.listRequirementRefs(any(), any())).thenReturn(List.of());
+                ReflectionTestUtils.setField(planExecutionRecordAppender, "recordMapper", planExecutionRecordMapper);
+                ReflectionTestUtils.setField(planExecutionRecordAppender, "nodeSnapshotMapper", planNodeSnapshotMapper);
+                ReflectionTestUtils.setField(planExecutionRecordAppender, "planSnapshotLock", planSnapshotLock);
+                // 行锁查询复用各用例的普通节点桩，避免逐条重复 stub
+                lenient().when(planNodeSnapshotMapper.selectByIdForUpdate(any())).thenAnswer(
+                                invocation -> planNodeSnapshotMapper.selectById(invocation.getArgument(0)));
         }
 
         @Test
@@ -422,6 +431,37 @@ class TestPlanServiceImplTest {
                 verify(planExecutionRecordMapper).insert(any(TestPlanExecutionRecord.class));
                 assertEquals("pass", captor.getValue().getLastResult());
                 assertEquals(userId, captor.getValue().getLastExecutorId());
+        }
+
+        @Test
+        void submitExecutionRecord_appendsManualRecordUnderPlanLock() {
+                UUID snapshotId = UUID.fromString("00000000-0000-0000-0000-000000000004");
+                TestPlan plan = new TestPlan();
+                plan.setId(planId);
+                plan.setProjectId(projectId);
+                plan.setStatus(Constants.Status.IN_PROGRESS);
+                when(testPlanMapper.selectById(planId)).thenReturn(plan);
+
+                TestPlanNodeSnapshot snapshot = new TestPlanNodeSnapshot();
+                snapshot.setId(snapshotId);
+                snapshot.setPlanId(planId);
+                snapshot.setIsAssociated(true);
+                snapshot.setType(Constants.NodeType.CASE);
+                when(planNodeSnapshotMapper.selectById(snapshotId)).thenReturn(snapshot);
+
+                TestPlanRecordReqDTO reqDTO = new TestPlanRecordReqDTO();
+                reqDTO.setSnapshotNodeId(snapshotId);
+                reqDTO.setResult(Constants.ExecutionResult.PASS);
+                reqDTO.setNote("人工通过");
+
+                planService.submitExecutionRecord(projectId, planId, userId, reqDTO);
+
+                ArgumentCaptor<TestPlanExecutionRecord> captor = ArgumentCaptor.forClass(TestPlanExecutionRecord.class);
+                verify(planExecutionRecordMapper).insert(captor.capture());
+                assertEquals(Constants.ExecutionRecordSource.MANUAL, captor.getValue().getSource());
+                assertNull(captor.getValue().getExecutionId());
+                assertEquals(userId, captor.getValue().getExecutorId());
+                verify(planSnapshotLock).lock(planId);
         }
 
         @Test

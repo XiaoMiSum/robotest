@@ -19,7 +19,6 @@ import io.github.xiaomisum.robotest.model.dto.response.tcase.SnapshotModuleTreeR
 import io.github.xiaomisum.robotest.model.entity.admin.SysUser;
 import io.github.xiaomisum.robotest.model.entity.plan.FtEnvironment;
 import io.github.xiaomisum.robotest.model.entity.plan.TestPlan;
-import io.github.xiaomisum.robotest.model.entity.plan.TestPlanExecutionRecord;
 import io.github.xiaomisum.robotest.model.entity.plan.TestPlanModuleSnapshot;
 import io.github.xiaomisum.robotest.model.entity.plan.TestPlanNodeSnapshot;
 import io.github.xiaomisum.robotest.model.entity.tcase.ProjectModule;
@@ -76,6 +75,8 @@ public class TestPlanServiceImpl implements TestPlanService {
     private PlanSnapshotLock planSnapshotLock;
     @Resource
     private TestPlanExecutionRecordMapper planExecutionRecordMapper;
+    @Resource
+    private PlanExecutionRecordAppender planExecutionRecordAppender;
     @Resource
     private TestCaseDocumentMapper testCaseDocumentMapper;
     @Resource
@@ -643,13 +644,12 @@ public class TestPlanServiceImpl implements TestPlanService {
             throw ServiceExceptionUtil.get(ErrorCodeConstants.VALIDATION_FAILED);
         }
 
-        // 更新载体只携带本次标记字段，避免全列覆盖导致并发丢失更新
-        TestPlanNodeSnapshot snapUpdate = new TestPlanNodeSnapshot();
-        snapUpdate.setId(snapshotNode.getId());
-        snapUpdate.setLastResult(result);
-        snapUpdate.setLastExecutorId(userId);
-        snapUpdate.setLastExecutedAt(LocalDateTime.now());
-        planNodeSnapshotMapper.updateById(snapUpdate);
+        // 人工与 AI 共用追加入口：锁内追加、从最新有效记录派生快照状态，不覆盖历史判定
+        if (planExecutionRecordAppender.append(new PlanExecutionRecordAppender.Command(planId,
+                reqDTO.getSnapshotNodeId(), userId, null, Constants.ExecutionRecordSource.MANUAL,
+                result, reqDTO.getNote(), null)) != PlanExecutionRecordAppender.AppendResult.APPENDED) {
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.TEST_CASE_NODE_NOT_FOUND);
+        }
 
         // 需求：标记执行结果后待开始计划自动转入进行中（已取代单独的开始执行操作）
         boolean started = false;
@@ -661,14 +661,6 @@ public class TestPlanServiceImpl implements TestPlanService {
             started = true;
         }
 
-        TestPlanExecutionRecord record = new TestPlanExecutionRecord();
-        record.setPlanId(planId);
-        record.setSnapshotNodeId(reqDTO.getSnapshotNodeId());
-        record.setExecutorId(userId);
-        record.setResult(reqDTO.getResult());
-        record.setNote(reqDTO.getNote());
-        record.setExecutedAt(LocalDateTime.now());
-        planExecutionRecordMapper.insert(record);
         if (started) {
             projectActivityService.record(plan.getProjectId(), userId, "TEST_PLAN", planId,
                     plan.getName(), "PLAN_STARTED", "开始执行测试计划「" + plan.getName() + "」");
