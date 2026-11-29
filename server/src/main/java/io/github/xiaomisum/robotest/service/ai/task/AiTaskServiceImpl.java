@@ -40,12 +40,12 @@ import io.github.xiaomisum.robotest.service.ai.task.core.TraceRecorder;
 import io.github.xiaomisum.robotest.service.ai.task.type.TaskTypeAdapter;
 import io.github.xiaomisum.robotest.service.ai.task.type.TaskTypeAdapterRegistry;
 import io.github.xiaomisum.robotest.service.ai.ui.PlanSnapshotLock;
+import io.github.xiaomisum.robotest.service.ai.ui.UiExecutionAvailability;
 import io.github.xiaomisum.robotest.service.ai.ui.UiExecutionSupport;
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerInstanceService;
 import jakarta.annotation.Resource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -87,12 +87,6 @@ public class AiTaskServiceImpl implements AiTaskService {
     private static final int EVENTS_PAGE_DEFAULT = 200;
     private static final int EVENTS_PAGE_MAX = 500;
     private static final String ABORT_MSG = "用户中止";
-
-    /**
-     * V1 没有批次消费者（CLI 不消费、WP-5.2 步进主循环未接线）：这是生产可用性的唯一硬闸，
-     * 不暴露为配置、不允许测试反射替代集成；待真实消费者接线后由代码改为读取其可用性。
-     */
-    private static final boolean UI_BATCH_CONSUMER_READY = false;
 
     /** 逐项回执兜底：采纳落库的意外异常按请求级「失败仅该项回滚」语义回执，框架全局码 0–999 豁免（C3） */
     private static final ErrorCode ITEM_FAILED = ErrorCode.of(500, "采纳落库失败");
@@ -144,10 +138,8 @@ public class AiTaskServiceImpl implements AiTaskService {
     private RunnerInstanceService runnerInstanceService;
     @Resource
     private AiRunnerInstanceMapper runnerInstanceMapper;
-
-    /** 运营开关仅用于后续联调；当前即使打开也不会越过 {@link #UI_BATCH_CONSUMER_READY} 硬闸。 */
-    @Value("${robotest.ai.ui-execution.enabled:false}")
-    private boolean uiExecutionEnabled;
+    @Resource
+    private UiExecutionAvailability uiExecutionAvailability;
 
     // ---------- 3.6.2 提交（创建即启动） ----------
 
@@ -179,9 +171,9 @@ public class AiTaskServiceImpl implements AiTaskService {
             throw ServiceExceptionUtil.get(ErrorCodeConstants.CONTEXT_HEADER_MISSING);
         }
         projectAccessGuard.requireProjectMember(projectId, workspaceId, userId);
-        // 缺消费者时复用「无可用执行端」既有错误码 fail-closed：配置打开也不得建任务或占租约；
+        // 与预检共用批次执行能力判定：缺消费者时配置打开也不得建任务或占租约；
         // 下方事务逻辑仅为后续接线保留，当前生产路径不可达。
-        if (!uiExecutionEnabled || !UI_BATCH_CONSUMER_READY) {
+        if (!uiExecutionAvailability.available()) {
             throw ServiceExceptionUtil.get(ErrorCodeConstants.RUNNER_NOT_AVAILABLE);
         }
         UiExecutionSupport.Validated validated = uiExecutionSupport.validate(rawInput, projectId);

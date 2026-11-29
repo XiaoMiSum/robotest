@@ -18,6 +18,7 @@ import io.github.xiaomisum.robotest.service.ai.task.core.TaskExecutionDispatcher
 import io.github.xiaomisum.robotest.service.ai.task.type.TaskTypeAdapter;
 import io.github.xiaomisum.robotest.service.ai.task.type.TaskTypeAdapterRegistry;
 import io.github.xiaomisum.robotest.service.ai.ui.PlanSnapshotLock;
+import io.github.xiaomisum.robotest.service.ai.ui.UiExecutionAvailability;
 import io.github.xiaomisum.robotest.service.ai.ui.UiExecutionSupport;
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerInstanceService;
 import org.junit.jupiter.api.BeforeEach;
@@ -72,9 +73,12 @@ class AiTaskServiceImplUiExecutionTest {
     @InjectMocks private AiTaskServiceImpl service;
 
     private LoginUser loginUser;
+    private UiExecutionAvailability availability;
 
     @BeforeEach
     void setUp() {
+        availability = new UiExecutionAvailability();
+        ReflectionTestUtils.setField(service, "uiExecutionAvailability", availability);
         loginUser = new LoginUser();
         loginUser.setId(USER_ID);
         loginUser.setActiveProjectId(PROJECT_ID);
@@ -86,7 +90,7 @@ class AiTaskServiceImplUiExecutionTest {
     @Test
     void configEnabled_withoutConsumer_neverCreatesTaskOrClaimsLease() {
         // 只模拟运维打开配置；消费者硬闸是编译期常量，反射无法打开，也不代表集成
-        ReflectionTestUtils.setField(service, "uiExecutionEnabled", true);
+        ReflectionTestUtils.setField(availability, "enabledByConfig", true);
         ServiceException error = assertThrows(ServiceException.class, () -> submit());
 
         assertEquals(ErrorCodeConstants.RUNNER_NOT_AVAILABLE.code(), error.getCode());
@@ -96,7 +100,7 @@ class AiTaskServiceImplUiExecutionTest {
 
     @Test
     void configDisabled_failsClosed_withoutDbWriteOrLease() {
-        ReflectionTestUtils.setField(service, "uiExecutionEnabled", false);
+        ReflectionTestUtils.setField(availability, "enabledByConfig", false);
 
         ServiceException error = assertThrows(ServiceException.class, () -> submit());
 

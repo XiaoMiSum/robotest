@@ -16,10 +16,14 @@ public class AiExecPrecheckRespDTO {
     @Schema(description = "当前是否可发起；false 时按 blockType 区分硬阻断与可修正阻断")
     private boolean runnable;
 
-    @Schema(description = "阻断原因码：plan_not_allowed / duplicate_running / no_runner / runner_busy / environment_required / no_candidate / image_capability_required / no_plan_cases")
+    @Schema(description = "阻断原因码：ai_disabled / plan_not_allowed / ui_execution_unavailable / duplicate_running / no_runner / runner_busy / environment_required / no_candidate / image_capability_required / no_plan_cases",
+            allowableValues = {"ai_disabled", "plan_not_allowed", "ui_execution_unavailable", "duplicate_running",
+                    "no_runner", "runner_busy", "environment_required", "no_candidate", "image_capability_required",
+                    "no_plan_cases"})
     private String blockReason;
 
-    @Schema(description = "hard 为弹窗内不可纠正，correctable 为可修正后重检")
+    @Schema(description = "hard 为弹窗内不可纠正，correctable 为可修正后重检",
+            allowableValues = {"hard", "correctable"})
     private String blockType;
 
     @Schema(description = "可修正动作提示")

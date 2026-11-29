@@ -2,6 +2,7 @@ package io.github.xiaomisum.robotest.controller.plan;
 
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiExecPrecheckRespDTO;
 import io.swagger.v3.core.converter.ModelConverters;
+import io.swagger.v3.oas.models.media.Schema;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -14,15 +15,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** 实际 SpringDoc/Swagger 模型生成与端点路由校验。 */
+/** 隔离 SpringDoc 模型生成与端点路由校验；不启动应用上下文、不导出 runtime spec。 */
 class AiExecPrecheckSpringDocTest {
 
     @Test
-    void precheckDto_isResolvedBySpringDocWithContractFields() {
-        Map<String, io.swagger.v3.oas.models.media.Schema> schemas =
-                ModelConverters.getInstance().readAll(AiExecPrecheckRespDTO.class);
+    void precheckDto_isResolvedBySpringDocWithContractFieldsAndReasons() {
+        Map<String, Schema> schemas = ModelConverters.getInstance().readAll(AiExecPrecheckRespDTO.class);
 
-        io.swagger.v3.oas.models.media.Schema schema = schemas.get("AiExecPrecheckRespDTO");
+        Schema schema = schemas.get("AiExecPrecheckRespDTO");
         assertNotNull(schema);
         assertTrue(schemas.values().stream()
                 .anyMatch(item -> item.getProperties() != null
@@ -37,6 +37,17 @@ class AiExecPrecheckSpringDocTest {
                 "boundEnvironmentId", "boundEnvironmentName", "legacyEnvironmentText",
                 "totalAssociated", "candidateCount", "cases", "params", "runner", "progress")));
         assertEquals("UI 执行发起预检结果", schema.getDescription());
+
+        Schema<?> reason = (Schema<?>) schema.getProperties().get("blockReason");
+        assertNotNull(reason);
+        assertTrue(reason.getEnum().containsAll(List.of("ai_disabled", "plan_not_allowed",
+                "ui_execution_unavailable", "duplicate_running", "no_runner", "runner_busy",
+                "environment_required", "no_candidate", "image_capability_required", "no_plan_cases")));
+        assertTrue(reason.getDescription().contains("ui_execution_unavailable"));
+
+        Schema<?> type = (Schema<?>) schema.getProperties().get("blockType");
+        assertNotNull(type);
+        assertTrue(type.getEnum().containsAll(List.of("hard", "correctable")));
     }
 
     @Test
@@ -51,6 +62,9 @@ class AiExecPrecheckSpringDocTest {
         GetMapping mapping = method.getAnnotation(GetMapping.class);
         assertNotNull(mapping);
         assertEquals("/{id}/ai-exec/precheck", mapping.value()[0]);
-        assertNotNull(method.getAnnotation(io.swagger.v3.oas.annotations.Operation.class));
+        io.swagger.v3.oas.annotations.Operation operation =
+                method.getAnnotation(io.swagger.v3.oas.annotations.Operation.class);
+        assertNotNull(operation);
+        assertTrue(operation.description().contains("ui_execution_unavailable"));
     }
 }

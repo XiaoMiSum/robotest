@@ -62,6 +62,7 @@ class AiExecPrecheckServiceImplTest {
     @Mock private AiModelConfigMapper modelMapper;
     @Mock private AiTaskMapper taskMapper;
     @Mock private RunnerInstanceService runnerInstanceService;
+    @Mock private UiExecutionAvailability uiExecutionAvailability;
 
     private AiExecPrecheckServiceImpl service;
     private final PlanSnapshotRevisionCalculator revisionCalculator = new PlanSnapshotRevisionCalculator();
@@ -79,6 +80,9 @@ class AiExecPrecheckServiceImplTest {
         ReflectionTestUtils.setField(service, "taskMapper", taskMapper);
         ReflectionTestUtils.setField(service, "runnerInstanceService", runnerInstanceService);
         ReflectionTestUtils.setField(service, "revisionCalculator", revisionCalculator);
+        ReflectionTestUtils.setField(service, "uiExecutionAvailability", uiExecutionAvailability);
+        // 下游分支单测默认放行能力判定；能力本身由独立用例与 UiExecutionAvailabilityTest 验证
+        org.mockito.Mockito.lenient().when(uiExecutionAvailability.available()).thenReturn(true);
     }
 
     @Test
@@ -91,7 +95,56 @@ class AiExecPrecheckServiceImplTest {
                 () -> service.precheck(PROJECT_ID, WORKSPACE_ID, PLAN_ID, USER_ID));
 
         assertEquals(ErrorCodeConstants.NO_PERMISSION.code(), thrown.getCode());
-        verifyNoInteractions(planMapper, nodeSnapshotMapper, runnerInstanceService, taskMapper);
+        verifyNoInteractions(planMapper, nodeSnapshotMapper, runnerInstanceService, taskMapper,
+                uiExecutionAvailability);
+    }
+
+    @Test
+    void masterSwitchOff_blocksAsAiDisabled_beforeCapabilityCheck() {
+        when(settingsReader.settings()).thenReturn(
+                new AiSettingsReader.AiSettings(false, MODEL_ID, 600, 2));
+
+        AiExecPrecheckRespDTO resp = service.precheck(PROJECT_ID, WORKSPACE_ID, PLAN_ID, USER_ID);
+
+        assertFalse(resp.isRunnable());
+        assertEquals("ai_disabled", resp.getBlockReason());
+        assertEquals("hard", resp.getBlockType());
+        verifyNoInteractions(planMapper, runnerInstanceService, uiExecutionAvailability);
+    }
+
+    @Test
+    void planNotAllowed_precedesCapabilityCheck() {
+        when(settingsReader.settings()).thenReturn(
+                new AiSettingsReader.AiSettings(true, MODEL_ID, 600, 2));
+        when(planMapper.selectById(PLAN_ID)).thenReturn(null);
+
+        AiExecPrecheckRespDTO resp = service.precheck(PROJECT_ID, WORKSPACE_ID, PLAN_ID, USER_ID);
+
+        assertFalse(resp.isRunnable());
+        assertEquals("plan_not_allowed", resp.getBlockReason());
+        assertEquals("hard", resp.getBlockType());
+        verifyNoInteractions(runnerInstanceService, uiExecutionAvailability);
+    }
+
+    @Test
+    void uiExecutionUnavailable_isHardBlock_beforeRunnerAndDuplicateCheck() {
+        when(settingsReader.settings()).thenReturn(
+                new AiSettingsReader.AiSettings(true, MODEL_ID, 600, 2));
+        TestPlan plan = new TestPlan();
+        plan.setId(PLAN_ID);
+        plan.setProjectId(PROJECT_ID);
+        plan.setStatus(Constants.Status.IN_PROGRESS);
+        when(planMapper.selectById(PLAN_ID)).thenReturn(plan);
+        when(uiExecutionAvailability.available()).thenReturn(false);
+
+        AiExecPrecheckRespDTO resp = service.precheck(PROJECT_ID, WORKSPACE_ID, PLAN_ID, USER_ID);
+
+        assertFalse(resp.isRunnable());
+        assertEquals("ui_execution_unavailable", resp.getBlockReason());
+        assertEquals("hard", resp.getBlockType());
+        assertTrue(resp.getCorrectableActions().isEmpty());
+        verifyNoInteractions(runnerInstanceService, taskMapper, environmentMapper, modelMapper,
+                nodeSnapshotMapper, moduleSnapshotMapper);
     }
 
     @Test

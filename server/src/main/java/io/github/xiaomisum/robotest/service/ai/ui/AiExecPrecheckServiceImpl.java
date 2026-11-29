@@ -54,6 +54,8 @@ public class AiExecPrecheckServiceImpl implements AiExecPrecheckService {
     private RunnerInstanceService runnerInstanceService;
     @Resource
     private PlanSnapshotRevisionCalculator revisionCalculator;
+    @Resource
+    private UiExecutionAvailability uiExecutionAvailability;
 
     @Override
     public AiExecPrecheckRespDTO precheck(UUID projectId, UUID workspaceId, UUID planId, UUID userId) {
@@ -73,6 +75,10 @@ public class AiExecPrecheckServiceImpl implements AiExecPrecheckService {
                 || (!Constants.Status.NEW.equals(plan.getStatus())
                 && !Constants.Status.IN_PROGRESS.equals(plan.getStatus()))) {
             return block(resp, "plan_not_allowed", "hard", List.of());
+        }
+        // 批次执行能力先于 Runner 判定：无消费者时不能以 Runner 在线替代，也不落到 no_runner。
+        if (!uiExecutionAvailability.available()) {
+            return block(resp, "ui_execution_unavailable", "hard", List.of());
         }
         resp.setSnapshotRevision(revisionCalculator.calculate(
                 nodeSnapshotMapper.listRevisionNodesByPlanId(planId),

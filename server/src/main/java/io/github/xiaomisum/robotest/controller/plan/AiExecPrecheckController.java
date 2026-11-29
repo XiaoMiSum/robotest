@@ -27,7 +27,7 @@ public class AiExecPrecheckController {
     private AiExecPrecheckService aiExecPrecheckService;
 
     @GetMapping("/{id}/ai-exec/precheck")
-    @Operation(summary = "UI 执行预检", description = "只读提示；不写库、不抢占执行端、不返回账号凭据")
+    @Operation(summary = "UI 执行预检", description = "只读提示；不写库、不抢占执行端、不返回账号凭据；批次执行不可用时返回 ui_execution_unavailable 硬阻断，不按 no_runner 处理")
     public Result<AiExecPrecheckRespDTO> precheck(@AuthenticationPrincipal LoginUser loginUser,
                                                   @PathVariable UUID id) {
         return Result.ok(aiExecPrecheckService.precheck(loginUser.getActiveProjectId(),
