@@ -147,7 +147,9 @@ class UiVerdictWritebackServiceTest {
     @Test
     void append_caseNotInFrozenSet_skipsWrongOwnership() {
         AiTask task = task();
-        task.setInput(realInput(PLAN_ID, UUID.randomUUID()));
+        Map<String, Object> input = realInput(PLAN_ID, UUID.randomUUID());
+        input.put("caseIds", List.of(CASE_ID.toString()));
+        task.setInput(input);
         when(taskMapper.selectByIdForUpdate(TASK_ID)).thenReturn(task);
         when(executionMapper.selectLatestByTaskIdForUpdate(TASK_ID)).thenReturn(execution());
 
@@ -157,31 +159,27 @@ class UiVerdictWritebackServiceTest {
     }
 
     @Test
-    void append_rootOnlyInput_appendsWithRootPlanAndCaseIds() {
+    void append_rootOnlyInput_doesNotAuthorizeWriteback() {
         AiTask task = task();
         task.setInput(rootOnlyInput(PLAN_ID, CASE_ID));
         when(taskMapper.selectByIdForUpdate(TASK_ID)).thenReturn(task);
         when(executionMapper.selectLatestByTaskIdForUpdate(TASK_ID)).thenReturn(execution());
-        when(appender.append(any())).thenReturn(PlanExecutionRecordAppender.AppendResult.APPENDED);
-
-        assertTrue(service.appendVerifiedVerdict(TASK_ID, EXECUTION_ID, CASE_ID,
+        assertFalse(service.appendVerifiedVerdict(TASK_ID, EXECUTION_ID, CASE_ID,
                 verdict(UiVerdictValidator.Verdict.PASS), "root shape"));
-        ArgumentCaptor<PlanExecutionRecordAppender.Command> captor =
-                ArgumentCaptor.forClass(PlanExecutionRecordAppender.Command.class);
-        verify(appender).append(captor.capture());
-        assertEquals(PLAN_ID, captor.getValue().planId());
-        assertEquals(CASE_ID, captor.getValue().snapshotNodeId());
+        verifyNoInteractions(appender);
     }
 
     @Test
-    void append_missingPlanIdAnywhere_skips() {
+    void append_conflictingFrozenAndRequestPlanIds_skips() {
         AiTask task = task();
-        task.setInput(Map.of("scope", "all", "caseIds", List.of(CASE_ID.toString())));
+        Map<String, Object> input = realInput(PLAN_ID, CASE_ID);
+        input.put("planId", UUID.randomUUID().toString());
+        task.setInput(input);
         when(taskMapper.selectByIdForUpdate(TASK_ID)).thenReturn(task);
         when(executionMapper.selectLatestByTaskIdForUpdate(TASK_ID)).thenReturn(execution());
 
         assertFalse(service.appendVerifiedVerdict(TASK_ID, EXECUTION_ID, CASE_ID,
-                verdict(UiVerdictValidator.Verdict.PASS), "no plan"));
+                verdict(UiVerdictValidator.Verdict.PASS), "conflicting plan"));
         verifyNoInteractions(appender);
     }
 

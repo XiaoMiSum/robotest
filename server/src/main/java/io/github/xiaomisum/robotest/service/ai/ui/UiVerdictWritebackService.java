@@ -52,14 +52,13 @@ public class UiVerdictWritebackService {
             return false;
         }
         Map<String, Object> input = task.getInput();
-        Map<?, ?> frozen = frozenOf(input);
-        // 实际冻结形状：planId 在 task.input 根（UiExecutionInput.toInputMap），cases 在 input.frozen；
-        // 也兼容调用方直接传冻结体本身，避免把合法批次误判为错归属。
-        UUID planId = parseUuid(input == null ? null : input.get("planId"));
-        if (planId == null && frozen != null) {
-            planId = parseUuid(frozen.get("planId"));
+        if (input == null || !(input.get("frozen") instanceof Map<?, ?> frozen)) {
+            return false;
         }
-        if (planId == null || !containsCase(input, frozen, snapshotNodeId)) {
+        // 提交参数不作为回写授权，只有服务端冻结的用例集合才有效。
+        UUID planId = parseUuid(frozen.get("planId"));
+        if (planId == null || !planId.equals(parseUuid(input.get("planId")))
+                || !containsCase(frozen, snapshotNodeId)) {
             return false;
         }
         return appender.append(new PlanExecutionRecordAppender.Command(planId, snapshotNodeId,
@@ -67,32 +66,12 @@ public class UiVerdictWritebackService {
                 task.getCreatedAt())) == PlanExecutionRecordAppender.AppendResult.APPENDED;
     }
 
-    private static Map<?, ?> frozenOf(Map<String, Object> input) {
-        if (input == null) {
-            return null;
-        }
-        Object frozen = input.get("frozen");
-        return frozen instanceof Map<?, ?> map ? map : null;
-    }
-
-    private static boolean containsCase(Map<String, Object> input, Map<?, ?> frozen, UUID snapshotNodeId) {
-        String nodeId = snapshotNodeId.toString();
-        return containsNodeId(input == null ? null : input.get("cases"), nodeId)
-                || containsNodeId(input == null ? null : input.get("caseIds"), nodeId)
-                || (frozen != null && (containsNodeId(frozen.get("cases"), nodeId)
-                || containsNodeId(frozen.get("caseIds"), nodeId)));
-    }
-
-    private static boolean containsNodeId(Object rawCases, String nodeId) {
-        if (!(rawCases instanceof List<?> cases)) {
+    private static boolean containsCase(Map<?, ?> frozen, UUID snapshotNodeId) {
+        if (!(frozen.get("cases") instanceof List<?> cases)) {
             return false;
         }
-        return cases.stream().anyMatch(item -> {
-            if (item instanceof Map<?, ?> map) {
-                return nodeId.equals(String.valueOf(map.get("nodeId")));
-            }
-            return item != null && nodeId.equals(item.toString());
-        });
+        return cases.stream().anyMatch(item -> item instanceof Map<?, ?> map
+                && snapshotNodeId.equals(parseUuid(map.get("nodeId"))));
     }
 
     private static String resultOf(UiVerdictValidator.Verdict verdict) {
