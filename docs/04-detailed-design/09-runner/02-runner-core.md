@@ -77,7 +77,7 @@ Runner **不使用数据库**（无 DB 实体，此为裁剪说明）；仅持�
 | `error` | `code`（`PROTOCOL_VERSION` / `WS_PROTOCOL_INVALID`）、`message`（已脱敏） | 建连后报告注册版本不兼容或控制帧无效；与 3.2.2 的 Runner 上报错误方向不同。握手鉴权失败不发送此帧。 |
 | `session.start` | `taskId`（任务 UUID）、`batchToken`（会话启动授权，见 3.3）、`leaseTtlSec`（租约时长）、`caseCount`（本批次用例数）、`originWhitelist`（入口 URL origin 并集）、`execParams`（viewport / 动作超时 / `allowEvaluate` / `readOnly`）、`uploadGrant`（独立截图上传授权，见 3.3）、`budgetSeq` | 批次开始；**不携带用例正文或账号凭据**；Runner 校验签名、授权归属与执行约束后回 `session.ready`；`execParams.readOnly=true` 时 `allowEvaluate` 强制视为 false，Runner 二次校验并拒收 evaluate |
 | `credential.grant` | `caseId`、`expiresAt`（≤10 分钟）、`credentials`（当前用例引用账号的 `别名 → 明文密码` 映射） | 按用例最小化授予凭据；用例切换或到期由 Runner 清零，服务端同步记授权 / 使用 / 撤销审计。**帧内容不落日志、不进异常堆栈** |
-| `initial_actions.execute` | `steps`（解析后的确定性原语序列，服务端已按当前环境解析引用与白名单）、`presetSource`（`project` / `environment`） | 预置动作直跑，不经模型 |
+| `initial_actions.execute` | `steps`（解析后的确定性原语序列）、`presetSource`（`project` / `environment`）、`credentialGrant?`（`expiresAt`、`credentials`） | 预置动作直跑；授权随同一请求下发，仅作用于该组，不带 `caseId` |
 | `action.execute` | `action`（15 执行原语枚举）、`params`（ref / 文本 / 占位符原文 / JS 源码 / 键名 / 秒数…）、`budgetSeq`（服务端预算序号，回传时原样带回供对账） | 单动作下发；一个 `action.execute` 对应一次预算计数 |
 | `observe` | `requestId`、`reason`（`stale` / `verify` / `manual`） | 主动请求观察（stale 重观察、验证阶段取证） |
 | `session.end` | `reason`（`done` / `cancelled` / `timeout`） | 批次结束；Runner 清凭据、关会话、回 `session.closed` |
@@ -233,6 +233,7 @@ X-Runner-Request-Id: 18dac53e-03ed-4bb3-84c5-451610c231bf
 * 定位解析顺序（`ref_hint`）：可见文本精确匹配 → placeholder 匹配 → 简易选择器（限定 `data-testid` / `name` / `id` 属性）；多命中或零命中 → `failedStep` + `not_found`，服务端将批次置 `aborted`（`abort_meta.reason=preset_failed`）并写明第几步。
 * 每次请求只回一帧最终 `initial_actions.result`。`stepResults[]` 按执行顺序记录实际执行的步骤，最多 20 条；每项包含从 0 开始的 `stepIndex`、`ok`，失败项包含 `reasonCode`，有观察时可附脱敏的 `observationSummary: {frameId, title, truncated}`（`title` 最多 256 字符）。顶层 `observation` 仍可携带最后一步的脱敏观察。全部成功时逐步结果覆盖整组；执行中失败时失败项为最后一项，顶层 `failedStep` 和 `reasonCode` 与该项一致。执行前整组校验拒绝时 `stepResults=[]`，`failedStep` 指向校验失败位置。`failedStep` 为从 0 开始的索引；界面展示时加 1。未执行项不得出现在逐步结果里。
 * 服务端校验结果与本次下发的步序一致后，按实际执行项写预置动作轨迹（阶段为 `precondition`）；缺失或不一致的回执不得推进到用例执行。预置 `select` 的 `params.value` 为非空白选项值，按原值精确选择，不用标签或第一项替代。
+* 账号型 `fill` 步骤携带 `credentialAlias`，`params.value` 为该别名的 `{{别名}}` 占位符；普通文本不做替换。组级 `credentialGrant` 仅含本组引用别名，最长 10 分钟且不超过批次截止时间；Runner 在整组预检时拒绝缺少、过期或多授的授权，并在每次使用前检查到期。组结束、拒绝、会话结束、断连或到期均清除组级凭据映射。用于观察脱敏的遮罩信息可保留至会话结束，不可用于凭据注入。
 
 ### 4.7 护栏汇总（Runner 侧落地）
 
@@ -314,3 +315,4 @@ X-Runner-Request-Id: 18dac53e-03ed-4bb3-84c5-451610c231bf
 | V1.0 | 2026-11-28 | 补齐服务端下行控制通道 `error` 帧及其与 Runner 上报错误的区别（3.2）。 |
 | V1.0 | 2026-11-29 | 定义独立签名的会话启动令牌和限范围截图上传授权（3.2、3.3）。 |
 | V1.0 | 2026-11-29 | 明确预置动作单次最终回执、逐步结果和选项值语义（3.2、4.6）。 |
+| V1.0 | 2026-11-29 | 定义独立的批次预置凭据授权（3.2、4.6）。 |
