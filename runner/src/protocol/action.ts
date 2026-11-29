@@ -55,4 +55,5 @@ export interface ActionParams {
 export interface PresetStep {
   action: ExecutionAction;
   params: ActionParams;
+  credentialAlias?: string;
 }

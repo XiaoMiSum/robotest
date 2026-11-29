@@ -4,5 +4,6 @@ import type { RunnerFrame, ServerFrame } from '../protocol/frames.js';
 export interface RunnerChannel {
   send(frame: RunnerFrame): void;
   onFrame(handler: (frame: ServerFrame) => void | Promise<void>): () => void;
+  onClose?(handler: (code: number) => void): () => void;
   close(): void;
 }

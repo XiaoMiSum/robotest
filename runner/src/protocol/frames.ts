@@ -60,6 +60,7 @@ export interface CredentialGrantPayload extends SessionScoped {
 export interface InitialActionsExecutePayload extends SessionScoped {
   steps: PresetStep[];
   presetSource: 'project' | 'environment';
+  credentialGrant?: Pick<CredentialGrantPayload, 'expiresAt' | 'credentials'>;
 }
 
 export interface ActionExecutePayload extends SessionScoped {

@@ -38,10 +38,13 @@ export interface ControllerOptions {
 export class SessionController {
   private readonly state: SessionState;
   private readonly credentials = new CredentialMap();
+  private readonly presetCredentials = new CredentialMap();
+  private presetExpiry?: ReturnType<typeof setTimeout>;
   private readonly redactor = new Redactor();
   private readonly replay = new BatchTokenReplayGuard();
   private readonly now: () => number;
   private unsubscribe: (() => void) | null = null;
+  private unsubscribeClose?: () => void;
   private blocked = false;
   private boundNonce: string | null = null;
 
@@ -55,6 +58,7 @@ export class SessionController {
   }
 
   start(): void {
+    this.unsubscribeClose = this.channel.onClose?.(() => this.discardConnectionState());
     this.unsubscribe = this.channel.onFrame((frame) => {
       void this.handle(frame).catch(() => this.sendError('BROWSER_CRASHED', 'frame handler failed'));
     });
@@ -67,6 +71,8 @@ export class SessionController {
   stop(): void {
     this.unsubscribe?.();
     this.unsubscribe = null;
+    this.unsubscribeClose?.();
+    this.unsubscribeClose = undefined;
     this.discardConnectionState();
     this.channel.close();
   }
@@ -111,9 +117,16 @@ export class SessionController {
     this.replay.reset();
     this.boundNonce = null;
     this.credentials.clear();
+    this.clearPresetCredentials();
     this.redactor.clear();
     this.state.end();
     this.blocked = false;
+  }
+
+  private clearPresetCredentials(): void {
+    clearTimeout(this.presetExpiry);
+    this.presetExpiry = undefined;
+    this.presetCredentials.clear();
   }
 
   /** 断连或换 nonce 后，旧会话状态不得再被任何批次帧推进。 */
@@ -179,6 +192,7 @@ export class SessionController {
         }
         if (!this.replay.consume(checked.value.sessionId, verified.claims.exp, nowMs)) return;
         this.credentials.clear();
+        this.clearPresetCredentials();
         this.state.begin(checked.value);
         this.blocked = false;
         this.send('session.ready', {
@@ -202,7 +216,7 @@ export class SessionController {
         const { sessionId } = frame.payload;
         if (!this.state.matches(sessionId) || !this.state.claimInitialActions()) return;
         const epoch = this.state.epoch;
-        const { steps } = frame.payload;
+        const { steps, credentialGrant } = frame.payload;
         if (steps.length > 20) {
           this.send('initial_actions.result', {
             sessionId,
@@ -213,7 +227,19 @@ export class SessionController {
           });
           return;
         }
-        // 服务端应已校验，但 Runner 仍做防御性校验，避免越界导航 / 超时 wait 被直跑。
+        const aliases = new Set(steps.flatMap(({ credentialAlias }) => credentialAlias === undefined ? [] : [credentialAlias]));
+        const expires = credentialGrant ? Date.parse(credentialGrant.expiresAt) - this.now() : 0;
+        const secrets = credentialGrant?.credentials;
+        const grantValid = aliases.size === 0 ? credentialGrant === undefined
+          : expires > 0 && expires <= 600_000 && secrets != null && Object.keys(secrets).length === aliases.size
+            && [...aliases].every((alias) => typeof alias === 'string' && alias.length > 0 && Object.hasOwn(secrets, alias)
+              && typeof secrets[alias] === 'string' && secrets[alias].length > 0);
+        if (!grantValid) {
+          const index = steps.findIndex((step) => step.credentialAlias !== undefined);
+          this.send('initial_actions.result', { sessionId, ok: false, stepResults: [],
+            failedStep: Math.max(0, index), reasonCode: 'allowlist_violation' });
+          return;
+        }
         for (const [index, step] of steps.entries()) {
           const checked = validateActionExecute(
             { action: step.action, params: step.params, sessionId, budgetSeq: 0 },
@@ -221,7 +247,9 @@ export class SessionController {
           );
           const invalidSelect = step.action === 'select'
             && (typeof step.params.value !== 'string' || !step.params.value.trim());
-          if (!checked.ok || step.action === 'evaluate' || invalidSelect) {
+          const invalidAlias = step.credentialAlias !== undefined
+            && (step.action !== 'fill' || step.params.value !== `{{${step.credentialAlias}}}`);
+          if (!checked.ok || step.action === 'evaluate' || invalidSelect || invalidAlias) {
             this.send('initial_actions.result', {
               sessionId,
               ok: false,
@@ -232,38 +260,47 @@ export class SessionController {
             return;
           }
         }
-        let last: Observation | undefined;
-        const stepResults: InitialActionStepResult[] = [];
-        for (const [index, step] of steps.entries()) {
-          const params: ActionParams = step.action === 'fill'
-            ? { ...step.params, value: this.injectedValue(step.params.value) }
-            : step.params;
-          const outcome = await this.executor.execute(step.action, params, config).catch(() => undefined);
-          if (!this.state.isCurrent(epoch, sessionId)) return;
-          const observation = outcome && this.safeObservation(outcome.observation, sessionId);
-          const observationSummary = observation && {
-            frameId: observation.frameId.slice(0, 256),
-            title: observation.title.slice(0, 256),
-            truncated: observation.truncated,
-          };
-          if (!outcome?.ok) {
-            const reasonCode = outcome?.reasonCode ?? 'no_response';
-            stepResults.push({ stepIndex: index, ok: false, reasonCode, observationSummary });
-            this.send('initial_actions.result', {
-              sessionId,
-              ok: false,
-              stepResults,
-              failedStep: index,
-              reasonCode,
-              observation,
-            });
-            return;
-          }
-          stepResults.push({ stepIndex: index, ok: true, observationSummary });
-          last = observation;
+        if (credentialGrant) {
+          this.presetCredentials.grant(sessionId, credentialGrant.expiresAt, credentialGrant.credentials);
+          for (const secret of Object.values(credentialGrant.credentials)) this.redactor.remember(secret, true);
+          this.presetExpiry = setTimeout(() => this.clearPresetCredentials(), expires);
+          this.presetExpiry.unref();
         }
-        if (!this.state.isCurrent(epoch, sessionId)) return;
-        this.send('initial_actions.result', { sessionId, ok: true, stepResults, observation: last });
+        try {
+          let last: Observation | undefined;
+          const stepResults: InitialActionStepResult[] = [];
+          for (const [index, step] of steps.entries()) {
+            const secret = step.credentialAlias === undefined ? undefined
+              : this.presetCredentials.get(step.credentialAlias, this.now());
+            if (step.credentialAlias !== undefined && secret === undefined) {
+              this.send('initial_actions.result', { sessionId, ok: false, stepResults,
+                failedStep: index, reasonCode: 'timeout' });
+              return;
+            }
+            const params: ActionParams = secret === undefined ? step.params : { ...step.params, value: secret };
+            const outcome = await this.executor.execute(step.action, params, config).catch(() => undefined);
+            if (!this.state.isCurrent(epoch, sessionId)) return;
+            const observation = outcome && this.safeObservation(outcome.observation, sessionId);
+            const observationSummary = observation && {
+              frameId: observation.frameId.slice(0, 256),
+              title: observation.title.slice(0, 256),
+              truncated: observation.truncated,
+            };
+            if (!outcome?.ok) {
+              const reasonCode = outcome?.reasonCode ?? 'no_response';
+              stepResults.push({ stepIndex: index, ok: false, reasonCode, observationSummary });
+              this.send('initial_actions.result', {
+                sessionId, ok: false, stepResults, failedStep: index, reasonCode, observation,
+              });
+              return;
+            }
+            stepResults.push({ stepIndex: index, ok: true, observationSummary });
+            last = observation;
+          }
+          this.send('initial_actions.result', { sessionId, ok: true, stepResults, observation: last });
+        } finally {
+          if (this.state.isCurrent(epoch, sessionId)) this.clearPresetCredentials();
+        }
         return;
       }
 
@@ -353,6 +390,7 @@ export class SessionController {
         const { sessionId } = frame.payload;
         if (!this.state.matches(sessionId)) return;
         this.credentials.clear();
+        this.clearPresetCredentials();
         this.redactor.clear();
         this.state.end();
         this.blocked = false;

@@ -18,8 +18,8 @@ export function redactForLog(input: string): string {
 export class Redactor {
   private readonly secrets = new Set<string>();
 
-  remember(secret: string): void {
-    if (secret.length >= 4) this.secrets.add(secret);
+  remember(secret: string, includeShort = false): void {
+    if (secret.length >= 4 || (includeShort && secret.length > 0)) this.secrets.add(secret);
   }
 
   clear(): void {
@@ -28,7 +28,7 @@ export class Redactor {
 
   redact(input: string): string {
     let out = input;
-    for (const secret of this.secrets) out = out.split(secret).join('***');
+    for (const secret of [...this.secrets].sort((a, b) => b.length - a.length)) out = out.split(secret).join('***');
     return redactForLog(out);
   }
 
@@ -52,17 +52,20 @@ export function redactObservation(observation: Observation, redactor: Redactor):
     url: redactor.redact(observation.url),
     title: redactor.redact(observation.title),
     semantic: {
-      pageType: observation.semantic.pageType,
+      pageType: redactor.redact(observation.semantic.pageType),
       toasts: observation.semantic.toasts.map((toast) => redactor.redact(toast)),
       dialogs: observation.semantic.dialogs.map((dialog) => redactor.redact(dialog)),
     },
     tabs: observation.tabs.map((tab) => ({
       ...tab,
+      handle: redactor.redact(tab.handle),
       url: redactor.redact(tab.url),
       title: redactor.redact(tab.title),
     })),
     elements: observation.elements.map((element) => {
       const copy = { ...element };
+      copy.ref = redactor.redact(copy.ref);
+      copy.role = redactor.redact(copy.role);
       copy.text = redactor.redact(copy.text);
       if (copy.name !== undefined) copy.name = redactor.redact(copy.name);
       if (copy.placeholder !== undefined) copy.placeholder = redactor.redact(copy.placeholder);

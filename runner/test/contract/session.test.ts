@@ -159,6 +159,42 @@ describe('会话帧契约（详设 3.1 / 3.2 / 4.5）', () => {
     }
   });
 
+  it('预置凭据仅替换标记步骤，且组结束后普通动作不能使用该凭据', async () => {
+    const { channel, executor, controller } = create();
+    await controller.handle(serverFrame('session.start', sessionStart()));
+    executor.observation = makeObservation({ title: SECRET });
+    channel.clearSent();
+    await controller.handle(serverFrame('initial_actions.execute', {
+      sessionId: SESSION_ID, presetSource: 'project',
+      credentialGrant: { expiresAt: '2026-11-28T00:01:00.000Z', credentials: { qa: SECRET } },
+      steps: [
+        { action: 'fill', params: { value: '{{qa}}' } },
+        { action: 'fill', credentialAlias: 'qa', params: { value: '{{qa}}' } },
+      ],
+    }));
+    assert.deepEqual(executor.calls.map(({ params }) => params.value), ['{{qa}}', SECRET]);
+    assert.equal(channel.last()?.type, 'initial_actions.result');
+    assert.equal(JSON.stringify(channel.sent()).includes(SECRET), false);
+    await controller.handle(serverFrame('action.execute', {
+      sessionId: SESSION_ID, budgetSeq: 1, action: 'fill', params: { value: '{{qa}}' },
+    }));
+    assert.equal(executor.calls.at(-1)?.params.value, '{{qa}}');
+  });
+
+  it('预置授权包含未引用别名时整组拒收', async () => {
+    const { channel, executor, controller } = create();
+    await controller.handle(serverFrame('session.start', sessionStart()));
+    await controller.handle(serverFrame('initial_actions.execute', {
+      sessionId: SESSION_ID, presetSource: 'project',
+      credentialGrant: { expiresAt: '2026-11-28T00:01:00.000Z', credentials: { qa: SECRET, other: 'fixture' } },
+      steps: [{ action: 'fill', credentialAlias: 'qa', params: { value: '{{qa}}' } }],
+    }));
+    assert.equal(executor.calls.length, 0);
+    const frame = channel.last();
+    assert.equal(frame?.type, 'initial_actions.result');
+    if (frame?.type === 'initial_actions.result') assert.deepEqual(frame.payload.stepResults, []);
+  });
+
   it('预置动作通道越界导航被 Runner 防御性拒收', async () => {
     const { channel, executor, controller } = create();
     await controller.handle(serverFrame('session.start', sessionStart()));
