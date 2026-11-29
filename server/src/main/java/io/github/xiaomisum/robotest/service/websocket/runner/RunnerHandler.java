@@ -1,6 +1,5 @@
 package io.github.xiaomisum.robotest.service.websocket.runner;
 
-import io.github.xiaomisum.robotest.framework.config.RunnerProperties;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
@@ -29,13 +28,10 @@ public class RunnerHandler extends TextWebSocketHandler {
     private static final String NO_CREDENTIAL_MESSAGE = "invalid registration frame";
     private static final String MODE_MISMATCH_MESSAGE = "credential mode mismatch";
 
-    private final RunnerProperties properties;
     private final RunnerInstanceService service;
     private final RunnerConnectionRegistry registry;
 
-    public RunnerHandler(RunnerProperties properties, RunnerInstanceService service,
-                         RunnerConnectionRegistry registry) {
-        this.properties = properties;
+    public RunnerHandler(RunnerInstanceService service, RunnerConnectionRegistry registry) {
         this.service = service;
         this.registry = registry;
     }
@@ -91,7 +87,8 @@ public class RunnerHandler extends TextWebSocketHandler {
             close(session, CloseStatus.POLICY_VIOLATION);
             return;
         }
-        if (!properties.getProtocolVersion().equals(frame.protocolVersion())) {
+        if (!RunnerConstants.CONTROL_PROTOCOL_VERSION.equals(frame.protocolVersion())
+                && !RunnerConstants.BATCH_PROTOCOL_VERSION.equals(frame.protocolVersion())) {
             sendError(session, RunnerConstants.ERROR_PROTOCOL_VERSION, "unsupported protocol version");
             close(session, CloseStatus.POLICY_VIOLATION);
             return;
@@ -104,7 +101,7 @@ public class RunnerHandler extends TextWebSocketHandler {
             close(session, CloseStatus.POLICY_VIOLATION);
             return;
         }
-        registry.register(runnerId, identity, session);
+        registry.register(runnerId, identity, frame.protocolVersion(), session);
         session.getAttributes().put(RUNNER_ID_ATTRIBUTE, runnerId);
         session.getAttributes().put(REGISTERED_ATTRIBUTE, Boolean.TRUE);
         RunnerInstanceService.RegisteredRunner value = registered.get();

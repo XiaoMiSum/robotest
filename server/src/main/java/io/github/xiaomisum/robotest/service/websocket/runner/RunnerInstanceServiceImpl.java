@@ -136,7 +136,7 @@ public class RunnerInstanceServiceImpl implements RunnerInstanceService {
 
         for (AiRunnerInstance candidate : instanceMapper.listOnlineByMode(
                 RunnerConstants.MODE_CLI, null, heartbeatAfter)) {
-            if (!connectionRegistry.isActive(candidate.getRunnerId())
+            if (!connectionRegistry.isBatchCapable(candidate.getRunnerId())
                     || !isAdmittedFor(candidate.getRunnerId(), command, now)) {
                 continue;
             }
@@ -152,7 +152,7 @@ public class RunnerInstanceServiceImpl implements RunnerInstanceService {
         if (command.submitterId() != null) {
             for (AiRunnerInstance candidate : instanceMapper.listOnlineByMode(
                     RunnerConstants.MODE_DESKTOP_HOSTED, command.submitterId(), heartbeatAfter)) {
-                if (!connectionRegistry.isActive(candidate.getRunnerId())) {
+                if (!connectionRegistry.isBatchCapable(candidate.getRunnerId())) {
                     continue;
                 }
                 dispatchableOnline++;
@@ -184,7 +184,7 @@ public class RunnerInstanceServiceImpl implements RunnerInstanceService {
         if (hasTrustDomain()) {
             for (AiRunnerInstance candidate : instanceMapper.listOnlineByMode(
                     RunnerConstants.MODE_CLI, null, heartbeatAfter)) {
-                if (!connectionRegistry.isActive(candidate.getRunnerId())
+                if (!connectionRegistry.isBatchCapable(candidate.getRunnerId())
                         || admissionMapper.countAnyValid(candidate.getRunnerId(),
                         properties.getTrustDomain(), now) == 0) {
                     continue;
@@ -202,7 +202,7 @@ public class RunnerInstanceServiceImpl implements RunnerInstanceService {
         if (submitterId != null) {
             for (AiRunnerInstance candidate : instanceMapper.listOnlineByMode(
                     RunnerConstants.MODE_DESKTOP_HOSTED, submitterId, heartbeatAfter)) {
-                if (!connectionRegistry.isActive(candidate.getRunnerId())) {
+                if (!connectionRegistry.isBatchCapable(candidate.getRunnerId())) {
                     continue;
                 }
                 if (isIdle(candidate, now)) {

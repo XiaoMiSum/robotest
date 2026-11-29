@@ -26,6 +26,8 @@ public final class RunnerConstants {
     public static final String FRAME_ERROR = "error";
 
     public static final String ERROR_PROTOCOL_VERSION = "PROTOCOL_VERSION";
+    public static final String CONTROL_PROTOCOL_VERSION = "v1";
+    public static final String BATCH_PROTOCOL_VERSION = "v2";
     public static final String ERROR_WS_PROTOCOL_INVALID = "WS_PROTOCOL_INVALID";
 
     /** Runner 侧实例标识上限（详设 2.3 varchar(64)） */

@@ -1,9 +1,10 @@
 package io.github.xiaomisum.robotest.service.websocket.runner;
 
-import io.github.xiaomisum.robotest.framework.config.RunnerProperties;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -32,8 +33,6 @@ import static org.mockito.Mockito.when;
 class RunnerHandlerTest {
 
     @Mock
-    private RunnerProperties properties;
-    @Mock
     private RunnerInstanceService service;
     @Mock
     private RunnerConnectionRegistry registry;
@@ -43,7 +42,7 @@ class RunnerHandlerTest {
 
     @BeforeEach
     void setUp() {
-        handler = new RunnerHandler(properties, service, registry);
+        handler = new RunnerHandler(service, registry);
         cliIdentity = new RunnerIdentity("sharedKey", RunnerConstants.MODE_CLI, null, "shared");
     }
 
@@ -59,7 +58,7 @@ class RunnerHandlerTest {
         verify(service, never()).register(any(), any(), any());
         verify(session).close(CloseStatus.POLICY_VIOLATION);
         verify(session, never()).sendMessage(any());
-        verify(registry, never()).register(any(), any(), any());
+        verify(registry, never()).register(any(), any(), any(), any());
     }
 
     @Test
@@ -67,10 +66,9 @@ class RunnerHandlerTest {
         WebSocketSession session = session("session-2");
         session.getAttributes().put(RunnerHandshakeInterceptor.IDENTITY_ATTRIBUTE, cliIdentity);
         handler.afterConnectionEstablished(session);
-        when(properties.getProtocolVersion()).thenReturn("v1");
 
         handler.handleTextMessage(session, new TextMessage(frame("register",
-                "{\"mode\":\"cli\",\"protocolVersion\":\"v2\",\"runnerId\":\"runner-1\"}")));
+                "{\"mode\":\"cli\",\"protocolVersion\":\"v3\",\"runnerId\":\"runner-1\"}")));
 
         ArgumentCaptor<WebSocketMessage<?>> sent = ArgumentCaptor.forClass(WebSocketMessage.class);
         verify(session).sendMessage(sent.capture());
@@ -80,25 +78,26 @@ class RunnerHandlerTest {
         verify(session).close(CloseStatus.POLICY_VIOLATION);
     }
 
-    @Test
-    void validRegister_sendsAckAndRegistersConnection() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"v1", "v2"})
+    void validRegister_sendsAckAndRegistersConnection(String version) throws Exception {
         WebSocketSession session = session("session-3");
         session.getAttributes().put(RunnerHandshakeInterceptor.IDENTITY_ATTRIBUTE, cliIdentity);
         handler.afterConnectionEstablished(session);
-        when(properties.getProtocolVersion()).thenReturn("v1");
-        when(service.register("runner-1", cliIdentity, "v1")).thenReturn(Optional.of(
-                new RunnerInstanceService.RegisteredRunner("runner-1", RunnerConstants.MODE_CLI, null, "v1")));
+        when(service.register("runner-1", cliIdentity, version)).thenReturn(Optional.of(
+                new RunnerInstanceService.RegisteredRunner("runner-1", RunnerConstants.MODE_CLI, null, version)));
 
         handler.handleTextMessage(session, new TextMessage(frame("register",
-                "{\"mode\":\"cli\",\"protocolVersion\":\"v1\",\"runnerId\":\"runner-1\"}")));
+                "{\"mode\":\"cli\",\"protocolVersion\":\"%s\",\"runnerId\":\"runner-1\"}".formatted(version))));
 
-        verify(registry).register("runner-1", cliIdentity, session);
+        verify(registry).register("runner-1", cliIdentity, version, session);
         ArgumentCaptor<WebSocketMessage<?>> sent = ArgumentCaptor.forClass(WebSocketMessage.class);
         verify(session).sendMessage(sent.capture());
         String payload = ((TextMessage) sent.getValue()).getPayload();
         assertTrue(payload.contains(RunnerConstants.FRAME_REGISTER_ACK));
         assertTrue(payload.contains("runner-1"));
         assertTrue(payload.contains("\"owner\":null"));
+        assertTrue(payload.contains("\"protocolVersion\":\"" + version + "\""));
     }
 
     @Test
@@ -123,7 +122,6 @@ class RunnerHandlerTest {
         WebSocketSession session = session("session-5");
         session.getAttributes().put(RunnerHandshakeInterceptor.IDENTITY_ATTRIBUTE, cliIdentity);
         handler.afterConnectionEstablished(session);
-        when(properties.getProtocolVersion()).thenReturn("v1");
         when(service.register("runner-1", cliIdentity, "v1")).thenReturn(Optional.of(
                 new RunnerInstanceService.RegisteredRunner("runner-1", RunnerConstants.MODE_CLI, null, "v1")));
         handler.handleTextMessage(session, new TextMessage(frame("register",
@@ -181,7 +179,7 @@ class RunnerHandlerTest {
         WebSocketSession session = session("session-8");
         handler.afterConnectionEstablished(session);
         verify(session).close(CloseStatus.POLICY_VIOLATION);
-        verify(registry, never()).register(any(), any(), any());
+        verify(registry, never()).register(any(), any(), any(), any());
     }
 
     private static String frame(String type, String payloadJson) {

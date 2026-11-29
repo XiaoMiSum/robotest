@@ -131,7 +131,7 @@ class RunnerInstanceServiceImplTest {
         AiRunnerInstance cli = instance("cli-1", RunnerConstants.MODE_CLI, null, null, null, LocalDateTime.now());
         when(instanceMapper.listOnlineByMode(eq(RunnerConstants.MODE_CLI), eq(null), any()))
                 .thenReturn(List.of(cli));
-        when(connectionRegistry.isActive("cli-1")).thenReturn(true);
+        when(connectionRegistry.isBatchCapable("cli-1")).thenReturn(true);
         when(admissionMapper.countValid(eq("cli-1"), eq(envId), eq("readonly"), anyString(), any()))
                 .thenReturn(1L);
         when(instanceMapper.tryAcquire(eq("cli-1"), eq(RunnerConstants.MODE_CLI), eq(null),
@@ -154,10 +154,10 @@ class RunnerInstanceServiceImplTest {
                 submitter, null, null, LocalDateTime.now());
         when(instanceMapper.listOnlineByMode(eq(RunnerConstants.MODE_CLI), eq(null), any()))
                 .thenReturn(List.of(cli));
-        when(connectionRegistry.isActive("cli-1")).thenReturn(true);
+        when(connectionRegistry.isBatchCapable("cli-1")).thenReturn(true);
         when(instanceMapper.listOnlineByMode(eq(RunnerConstants.MODE_DESKTOP_HOSTED), eq(submitter), any()))
                 .thenReturn(List.of(dedicated));
-        when(connectionRegistry.isActive("desk-1")).thenReturn(true);
+        when(connectionRegistry.isBatchCapable("desk-1")).thenReturn(true);
         when(instanceMapper.tryAcquire(eq("desk-1"), eq(RunnerConstants.MODE_DESKTOP_HOSTED),
                 eq(submitter), eq(taskId), any(), any())).thenReturn(true);
 
@@ -188,7 +188,7 @@ class RunnerInstanceServiceImplTest {
                 UUID.randomUUID(), LocalDateTime.now().plusMinutes(1), LocalDateTime.now());
         when(instanceMapper.listOnlineByMode(eq(RunnerConstants.MODE_CLI), eq(null), any()))
                 .thenReturn(List.of(busy));
-        when(connectionRegistry.isActive("cli-1")).thenReturn(true);
+        when(connectionRegistry.isBatchCapable("cli-1")).thenReturn(true);
         when(admissionMapper.countValid(eq("cli-1"), eq(envId), eq("readonly"), anyString(), any()))
                 .thenReturn(1L);
         when(instanceMapper.listOnlineByMode(eq(RunnerConstants.MODE_DESKTOP_HOSTED), eq(submitter), any()))
@@ -207,7 +207,7 @@ class RunnerInstanceServiceImplTest {
         AiRunnerInstance cli = instance("cli-1", RunnerConstants.MODE_CLI, null, null, null, LocalDateTime.now());
         when(instanceMapper.listOnlineByMode(eq(RunnerConstants.MODE_CLI), eq(null), any()))
                 .thenReturn(List.of(cli));
-        when(connectionRegistry.isActive("cli-1")).thenReturn(false);
+        when(connectionRegistry.isBatchCapable("cli-1")).thenReturn(false);
         when(instanceMapper.listOnlineByMode(eq(RunnerConstants.MODE_DESKTOP_HOSTED), eq(submitter), any()))
                 .thenReturn(List.of());
 
@@ -229,13 +229,13 @@ class RunnerInstanceServiceImplTest {
                 submitter, null, null, LocalDateTime.now());
         when(instanceMapper.listOnlineByMode(eq(RunnerConstants.MODE_CLI), eq(null), any()))
                 .thenReturn(List.of(cliIdle, cliBusy, cliInactive));
-        when(connectionRegistry.isActive("cli-1")).thenReturn(true);
-        when(connectionRegistry.isActive("cli-2")).thenReturn(true);
-        when(connectionRegistry.isActive("cli-3")).thenReturn(false);
+        when(connectionRegistry.isBatchCapable("cli-1")).thenReturn(true);
+        when(connectionRegistry.isBatchCapable("cli-2")).thenReturn(true);
+        when(connectionRegistry.isBatchCapable("cli-3")).thenReturn(false);
         when(admissionMapper.countAnyValid(anyString(), anyString(), any())).thenReturn(1L);
         when(instanceMapper.listOnlineByMode(eq(RunnerConstants.MODE_DESKTOP_HOSTED), eq(submitter), any()))
                 .thenReturn(List.of(dedicated));
-        when(connectionRegistry.isActive("desk-1")).thenReturn(true);
+        when(connectionRegistry.isBatchCapable("desk-1")).thenReturn(true);
 
         RunnerPrecheckSnapshotDTO snapshot = service.precheck(submitter);
 
@@ -256,7 +256,7 @@ class RunnerInstanceServiceImplTest {
         assertEquals(0, snapshot.getCount());
         assertEquals(null, snapshot.getPreferred());
         verify(instanceMapper, never()).listOnlineByMode(anyString(), any(), any());
-        verify(connectionRegistry, never()).isActive("cli-1");
+        verify(connectionRegistry, never()).isBatchCapable("cli-1");
     }
 
     @Test

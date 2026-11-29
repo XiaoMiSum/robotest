@@ -110,7 +110,6 @@ robotest:
     # V1 单节点保护；显式声明多节点时启动失败
     multi-node: ${RUNNER_MULTI_NODE:false}
     # 当前支持的协议版本
-    protocol-version: ${RUNNER_PROTOCOL_VERSION:v1}
 #################### 框架相关配置 ####################
 
 springdoc:
@@ -196,5 +195,4 @@ mybatis-plus:
       logic-delete-value: true
       logic-not-delete-value: false
   mapper-locations: classpath*:mapper/*.xml
-
 

@@ -20,8 +20,8 @@ public class RunnerConnectionRegistry {
     private final ConcurrentMap<String, Connection> connections = new ConcurrentHashMap<>();
 
     /** 注册当前连接；同 runner_id 的旧连接立即关闭，但不在此改写数据库状态。 */
-    public void register(String runnerId, RunnerIdentity identity, WebSocketSession session) {
-        Connection next = new Connection(runnerId, session.getId(), identity, session);
+    public void register(String runnerId, RunnerIdentity identity, String protocolVersion, WebSocketSession session) {
+        Connection next = new Connection(runnerId, session.getId(), identity, protocolVersion, session);
         Connection previous = connections.put(runnerId, next);
         if (previous != null && !previous.sessionId().equals(session.getId()) && previous.session().isOpen()) {
             try {
@@ -48,6 +48,12 @@ public class RunnerConnectionRegistry {
         return current != null && current.session().isOpen();
     }
 
+    public boolean isBatchCapable(String runnerId) {
+        Connection current = connections.get(runnerId);
+        return current != null && RunnerConstants.BATCH_PROTOCOL_VERSION.equals(current.protocolVersion())
+                && current.session().isOpen();
+    }
+
     /** 仅当 sessionId 与当前连接一致时才摘除，返回 true 的调用方才允许触发 offline。 */
     public boolean removeIfCurrent(String runnerId, String sessionId) {
         Connection current = connections.get(runnerId);
@@ -57,7 +63,7 @@ public class RunnerConnectionRegistry {
         return connections.remove(runnerId, current);
     }
 
-    private record Connection(String runnerId, String sessionId, RunnerIdentity identity,
+    private record Connection(String runnerId, String sessionId, RunnerIdentity identity, String protocolVersion,
                               WebSocketSession session) {
     }
 }

@@ -24,32 +24,35 @@ class RunnerConnectionRegistryTest {
     @Test
     void register_thenCurrentSessionIsActive() {
         WebSocketSession session = session("session-1", true);
-        registry.register("runner-1", identity, session);
+        registry.register("runner-1", identity, "v1", session);
 
         assertTrue(registry.isCurrent("runner-1", "session-1"));
         assertTrue(registry.isActive("runner-1"));
+        assertFalse(registry.isBatchCapable("runner-1"));
         assertTrue(registry.currentSession("runner-1").isPresent());
     }
 
     @Test
     void removeIfCurrent_wrongSessionId_keepsCurrentConnection() {
         WebSocketSession session = session("session-1", true);
-        registry.register("runner-1", identity, session);
+        registry.register("runner-1", identity, "v2", session);
 
         assertFalse(registry.removeIfCurrent("runner-1", "old-session"));
         assertTrue(registry.isCurrent("runner-1", "session-1"), "旧 sessionId 不能摘除当前连接");
+        assertTrue(registry.isBatchCapable("runner-1"));
     }
 
     @Test
     void registerReplacement_closesOldSession_butOldCloseCallbackCannotOfflineNewOne() throws Exception {
         WebSocketSession oldSession = session("old-session", true);
         WebSocketSession newSession = session("new-session", true);
-        registry.register("runner-1", identity, oldSession);
-        registry.register("runner-1", identity, newSession);
+        registry.register("runner-1", identity, "v2", oldSession);
+        registry.register("runner-1", identity, "v1", newSession);
 
         verify(oldSession).close(any(CloseStatus.class));
         assertFalse(registry.removeIfCurrent("runner-1", "old-session"));
         assertTrue(registry.isCurrent("runner-1", "new-session"));
+        assertFalse(registry.isBatchCapable("runner-1"));
         assertTrue(registry.removeIfCurrent("runner-1", "new-session"));
         assertFalse(registry.isActive("runner-1"));
     }
@@ -58,8 +61,9 @@ class RunnerConnectionRegistryTest {
     void register_closedOldSession_isNotClosedAgain() throws Exception {
         WebSocketSession oldSession = session("old-session", false);
         WebSocketSession newSession = session("new-session", true);
-        registry.register("runner-1", identity, oldSession);
-        registry.register("runner-1", identity, newSession);
+        registry.register("runner-1", identity, "v2", oldSession);
+        assertFalse(registry.isBatchCapable("runner-1"));
+        registry.register("runner-1", identity, "v2", newSession);
 
         verify(oldSession, never()).close(any(CloseStatus.class));
     }

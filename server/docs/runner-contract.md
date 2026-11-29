@@ -49,6 +49,8 @@
 
 统一信封：文本帧 JSON `{ "type": string, "payload": object, "ts": ISO-8601 UTC }`。
 
+注册接受 `v1` 和 `v2`，两个版本均可保持控制连接。批次预检与分派仅统计当前连接协商为 `v2` 的实例；批次提交仍受执行能力硬闸约束。协议版本由实现固定，旧 `RUNNER_PROTOCOL_VERSION` 不再参与协商。
+
 ### 4.1 服务端 ← Runner
 
 | type | payload | WP-3.1 行为 |
@@ -131,7 +133,6 @@
 | `robotest.runner.heartbeat-timeout-seconds` | `RUNNER_HEARTBEAT_TIMEOUT_SECONDS` | `60` | 失活阈值 |
 | `robotest.runner.sweep-interval-ms` | `RUNNER_SWEEP_INTERVAL_MS` | `15000` | 租约 / 心跳清扫周期 |
 | `robotest.runner.multi-node` | `RUNNER_MULTI_NODE` | `false` | 显式声明多节点部署；启动时保护性失败 |
-| `robotest.runner.protocol-version` | `RUNNER_PROTOCOL_VERSION` | `v1` | 服务端支持的协议版本；不兼容回 `PROTOCOL_VERSION` |
 
 ## 8. 实现状态（WP-3.1 已实现 / 待办）
 

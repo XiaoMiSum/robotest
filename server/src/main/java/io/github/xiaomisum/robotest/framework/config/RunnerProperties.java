@@ -38,9 +38,6 @@ public class RunnerProperties {
     /** V1 单节点保护；显式声明多节点时启动失败 */
     private boolean multiNode = false;
 
-    /** 当前服务端支持的协议版本 */
-    private String protocolVersion = "v1";
-
     public String[] allowedOriginsArray() {
         return allowedOrigins.toArray(String[]::new);
     }
