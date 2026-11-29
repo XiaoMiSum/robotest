@@ -233,7 +233,7 @@ X-Runner-Request-Id: 18dac53e-03ed-4bb3-84c5-451610c231bf
 * 定位解析顺序（`ref_hint`）：可见文本精确匹配 → placeholder 匹配 → 简易选择器（限定 `data-testid` / `name` / `id` 属性）；多命中或零命中 → `failedStep` + `not_found`，服务端将批次置 `aborted`（`abort_meta.reason=preset_failed`）并写明第几步。
 * 每次请求只回一帧最终 `initial_actions.result`。`stepResults[]` 按执行顺序记录实际执行的步骤，最多 20 条；每项包含从 0 开始的 `stepIndex`、`ok`，失败项包含 `reasonCode`，有观察时可附脱敏的 `observationSummary: {frameId, title, truncated}`（`title` 最多 256 字符）。顶层 `observation` 仍可携带最后一步的脱敏观察。全部成功时逐步结果覆盖整组；执行中失败时失败项为最后一项，顶层 `failedStep` 和 `reasonCode` 与该项一致。执行前整组校验拒绝时 `stepResults=[]`，`failedStep` 指向校验失败位置。`failedStep` 为从 0 开始的索引；界面展示时加 1。未执行项不得出现在逐步结果里。
 * 服务端校验结果与本次下发的步序一致后，按实际执行项写预置动作轨迹（阶段为 `precondition`）；缺失或不一致的回执不得推进到用例执行。预置 `select` 的 `params.value` 为非空白选项值，按原值精确选择，不用标签或第一项替代。
-* 账号型 `fill` 步骤携带 `credentialAlias`，`params.value` 为该别名的 `{{别名}}` 占位符；普通文本不做替换。组级 `credentialGrant` 仅含本组引用别名，最长 10 分钟且不超过批次截止时间；Runner 在整组预检时拒绝缺少、过期或多授的授权，并在每次使用前检查到期。组结束、拒绝、会话结束、断连或到期均清除组级凭据映射。用于观察脱敏的遮罩信息可保留至会话结束，不可用于凭据注入。
+* 账号型 `fill` 步骤携带 `credentialAlias`，`params.value` 为该别名的 `{{别名}}` 占位符；普通文本不做替换。组级 `credentialGrant` 仅含本组引用别名，最长 10 分钟且不超过批次截止时间；Runner 在整组预检时拒绝缺少、过期或多授的授权，并在每次使用前检查到期。若授权在组执行期间到期，下一个需要凭据的步骤不执行，顶层回 `timeout` 并指向该步，`stepResults` 只含此前已执行的步骤。组结束、拒绝、会话结束、断连或到期均清除组级凭据映射。用于观察脱敏的遮罩信息可保留至会话结束，不可用于凭据注入。
 
 ### 4.7 护栏汇总（Runner 侧落地）
 
@@ -316,3 +316,4 @@ X-Runner-Request-Id: 18dac53e-03ed-4bb3-84c5-451610c231bf
 | V1.0 | 2026-11-29 | 定义独立签名的会话启动令牌和限范围截图上传授权（3.2、3.3）。 |
 | V1.0 | 2026-11-29 | 明确预置动作单次最终回执、逐步结果和选项值语义（3.2、4.6）。 |
 | V1.0 | 2026-11-29 | 定义独立的批次预置凭据授权（3.2、4.6）。 |
+| V1.0 | 2026-11-29 | 明确预置授权执行中到期的回执与轨迹边界（4.6）。 |
