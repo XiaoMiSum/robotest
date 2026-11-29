@@ -197,9 +197,8 @@ class AiPromptAdminServiceTest {
 
         List<AiPromptListItemRespDTO> list = service.list();
 
-        // 登记场景 7 个（用例补全与级别推荐合并为 case_optimize，含脑图生成用例 mindmap_case_generation
-        // 与 AI 评审规划用例 review_case_review），自定义行只覆盖导入
-        assertEquals(7, list.size());
+        // 登记场景 9 个：原 7 个加 UI 步进的决策 / 判定两场景；自定义行只覆盖导入
+        assertEquals(9, list.size());
         AiPromptListItemRespDTO importItem = list.stream()
             .filter(item -> "requirement_import".equals(item.getScene()))
                 .findFirst().orElseThrow();
@@ -215,7 +214,7 @@ class AiPromptAdminServiceTest {
 
         List<AiPromptListItemRespDTO> list = service.list();
 
-        assertEquals(7, list.size());
+        assertEquals(9, list.size());
         AiPromptListItemRespDTO importItem = list.stream()
                 .filter(item -> "requirement_import".equals(item.getScene()))
                 .findFirst().orElseThrow();

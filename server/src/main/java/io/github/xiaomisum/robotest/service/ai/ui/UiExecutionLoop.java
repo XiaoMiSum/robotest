@@ -1,0 +1,607 @@
+package io.github.xiaomisum.robotest.service.ai.ui;
+
+import io.github.xiaomisum.robotest.framework.common.Constants;
+import io.github.xiaomisum.robotest.framework.common.ErrorCodeConstants;
+import io.github.xiaomisum.robotest.model.entity.ai.AiModelConfig;
+import io.github.xiaomisum.robotest.model.entity.ai.AiTask;
+import io.github.xiaomisum.robotest.model.entity.ai.AiTaskExecution;
+import io.github.xiaomisum.robotest.repository.ai.AiModelConfigMapper;
+import io.github.xiaomisum.robotest.repository.ai.AiTaskExecutionMapper;
+import io.github.xiaomisum.robotest.service.ai.config.AiChatMedia;
+import io.github.xiaomisum.robotest.service.ai.task.core.BudgetGuard;
+import io.github.xiaomisum.robotest.service.ai.task.core.ExecutionControl;
+import io.github.xiaomisum.robotest.service.ai.task.core.ExecutionLifecycle;
+import io.github.xiaomisum.robotest.service.ai.task.core.TraceRecorder;
+import io.github.xiaomisum.robotest.service.domain.file.S3StorageService;
+import io.github.xiaomisum.robotest.service.websocket.runner.RunnerActionResult;
+import io.github.xiaomisum.robotest.service.websocket.runner.RunnerBatchSessions;
+import io.github.xiaomisum.robotest.service.websocket.runner.RunnerInstanceService;
+import io.github.xiaomisum.robotest.service.websocket.runner.RunnerObserveResult;
+import jakarta.annotation.Resource;
+import org.springframework.stereotype.Component;
+import xyz.migoo.framework.common.util.JsonUtils;
+
+import java.io.InputStream;
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Deque;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * WP-5.2 独立步进主循环：冻结用例 → 单步决策 → Runner 动作 → 验证取证 → 证据判定 → 回写。
+ * 不复用通用 Agent tool-loop；只复用任务状态、预算护栏、轨迹、取消与失活机制。
+ */
+@Component
+public class UiExecutionLoop {
+
+    private static final int RETRIES = 2;
+    private static final int RECENT_ACTIONS = 8;
+    private static final int CONSECUTIVE_BLOCK_LIMIT = 3;
+    private static final long MAX_BATCH_MILLIS = 4L * 60 * 60 * 1000;
+    private static final Duration ACTION_WAIT = Duration.ofSeconds(30);
+    private static final Duration OBSERVE_WAIT = Duration.ofSeconds(30);
+    private static final String REPAIR_HINT = "仅输出一个 JSON 对象，不要解释、不要代码块。";
+    private static final String VERDICT_REPAIR_HINT =
+            "仅输出一个 JSON 对象，verdict 取 pass/fail/block/skipped，items 逐项引用本次观察序号。";
+
+    @Resource
+    private RunnerBatchSessions sessions;
+    @Resource
+    private ExecutionLifecycle lifecycle;
+    @Resource
+    private RunnerInstanceService instances;
+    @Resource
+    private TraceRecorder traces;
+    @Resource
+    private AiTaskExecutionMapper executionMapper;
+    @Resource
+    private AiModelConfigMapper modelMapper;
+    @Resource
+    private UiStepDecisionClient decisions;
+    @Resource
+    private UiVerdictWritebackService writeback;
+    @Resource
+    private UiActionLogRecorder actionLogs;
+    @Resource
+    private S3StorageService storage;
+    @Resource
+    private BudgetGuard budgetGuard;
+
+    public void run(AiTask task, UUID executionId, RunnerInstanceService.DispatchResult dispatch, Instant deadline) {
+        AiTaskExecution execution = executionMapper.selectById(executionId);
+        if (execution == null || !Constants.AiTaskExecutionStatus.RUNNING.equals(execution.getStatus())) {
+            return;
+        }
+        AiModelConfig model = modelMapper.selectById(execution.getModelId());
+        if (model == null) {
+            finishAbort(task, executionId, dispatch, "model_unavailable",
+                    ErrorCodeConstants.AI_MODEL_NOT_FOUND.code(), "执行模型不可用", Map.of(), 0,
+                    new ExecutionLifecycle.Usage(0, 0, 0, BigDecimal.ZERO, 0));
+            return;
+        }
+        ExecutionControl control = new ExecutionControl(execution, budgetGuard, executionMapper, traces, lifecycle);
+        long started = System.currentTimeMillis();
+        try {
+            Map<String, Object> resultMeta = iterateCases(task, execution, model, dispatch, deadline, control, started);
+            finishSuccess(task, executionId, dispatch, resultMeta, control.usage());
+        } catch (StopSignal stop) {
+            finishAbort(task, executionId, dispatch, stop.reason(), stop.code(), stop.getMessage(),
+                    stop.partialMeta(), stop.actions(), control.usage());
+        } catch (ExecutionControl.InactiveExecutionException e) {
+            finishAbort(task, executionId, dispatch, "inactive", ErrorCodeConstants.AI_TASK_ABORTED_BY_USER.code(),
+                    "执行已失活或中止", Map.of(), 0, control.usage());
+        } catch (ExecutionControl.BudgetExceededException e) {
+            finishAbort(task, executionId, dispatch, "budget_exhausted", ErrorCodeConstants.AI_EXECUTION_FINISHED.code(),
+                    "预算耗尽", Map.of(), 0, control.usage());
+        } catch (RuntimeException e) {
+            finishAbort(task, executionId, dispatch, "execution_error", ErrorCodeConstants.AI_MODEL_CALL_FAILED.code(),
+                    "UI 执行处理器异常", Map.of(), 0, control.usage());
+        }
+    }
+
+    private Map<String, Object> iterateCases(AiTask task, AiTaskExecution execution, AiModelConfig model,
+                                             RunnerInstanceService.DispatchResult dispatch, Instant deadline,
+                                             ExecutionControl control, long started) {
+        UiExecutionInput input = UiExecutionInput.parse(task.getInput());
+        Map<?, ?> frozen = task.getInput().get("frozen") instanceof Map<?, ?> value ? value : Map.of();
+        List<Map<String, Object>> cases = caseNodes(frozen);
+        UiActionPolicy.Config config = UiActionPolicy.config(frozen);
+        Map<String, Object> counts = new LinkedHashMap<>();
+        counts.put(Constants.ExecutionResult.PASS, 0);
+        counts.put(Constants.ExecutionResult.FAIL, 0);
+        counts.put(Constants.ExecutionResult.BLOCK, 0);
+        counts.put(Constants.ExecutionResult.SKIPPED, 0);
+        counts.put(Constants.ExecutionResult.UNTESTED, 0);
+        List<Map<String, Object>> caseResults = new ArrayList<>();
+        int[] actions = {0};
+        int[] consecutive = {0};
+
+        for (Map<String, Object> caseNode : cases) {
+            String nodeId = String.valueOf(caseNode.get("nodeId"));
+            int caseSort = ((Number) caseNode.getOrDefault("sortOrder", 0)).intValue();
+            try {
+                checkStop(task, execution.getId(), input, dispatch, deadline, control, started, actions[0]);
+                String result;
+                try {
+                    result = runCase(task, execution, model, dispatch, frozen, config, input, caseNode, caseSort,
+                            control, actions, deadline, started);
+                } catch (CaseBlockSignal e) {
+                    result = Constants.ExecutionResult.BLOCK;
+                    recordStatus(execution.getId(), "用例阻塞：" + e.getMessage(), detail("block", nodeId, caseSort));
+                }
+                counts.put(result, (Integer) counts.get(result) + 1);
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("nodeId", nodeId);
+                item.put("title", String.valueOf(caseNode.getOrDefault("title", "")));
+                item.put("result", result);
+                caseResults.add(item);
+                consecutive[0] = Constants.ExecutionResult.BLOCK.equals(result) ? consecutive[0] + 1 : 0;
+                if (consecutive[0] >= CONSECUTIVE_BLOCK_LIMIT) {
+                    throw new StopSignal("consecutive_blocked", ErrorCodeConstants.AI_EXECUTION_FINISHED.code(),
+                            "连续 " + CONSECUTIVE_BLOCK_LIMIT + " 条用例阻塞，自动停批", Map.of(), actions[0]);
+                }
+            } catch (StopSignal stop) {
+                Map<String, Object> partial = partialMeta(counts, caseResults, control.usage(), actions[0]);
+                partial.putAll(stop.partialMeta());
+                throw new StopSignal(stop.reason(), stop.code(), stop.getMessage(), partial, stop.actions());
+            }
+        }
+        return partialMeta(counts, caseResults, control.usage(), actions[0]);
+    }
+
+    private String runCase(AiTask task, AiTaskExecution execution, AiModelConfig model,
+                           RunnerInstanceService.DispatchResult dispatch, Map<?, ?> frozen,
+                           UiActionPolicy.Config config, UiExecutionInput input, Map<String, Object> caseNode,
+                           int caseSort, ExecutionControl control, int[] actions, Instant deadline, long started)
+            throws CaseBlockSignal {
+        UUID nodeId = parseUuid(caseNode.get("nodeId"));
+        UUID planId = parseUuid(frozen.get("planId"));
+        String caseContext = buildCaseContext(frozen, caseNode);
+        List<Map<String, Object>> children = children(caseNode);
+        List<String> expectations = titlesOf(children, Constants.NodeType.EXPECTED);
+        List<Map<String, Object>> steps = byType(children, Constants.NodeType.STEP);
+        if (steps.isEmpty()) {
+            steps = syntheticSteps(expectations);
+            recordStatus(execution.getId(), "无步骤用例拆解完成", decomposeDetail(nodeId, caseSort, steps));
+        }
+        if (expectations.isEmpty()) {
+            throw new CaseBlockSignal("missing_expectation");
+        }
+
+        Deque<String> history = new ArrayDeque<>();
+        Map<String, Object> latest = Map.of();
+        String repeatedAction = null;
+        int repeatedFails = 0;
+
+        for (int index = 0; index < steps.size(); index++) {
+            String stepTitle = String.valueOf(steps.get(index).getOrDefault("title", ""));
+            int stepActions = 0;
+            boolean stepDone = false;
+            while (!stepDone) {
+                checkStop(task, execution.getId(), input, dispatch, deadline, control, started, actions[0]);
+                if (stepActions >= input.stepActionLimit()) {
+                    throw new CaseBlockSignal("step_action_limit");
+                }
+                String stepContext = "当前步骤 %d/%d：%s（步级上限 %d，已用 %d）".formatted(index + 1, steps.size(),
+                        clip(stepTitle, 300), input.stepActionLimit(), stepActions);
+                String hints = buildHints(stepActions, input.stepActionLimit(), repeatedAction, repeatedFails);
+                UiStepDecision decision = decide(task, execution, model, caseContext, stepContext,
+                        renderObservation(latest), String.join("\n", history), hints, control);
+                traces.record(execution.getId(), Constants.AiTraceEventType.AI_DECISION, "单步决策",
+                        Map.of("action", decision.action() == null ? "stepDone" : decision.action(),
+                                "params", decision.params()));
+                if (decision.stepDone()) {
+                    stepDone = true;
+                    break;
+                }
+                Map<String, Object> params;
+                try {
+                    params = UiActionPolicy.check(decision, config);
+                } catch (IllegalArgumentException e) {
+                    throw new CaseBlockSignal("invalid_action_params");
+                }
+                if (actions[0] >= input.batchActionLimit()) {
+                    throw new StopSignal("batch_actions_exhausted", ErrorCodeConstants.AI_EXECUTION_FINISHED.code(),
+                            "批次动作数耗尽", Map.of(), actions[0]);
+                }
+                actions[0]++;
+                long budgetSeq = actions[0];
+                RunnerActionResult result;
+                try {
+                    result = sessions.executeAction(dispatch, task.getId(), budgetSeq, decision.action(), params,
+                            ACTION_WAIT);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new StopSignal("interrupted", ErrorCodeConstants.AI_MODEL_CALL_FAILED.code(),
+                            "动作等待被中断", Map.of(), actions[0]);
+                } catch (Exception e) {
+                    throw new StopSignal("runner_unavailable", ErrorCodeConstants.RUNNER_NOT_AVAILABLE.code(),
+                            "Runner 会话不可用或回执无效", Map.of(), actions[0]);
+                }
+                stepActions++;
+                appendAction(task, execution, planId, nodeId, caseSort, "action",
+                        result.ok() ? "action" : "action_failed", decision.action(), params,
+                        result.reasonCode(), result.observation(), result.screenshotRef(), control);
+                recordStatus(execution.getId(), "步骤 " + (index + 1) + " 动作 " + stepActions,
+                        progressDetail(nodeId, caseSort, index + 1, steps.size(), actions[0],
+                                input.batchActionLimit(), result.ok()));
+                latest = result.observation();
+                history.addLast((stepActions) + ". " + decision.action() + " → "
+                        + (result.ok() ? "ok" : clip(String.valueOf(result.reasonCode()), 40)));
+                while (history.size() > RECENT_ACTIONS) {
+                    history.removeFirst();
+                }
+                if (result.ok()) {
+                    repeatedAction = null;
+                    repeatedFails = 0;
+                } else if (decision.action().equals(repeatedAction)) {
+                    repeatedFails++;
+                } else {
+                    repeatedAction = decision.action();
+                    repeatedFails = 1;
+                }
+            }
+        }
+
+        UUID requestId = UUID.randomUUID();
+        RunnerObserveResult observe;
+        try {
+            observe = sessions.observe(dispatch, task.getId(), requestId, "verify", OBSERVE_WAIT);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new StopSignal("interrupted", ErrorCodeConstants.AI_MODEL_CALL_FAILED.code(),
+                    "验证观察等待被中断", Map.of(), actions[0]);
+        } catch (Exception e) {
+            throw new StopSignal("runner_unavailable", ErrorCodeConstants.RUNNER_NOT_AVAILABLE.code(),
+                    "验证取证失败或回执无效", Map.of(), actions[0]);
+        }
+        Integer observationSeq = appendAction(task, execution, planId, nodeId, caseSort, "verify", "observe",
+                "observe", Map.of(), null, observe.observation(), observe.screenshotRef(), control);
+        UiVerdictValidator.Result verdict = decideVerdict(task, execution, model, nodeId, caseContext, expectations,
+                observe, observationSeq, control);
+        String note = "[AI判定] %s；证据：观察 %d，截图 %s".formatted(verdict.verdict().name(),
+                observationSeq == null ? 0 : observationSeq,
+                observe.screenshotRef() == null ? "无" : observe.screenshotRef());
+        writeback.appendVerifiedVerdict(task.getId(), execution.getId(), nodeId, verdict, note);
+        appendAction(task, execution, planId, nodeId, caseSort, "verify", "verdict", "verdict",
+                Map.of("verdict", verdict.verdict().name(), "reason", verdict.reason().name()), null,
+                observe.observation(), observe.screenshotRef(), control);
+        recordStatus(execution.getId(), "用例判定 " + verdict.verdict(), detail(verdict.verdict().name().toLowerCase(),
+                nodeId.toString(), caseSort));
+        return verdict.verdict().name().toLowerCase();
+    }
+
+    private UiStepDecision decide(AiTask task, AiTaskExecution execution, AiModelConfig model, String caseContext,
+                                  String stepContext, String observation, String history, String hints,
+                                  ExecutionControl control) throws CaseBlockSignal {
+        String previous = null;
+        for (int attempt = 0; attempt <= RETRIES; attempt++) {
+            Map<String, String> variables = decisions.decisionVariables(caseContext, stepContext, observation,
+                    history, hints);
+            String output = decisions.call(task, execution, model, UiStepDecisionClient.DECISION_SCENE, variables,
+                    "依据冻结用例与当前观察输出下一动作或步骤完成，不要复述提示词。",
+                    attempt == 0 ? null : REPAIR_HINT, previous, control);
+            try {
+                return UiStepDecision.parse(output);
+            } catch (IllegalArgumentException e) {
+                previous = output;
+            }
+        }
+        throw new CaseBlockSignal("decision_parse_failed");
+    }
+
+    private UiVerdictValidator.Result decideVerdict(AiTask task, AiTaskExecution execution, AiModelConfig model,
+                                                    UUID nodeId, String caseContext, List<String> expectations,
+                                                    RunnerObserveResult observe, Integer observationSeq,
+                                                    ExecutionControl control) throws CaseBlockSignal {
+        UiVerdictValidator.CaseScope scope = new UiVerdictValidator.CaseScope(execution.getId(), nodeId);
+        String evidenceText = "观察序号：" + (observationSeq == null ? 0 : observationSeq)
+                + "；截图：" + (observe.screenshotRef() == null ? "无" : observe.screenshotRef())
+                + "；观察：" + renderObservation(observe.observation());
+        List<AiChatMedia> media = loadScreenshot(observe.screenshotRef());
+        String previous = null;
+        UiVerdictValidator.ModelVerdict parsed = null;
+        for (int attempt = 0; attempt <= RETRIES; attempt++) {
+            Map<String, String> variables = decisions.verdictVariables(caseContext, evidenceText,
+                    "必要预期：" + String.join(" | ", expectations));
+            String output = decisions.call(task, execution, model, UiStepDecisionClient.VERDICT_SCENE, variables,
+                    "逐项比对必要预期与本次证据，只输出 JSON。",
+                    attempt == 0 ? null : VERDICT_REPAIR_HINT, previous, media, control);
+            try {
+                parsed = UiModelVerdict.parse(output);
+                break;
+            } catch (IllegalArgumentException e) {
+                previous = output;
+            }
+        }
+        if (parsed == null) {
+            return new UiVerdictValidator.Result(UiVerdictValidator.Verdict.BLOCK,
+                    UiVerdictValidator.Reason.INVALID_EVIDENCE, List.of());
+        }
+        UiVerdictValidator.Evidence evidence = observationSeq == null || observe.screenshotRef() == null
+                ? null : new UiVerdictValidator.Evidence(observationSeq, observe.screenshotRef());
+        List<UiVerdictValidator.RecordedObservation> recorded = evidence == null ? List.of()
+                : List.of(new UiVerdictValidator.RecordedObservation(scope, UiVerdictValidator.Phase.VERIFY, evidence));
+        return UiVerdictValidator.validate(scope, expectations, parsed, recorded, null);
+    }
+
+    private List<AiChatMedia> loadScreenshot(String ref) {
+        if (ref == null || ref.isBlank()) {
+            return List.of();
+        }
+        try (InputStream in = storage.get(ref)) {
+            return List.of(new AiChatMedia("image/png", in.readNBytes(307_200 + 1)));
+        } catch (Exception e) {
+            return List.of();
+        }
+    }
+
+    private Integer appendAction(AiTask task, AiTaskExecution execution, UUID planId, UUID nodeId, int caseSort,
+                                 String phase, String kind, String action, Map<String, Object> params,
+                                 String reasonCode, Map<String, Object> observation, String screenshotRef,
+                                 ExecutionControl control) {
+        UiActionLogRecorder.Command command = new UiActionLogRecorder.Command(task.getProjectId(), task.getId(),
+                execution.getId(), planId, nodeId, caseSort, phase, kind, action, null, params, reasonCode,
+                observation, screenshotRef, null, null);
+        return actionLogs.append(command);
+    }
+
+    private void checkStop(AiTask task, UUID executionId, UiExecutionInput input,
+                           RunnerInstanceService.DispatchResult dispatch, Instant deadline,
+                           ExecutionControl control, long started, int actions) {
+        if (!lifecycle.isCurrentActive(task.getId(), executionId) || !isActiveExecution(task)) {
+            throw new StopSignal("cancelled", ErrorCodeConstants.AI_TASK_ABORTED_BY_USER.code(), "用户中止或执行失活",
+                    Map.of(), actions);
+        }
+        if (System.currentTimeMillis() - started >= MAX_BATCH_MILLIS || Instant.now().isAfter(deadline)) {
+            throw new StopSignal("timeout", ErrorCodeConstants.AI_EXECUTION_FINISHED.code(), "批次超过 4 小时",
+                    Map.of(), actions);
+        }
+        if (actions >= input.batchActionLimit()) {
+            throw new StopSignal("batch_actions_exhausted", ErrorCodeConstants.AI_EXECUTION_FINISHED.code(),
+                    "批次动作数耗尽", Map.of(), actions);
+        }
+        ExecutionLifecycle.Usage usage = control.usage();
+        if ((long) usage.tokensIn() + usage.tokensOut() >= input.batchTokenLimit()
+                || usage.cost().compareTo(BigDecimal.valueOf(input.batchCostLimit())) >= 0) {
+            throw new StopSignal("budget_exhausted", ErrorCodeConstants.AI_EXECUTION_FINISHED.code(), "批次预算耗尽",
+                    Map.of(), actions);
+        }
+    }
+
+    private boolean isActiveExecution(AiTask task) {
+        return Constants.AiTaskFlowStatus.RUNNING.equals(task.getStatus());
+    }
+
+    private void finishSuccess(AiTask task, UUID executionId, RunnerInstanceService.DispatchResult dispatch,
+                               Map<String, Object> resultMeta, ExecutionLifecycle.Usage usage) {
+        lifecycle.succeed(task.getId(), executionId, List.of(), resultMeta, usage, false);
+        sessions.end(task.getId(), "done");
+        instances.release(dispatch.runnerId(), task.getId());
+    }
+
+    private void finishAbort(AiTask task, UUID executionId, RunnerInstanceService.DispatchResult dispatch,
+                             String reason, int code, String message, Map<String, Object> partial, int actions,
+                             ExecutionLifecycle.Usage usage) {
+        Map<String, Object> abortMeta = new LinkedHashMap<>(partial);
+        abortMeta.put("reason", reason);
+        abortMeta.put("unknownCaseIds", List.of());
+        abortMeta.put("actions", actions);
+        abortMeta.put("tokensIn", usage.tokensIn());
+        abortMeta.put("tokensOut", usage.tokensOut());
+        abortMeta.put("cost", usage.cost());
+        lifecycle.terminateWithAbortMeta(task.getId(), executionId, code, message, abortMeta);
+        sessions.end(task.getId(), "aborted");
+        instances.release(dispatch.runnerId(), task.getId());
+    }
+
+    private void recordStatus(UUID executionId, String summary, Map<String, Object> detail) {
+        traces.record(executionId, Constants.AiTraceEventType.STATUS_CHANGE, summary, detail);
+    }
+
+    private static Map<String, Object> detail(String status, String nodeId, int caseSort) {
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("kind", "ui_progress");
+        detail.put("status", status);
+        detail.put("nodeId", nodeId);
+        detail.put("caseSort", caseSort);
+        return detail;
+    }
+
+    private static Map<String, Object> progressDetail(UUID nodeId, int caseSort, int step, int total,
+                                                      int actions, int actionLimit, boolean ok) {
+        Map<String, Object> detail = detail("running", nodeId.toString(), caseSort);
+        detail.put("step", step);
+        detail.put("stepTotal", total);
+        detail.put("actions", actions);
+        detail.put("actionLimit", actionLimit);
+        detail.put("ok", ok);
+        return detail;
+    }
+
+    private static Map<String, Object> decomposeDetail(UUID nodeId, int caseSort, List<Map<String, Object>> steps) {
+        Map<String, Object> detail = detail("decomposed", nodeId.toString(), caseSort);
+        detail.put("kind", "ui_decompose");
+        detail.put("steps", steps.stream().map(step -> String.valueOf(step.getOrDefault("title", ""))).toList());
+        return detail;
+    }
+
+    private static Map<String, Object> partialMeta(Map<String, Object> counts, List<Map<String, Object>> caseResults,
+                                                   ExecutionLifecycle.Usage usage, int actions) {
+        Map<String, Object> meta = new LinkedHashMap<>();
+        meta.put("counts", new LinkedHashMap<>(counts));
+        meta.put("caseResults", new ArrayList<>(caseResults));
+        meta.put("budget", Map.of("actions", actions, "tokens",
+                (long) usage.tokensIn() + usage.tokensOut(), "cost", usage.cost()));
+        return meta;
+    }
+
+    private static List<Map<String, Object>> caseNodes(Map<?, ?> frozen) {
+        if (!(frozen.get("cases") instanceof List<?> raw)) {
+            return List.of();
+        }
+        List<Map<String, Object>> cases = new ArrayList<>();
+        for (Object value : raw) {
+            if (value instanceof Map<?, ?> map) {
+                cases.add(copy(map));
+            }
+        }
+        cases.sort(Comparator.comparingInt(node -> ((Number) node.getOrDefault("sortOrder", 0)).intValue()));
+        return cases;
+    }
+
+    private static List<Map<String, Object>> children(Map<String, Object> caseNode) {
+        if (!(caseNode.get("children") instanceof List<?> raw)) {
+            return List.of();
+        }
+        List<Map<String, Object>> children = new ArrayList<>();
+        for (Object value : raw) {
+            if (value instanceof Map<?, ?> map) {
+                children.add(copy(map));
+            }
+        }
+        children.sort(Comparator.comparingInt(node -> ((Number) node.getOrDefault("sortOrder", 0)).intValue()));
+        return children;
+    }
+
+    private static List<Map<String, Object>> byType(List<Map<String, Object>> children, String type) {
+        return children.stream().filter(child -> type.equals(child.get("type"))).toList();
+    }
+
+    private static List<String> titlesOf(List<Map<String, Object>> children, String type) {
+        return byType(children, type).stream()
+                .map(child -> clip(String.valueOf(child.getOrDefault("title", "")), 500))
+                .filter(value -> !value.isBlank())
+                .toList();
+    }
+
+    private static List<Map<String, Object>> syntheticSteps(List<String> expectations) {
+        List<Map<String, Object>> steps = new ArrayList<>(expectations.size());
+        for (int i = 0; i < expectations.size(); i++) {
+            steps.add(Map.of("title", "验证：" + expectations.get(i)));
+        }
+        return steps;
+    }
+
+    private static String buildCaseContext(Map<?, ?> frozen, Map<String, Object> caseNode) {
+        StringBuilder text = new StringBuilder();
+        text.append("# 用例：").append(clip(String.valueOf(caseNode.getOrDefault("title", "")), 300)).append('\n');
+        String modulePath = modulePath(frozen, caseNode);
+        if (!modulePath.isBlank()) {
+            text.append("模块锚点：").append(clip(modulePath, 300)).append('\n');
+        }
+        List<Map<String, Object>> children = children(caseNode);
+        appendTitles(text, "前置条件", titlesOf(children, Constants.NodeType.PRECONDITION));
+        appendTitles(text, "步骤", titlesOf(children, Constants.NodeType.STEP));
+        appendTitles(text, "必要预期", titlesOf(children, Constants.NodeType.EXPECTED));
+        return clip(text.toString(), 16 * 1024);
+    }
+
+    private static void appendTitles(StringBuilder target, String heading, List<String> titles) {
+        target.append("## ").append(heading).append('\n');
+        if (titles.isEmpty()) {
+            target.append("- （无）\n");
+            return;
+        }
+        for (String title : titles) {
+            target.append("- ").append(title).append('\n');
+        }
+    }
+
+    private static String modulePath(Map<?, ?> frozen, Map<String, Object> caseNode) {
+        Object documentId = caseNode.get("documentSnapshotId");
+        if (!(frozen.get("modules") instanceof List<?> modules) || documentId == null) {
+            return "";
+        }
+        Map<String, Map<String, Object>> byId = new LinkedHashMap<>();
+        for (Object value : modules) {
+            if (value instanceof Map<?, ?> map && map.get("id") != null) {
+                byId.put(String.valueOf(map.get("id")), copy(map));
+            }
+        }
+        Map<String, Object> current = byId.get(String.valueOf(documentId));
+        Deque<String> names = new ArrayDeque<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        while (current != null && seen.add(String.valueOf(current.get("id")))) {
+            names.addFirst(String.valueOf(current.getOrDefault("name", "")));
+            Object parent = current.get("parentId");
+            current = parent == null ? null : byId.get(String.valueOf(parent));
+        }
+        return String.join(" / ", names);
+    }
+
+    private static String buildHints(int stepActions, int limit, String repeatedAction, int repeatedFails) {
+        List<String> hints = new ArrayList<>();
+        if (limit > 0 && stepActions * 100 >= limit * 80) {
+            hints.add("已使用 80% 步级动作预算，请尽快完成当前步骤。");
+        }
+        if (repeatedFails >= 3) {
+            hints.add("动作 " + repeatedAction + " 连续 3 次失败，请改用不同定位方式或换一种策略。");
+        }
+        return String.join("\n", hints);
+    }
+
+    private static String renderObservation(Map<String, Object> observation) {
+        if (observation == null || observation.isEmpty()) {
+            return "（无最新观察）";
+        }
+        return clip(JsonUtils.toJsonString(observation), 4000);
+    }
+
+    private static String clip(String value, int max) {
+        if (value == null) {
+            return "";
+        }
+        return value.length() <= max ? value : value.substring(0, max) + "…";
+    }
+
+    private static UUID parseUuid(Object value) {
+        if (value == null) {
+            return null;
+        }
+        try {
+            return UUID.fromString(String.valueOf(value));
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    private static Map<String, Object> copy(Map<?, ?> source) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        source.forEach((key, value) -> result.put(String.valueOf(key), value));
+        return result;
+    }
+
+    private static final class CaseBlockSignal extends RuntimeException {
+        CaseBlockSignal(String message) {
+            super(message);
+        }
+    }
+
+    private static final class StopSignal extends RuntimeException {
+        private final String reason;
+        private final int code;
+        private final Map<String, Object> partialMeta;
+        private final int actions;
+
+        StopSignal(String reason, int code, String message, Map<String, Object> partialMeta, int actions) {
+            super(message);
+            this.reason = reason;
+            this.code = code;
+            this.partialMeta = partialMeta;
+            this.actions = actions;
+        }
+
+        String reason() { return reason; }
+        int code() { return code; }
+        Map<String, Object> partialMeta() { return partialMeta; }
+        int actions() { return actions; }
+    }
+}

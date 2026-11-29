@@ -126,6 +126,35 @@ class ExecutionControlTest {
     }
 
     @Test
+    void reserve_rejectsWhenProjectedUsageExceedsBudget_andCommitSettlesOnce() {
+        execution.setBudget(Map.of("maxSteps", 10, "maxTokens", 100, "maxCost", 1));
+        var real = new ExecutionControl(execution, new BudgetGuard(), executionMapper,
+                traceRecorder, executionLifecycle);
+        when(executionLifecycle.isCurrentActive(execution.getTaskId(), execution.getId())).thenReturn(true);
+        when(executionMapper.heartbeat(execution.getId(), 1, 40, 10, new BigDecimal("0.25"))).thenReturn(true);
+
+        var id = real.reserve(60, new BigDecimal("0.5"));
+        assertThrows(ExecutionControl.BudgetExceededException.class,
+                () -> real.reserve(41, BigDecimal.ZERO), "预留额度也计入同一预算账");
+        real.commit(id, 40, 10, new BigDecimal("0.25"));
+
+        assertEquals(1, real.usage().steps());
+        assertEquals(50, real.usage().tokensIn() + real.usage().tokensOut());
+        assertEquals(new BigDecimal("0.25"), real.usage().cost());
+    }
+
+    @Test
+    void release_doesNotCountUsage_orCommitUnknownReservation() {
+        when(executionLifecycle.isCurrentActive(execution.getTaskId(), execution.getId())).thenReturn(true);
+        var id = control.reserve(10, BigDecimal.ZERO);
+        control.release(id);
+
+        assertThrows(IllegalStateException.class, () -> control.commit(id, 5, 5, BigDecimal.ZERO));
+        assertEquals(0, control.usage().steps());
+        assertEquals(0, control.usage().tokensIn() + control.usage().tokensOut());
+    }
+
+    @Test
     void ensureFinishing_inactiveExecution_stopsBeforeCommit() {
         when(executionLifecycle.isCurrentActive(execution.getTaskId(), execution.getId()))
                 .thenReturn(true, false);

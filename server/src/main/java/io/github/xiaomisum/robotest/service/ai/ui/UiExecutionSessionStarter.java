@@ -32,14 +32,17 @@ public class UiExecutionSessionStarter {
     private final RunnerInstanceService instances;
     private final TraceRecorder traces;
     private final UiPresetCredentials credentials;
+    private final UiExecutionLoop loop;
 
     public UiExecutionSessionStarter(RunnerBatchSessions sessions, ExecutionLifecycle lifecycle,
-                                     RunnerInstanceService instances, TraceRecorder traces, UiPresetCredentials credentials) {
+                                     RunnerInstanceService instances, TraceRecorder traces,
+                                     UiPresetCredentials credentials, UiExecutionLoop loop) {
         this.sessions = sessions;
         this.lifecycle = lifecycle;
         this.instances = instances;
         this.traces = traces;
         this.credentials = credentials;
+        this.loop = loop;
     }
 
     @Async
@@ -61,7 +64,9 @@ public class UiExecutionSessionStarter {
         }
         if (failure != null) {
             abortPreset(task.getId(), executionId, dispatch.runnerId(), failure.reason(), failure.message());
+            return;
         }
+        loop.run(task, executionId, dispatch, deadline);
     }
 
     private PresetFailure runPresets(AiTask task, UUID executionId, RunnerInstanceService.DispatchResult dispatch,

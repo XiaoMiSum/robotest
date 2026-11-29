@@ -30,8 +30,9 @@ class UiExecutionSessionStarterTest {
     private final ExecutionLifecycle lifecycle = mock(ExecutionLifecycle.class);
     private final RunnerInstanceService instances = mock(RunnerInstanceService.class);
     private final TraceRecorder traces = mock(TraceRecorder.class);
+    private final UiExecutionLoop loop = mock(UiExecutionLoop.class);
     private final UiExecutionSessionStarter starter = new UiExecutionSessionStarter(sessions, lifecycle, instances, traces,
-            mock(UiPresetCredentials.class));
+            mock(UiPresetCredentials.class), loop);
 
     @Test
     void failedHandshakeTerminatesAndReleasesOnlyItsOwnLeaseEvenWhenAlreadyAborted() {
@@ -58,8 +59,10 @@ class UiExecutionSessionStarterTest {
         Instant deadline = Instant.now().plusSeconds(30);
         when(sessions.start(dispatch, task.getId(), task.getSubmittedBy(), task.getInput(), deadline)).thenReturn(true);
 
-        starter.start(task, UUID.randomUUID(), dispatch, deadline);
+        UUID executionId = UUID.randomUUID();
+        starter.start(task, executionId, dispatch, deadline);
 
+        verify(loop).run(task, executionId, dispatch, deadline);
         verifyNoInteractions(lifecycle, instances);
     }
 

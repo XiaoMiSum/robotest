@@ -12,9 +12,11 @@ import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CompletableFuture;
@@ -105,7 +107,17 @@ public class RunnerBatchSessions {
             throw new IllegalArgumentException("Incomplete frozen Runner input");
         }
         var params = new LinkedHashMap<String, Object>();
-        if (environment.get("execParams") instanceof FtEnvironment.ExecParams config) {
+        Object configured = environment.get("execParams");
+        if (configured instanceof Map<?, ?> config) {
+            if (config.get("viewport") != null) {
+                params.put("viewport", config.get("viewport"));
+            }
+            if (config.get("actionTimeoutMs") instanceof Number timeout) {
+                params.put("actionTimeout", timeout.intValue());
+            }
+            params.put("readOnly", !Boolean.FALSE.equals(config.get("readOnly")));
+            params.put("allowEvaluate", Boolean.TRUE.equals(config.get("allowEvaluate")));
+        } else if (configured instanceof FtEnvironment.ExecParams config) {
             if (config.getViewport() != null) {
                 params.put("viewport", config.getViewport());
             }
@@ -186,6 +198,88 @@ public class RunnerBatchSessions {
         return RunnerPresetResult.parse(result.payload(), steps.size());
     }
 
+    /** 单步动作：仅向当前连接与租约发送，回执按 budgetSeq 一一关联。 */
+    public RunnerActionResult executeAction(RunnerInstanceService.DispatchResult dispatch, UUID taskId,
+                                            long budgetSeq, String action, Map<String, Object> params, Duration timeout)
+            throws IOException, ExecutionException, InterruptedException {
+        if (budgetSeq < 1 || action == null || action.isBlank() || params == null || params.size() > 16) {
+            throw new IllegalArgumentException("Invalid Runner action request");
+        }
+        Session session = requireSession(dispatch, taskId);
+        CompletableFuture<RunnerProtocol.Envelope> wait;
+        synchronized (session.socket) {
+            requireRunnable(session);
+            if (budgetSeq <= session.lastBudgetSeq) {
+                throw new IllegalArgumentException("Budget sequence must increase");
+            }
+            wait = replies.expect(session.runnerId, taskId,
+                    new RunnerReplyKey(session.socket.getId(), session.id, "action.result", null, budgetSeq), timeout);
+            if (!wait.isDone()) {
+                try {
+                    session.lastBudgetSeq = budgetSeq;
+                    session.socket.sendMessage(new TextMessage(RunnerProtocol.frame("action.execute",
+                            Map.of("sessionId", session.id, "action", action, "params", params, "budgetSeq", budgetSeq))));
+                } catch (IOException | RuntimeException e) {
+                    wait.cancel(false);
+                    throw e;
+                }
+            }
+        }
+        return RunnerActionResult.parse(await(session, wait).payload(), budgetSeq);
+    }
+
+    /** 观察取证：verify 理由才允许截图授权关联；requestId 每次唯一。 */
+    public RunnerObserveResult observe(RunnerInstanceService.DispatchResult dispatch, UUID taskId, UUID requestId,
+                                       String reason, Duration timeout)
+            throws IOException, ExecutionException, InterruptedException {
+        if (requestId == null || !("stale".equals(reason) || "verify".equals(reason) || "manual".equals(reason))) {
+            throw new IllegalArgumentException("Invalid Runner observe request");
+        }
+        Session session = requireSession(dispatch, taskId);
+        CompletableFuture<RunnerProtocol.Envelope> wait;
+        synchronized (session.socket) {
+            requireRunnable(session);
+            if (!session.requestIds.add(requestId)) {
+                throw new IllegalArgumentException("Observe request replay");
+            }
+            wait = replies.expect(session.runnerId, taskId,
+                    new RunnerReplyKey(session.socket.getId(), session.id, "observe.result", requestId, null), timeout);
+            if (!wait.isDone()) {
+                try {
+                    session.socket.sendMessage(new TextMessage(RunnerProtocol.frame("observe",
+                            Map.of("sessionId", session.id, "requestId", requestId, "reason", reason))));
+                } catch (IOException | RuntimeException e) {
+                    wait.cancel(false);
+                    throw e;
+                }
+            }
+        }
+        return RunnerObserveResult.parse(await(session, wait).payload(), requestId);
+    }
+
+    private Session requireSession(RunnerInstanceService.DispatchResult dispatch, UUID taskId) {
+        Session session = sessions.get(dispatch.connectionId());
+        if (session == null || !session.taskId.equals(taskId) || !session.runnerId.equals(dispatch.runnerId())) {
+            throw new IllegalStateException("Runner session unavailable");
+        }
+        return session;
+    }
+
+    private void requireRunnable(Session session) {
+        if (!session.ready || !isCurrent(session) || !ownsLease(session)) {
+            throw new IllegalStateException("Runner session unavailable for batch step");
+        }
+    }
+
+    private RunnerProtocol.Envelope await(Session session, CompletableFuture<RunnerProtocol.Envelope> wait)
+            throws InterruptedException, ExecutionException {
+        RunnerProtocol.Envelope result = wait.get();
+        if (!isCurrent(session) || !ownsLease(session)) {
+            throw new IllegalStateException("Runner session lost during batch step");
+        }
+        return result;
+    }
+
     private boolean ownsLease(Session session) {
         var lease = instances.selectByRunnerId(session.runnerId);
         return lease != null && RunnerConstants.STATUS_ONLINE.equals(lease.getStatus())
@@ -251,6 +345,8 @@ public class RunnerBatchSessions {
         final WebSocketSession socket;
         volatile boolean ready;
         boolean presetsSent;
+        long lastBudgetSeq;
+        final Set<UUID> requestIds = new HashSet<>();
 
         Session(String runnerId, UUID taskId, UUID id, WebSocketSession socket) {
             this.runnerId = runnerId;

@@ -111,7 +111,18 @@ public class UiExecutionSupport {
                 .distinct()
                 .toList());
         if (environment.getExecParams() != null) {
-            env.put("execParams", environment.getExecParams());
+            Map<String, Object> params = new LinkedHashMap<>();
+            var source = environment.getExecParams();
+            if (source.getViewport() != null) {
+                params.put("viewport", Map.of("width", source.getViewport().getWidth(),
+                        "height", source.getViewport().getHeight()));
+            }
+            if (source.getActionTimeoutMs() != null) {
+                params.put("actionTimeoutMs", source.getActionTimeoutMs());
+            }
+            params.put("readOnly", !Boolean.FALSE.equals(source.getReadOnly()));
+            params.put("allowEvaluate", Boolean.TRUE.equals(source.getAllowEvaluate()));
+            env.put("execParams", params);
         }
         frozen.put("environment", env);
         frozen.put("presets", uiExecutionPresets.freeze(environment));

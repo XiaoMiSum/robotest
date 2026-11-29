@@ -5,7 +5,10 @@ import io.github.xiaomisum.robotest.model.entity.ai.AiTaskExecution;
 import io.github.xiaomisum.robotest.repository.ai.AiTaskExecutionMapper;
 
 import java.math.BigDecimal;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
 
 /**
  * 单轮执行控制：维护本地计量，并在每次外部调用前后执行活动状态、预算、心跳与轨迹检查。
@@ -24,8 +27,10 @@ public final class ExecutionControl {
     private long tokensIn;
     private long tokensOut;
     private BigDecimal cost;
+    /** 调用前硬预留；只在本控制实例内结算，不产生第二条预算账。 */
+    private final Map<UUID, Reservation> reservations = new LinkedHashMap<>();
 
-    ExecutionControl(AiTaskExecution execution, BudgetGuard budgetGuard,
+    public ExecutionControl(AiTaskExecution execution, BudgetGuard budgetGuard,
             AiTaskExecutionMapper executionMapper, TraceRecorder traceRecorder,
             ExecutionLifecycle executionLifecycle) {
         this.execution = execution;
@@ -44,6 +49,51 @@ public final class ExecutionControl {
     public void beforeCall() {
         ensureActive();
         ensureWithinBudget(steps);
+    }
+
+    /**
+     * 调用前硬预留（UI 步进 4.6）：预留上限参与同一预算账，超限立即拒绝调用。
+     * 预留不写库、不推进步数；结算与释放只影响本执行控制实例。
+     */
+    public UUID reserve(long maxTokens, BigDecimal maxCost) {
+        ensureActive();
+        if (maxTokens < 0 || maxCost == null || maxCost.signum() < 0) {
+            throw new IllegalArgumentException("invalid budget reservation");
+        }
+        long reservedTokens = reservations.values().stream().mapToLong(Reservation::tokens).sum();
+        BigDecimal reservedCost = reservations.values().stream()
+                .map(Reservation::cost).reduce(BigDecimal.ZERO, BigDecimal::add);
+        long projectedTokens = tokensIn + tokensOut + reservedTokens + maxTokens;
+        BigDecimal projectedCost = cost.add(reservedCost).add(maxCost);
+        if (projectedTokens >= limitLong(budget().get("maxTokens"), Long.MAX_VALUE)
+                || projectedCost.compareTo(limitDecimal(budget().get("maxCost"),
+                        BigDecimal.valueOf(Double.MAX_VALUE))) >= 0) {
+            throw new BudgetExceededException();
+        }
+        UUID id = UUID.randomUUID();
+        reservations.put(id, new Reservation(maxTokens, maxCost));
+        return id;
+    }
+
+    /** 实际用量结算：移除预留后按常规调用后口径推进步数、心跳与预算复验。 */
+    public void commit(UUID reservationId, long consumedTokensIn, long consumedTokensOut, BigDecimal consumedCost) {
+        Reservation reservation = reservations.remove(reservationId);
+        if (reservation == null) {
+            throw new IllegalStateException("unknown budget reservation");
+        }
+        afterModelCall(consumedTokensIn, consumedTokensOut, consumedCost);
+    }
+
+    /** 总量口径的结算便捷重载（无法区分输入输出时使用）。 */
+    public void commit(UUID reservationId, long consumedTokens, BigDecimal consumedCost) {
+        commit(reservationId, consumedTokens, 0, consumedCost);
+    }
+
+    /** 调用失败 / 终态竞争：仅释放预留，不计量用量。 */
+    public void release(UUID reservationId) {
+        if (reservationId != null) {
+            reservations.remove(reservationId);
+        }
     }
 
     /** 模型调用只在响应返回后计量一次，并在继续处理输出前完成心跳及预算复验。 */
@@ -146,6 +196,20 @@ public final class ExecutionControl {
 
     private static int clamp(long number) {
         return (int) Math.min(Math.max(number, 0), Integer.MAX_VALUE);
+    }
+
+    private static long limitLong(Object raw, long fallback) {
+        return raw instanceof Number number ? number.longValue() : fallback;
+    }
+
+    private static BigDecimal limitDecimal(Object raw, BigDecimal fallback) {
+        return raw instanceof Number number ? new BigDecimal(number.toString()) : fallback;
+    }
+
+    private record Reservation(long tokens, BigDecimal cost) {
+        private Reservation {
+            Objects.requireNonNull(cost);
+        }
     }
 
     /** 终态竞争 / 执行已被中止：赢家收尾，迟到调用方不得再写汇总与终态（策略层可识别并按需收口）。 */

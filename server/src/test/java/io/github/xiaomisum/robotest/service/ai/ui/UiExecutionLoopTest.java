@@ -1,0 +1,173 @@
+package io.github.xiaomisum.robotest.service.ai.ui;
+
+import io.github.xiaomisum.robotest.framework.common.Constants;
+import io.github.xiaomisum.robotest.framework.common.ErrorCodeConstants;
+import io.github.xiaomisum.robotest.model.entity.ai.AiModelConfig;
+import io.github.xiaomisum.robotest.model.entity.ai.AiTask;
+import io.github.xiaomisum.robotest.model.entity.ai.AiTaskExecution;
+import io.github.xiaomisum.robotest.repository.ai.AiModelConfigMapper;
+import io.github.xiaomisum.robotest.repository.ai.AiTaskExecutionMapper;
+import io.github.xiaomisum.robotest.service.ai.task.core.BudgetGuard;
+import io.github.xiaomisum.robotest.service.ai.task.core.ExecutionControl;
+import io.github.xiaomisum.robotest.service.ai.task.core.ExecutionLifecycle;
+import io.github.xiaomisum.robotest.service.ai.task.core.TraceRecorder;
+import io.github.xiaomisum.robotest.service.domain.file.S3StorageService;
+import io.github.xiaomisum.robotest.service.websocket.runner.RunnerBatchSessions;
+import io.github.xiaomisum.robotest.service.websocket.runner.RunnerInstanceService;
+import io.github.xiaomisum.robotest.service.websocket.runner.RunnerObserveResult;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
+
+import java.io.ByteArrayInputStream;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.LENIENT)
+class UiExecutionLoopTest {
+
+    @Mock private RunnerBatchSessions sessions;
+    @Mock private ExecutionLifecycle lifecycle;
+    @Mock private RunnerInstanceService instances;
+    @Mock private TraceRecorder traces;
+    @Mock private AiTaskExecutionMapper executionMapper;
+    @Mock private AiModelConfigMapper modelMapper;
+    @Mock private UiStepDecisionClient decisions;
+    @Mock private UiVerdictWritebackService writeback;
+    @Mock private UiActionLogRecorder actionLogs;
+    @Mock private S3StorageService storage;
+    @Mock private BudgetGuard budgetGuard;
+    @InjectMocks private UiExecutionLoop loop;
+
+    private AiTask task;
+    private AiTaskExecution execution;
+    private AiModelConfig model;
+    private RunnerInstanceService.DispatchResult dispatch;
+    private UUID nodeId;
+
+    @BeforeEach
+    void setUp() {
+        nodeId = UUID.randomUUID();
+        UUID planId = UUID.randomUUID();
+        UUID environmentId = UUID.randomUUID();
+        task = new AiTask();
+        task.setId(UUID.randomUUID());
+        task.setProjectId(UUID.randomUUID());
+        task.setSubmittedBy(UUID.randomUUID());
+        task.setStatus(Constants.AiTaskFlowStatus.RUNNING);
+        task.setInput(input(planId, environmentId, List.of(caseNode(nodeId, "登录用例", "提示已发送"))));
+
+        execution = new AiTaskExecution();
+        execution.setId(UUID.randomUUID());
+        execution.setTaskId(task.getId());
+        execution.setStatus(Constants.AiTaskExecutionStatus.RUNNING);
+        execution.setModelId(UUID.randomUUID());
+        execution.setBudget(Map.of("maxSteps", 100, "maxTokens", 3_000_000, "maxCost", 50));
+        execution.setSteps(0);
+        execution.setTokensIn(0);
+        execution.setTokensOut(0);
+        execution.setCost(BigDecimal.ZERO);
+
+        model = new AiModelConfig();
+        dispatch = new RunnerInstanceService.DispatchResult("runner", "desktop-hosted", task.getSubmittedBy(),
+                LocalDateTime.now().plusMinutes(30), "connection");
+
+        when(executionMapper.selectById(execution.getId())).thenReturn(execution);
+        when(modelMapper.selectById(execution.getModelId())).thenReturn(model);
+        when(lifecycle.isCurrentActive(task.getId(), execution.getId())).thenReturn(true);
+        when(lifecycle.succeed(any(), any(), any(), any(), any(), anyBoolean())).thenReturn(true);
+        when(lifecycle.terminateWithAbortMeta(any(), any(), anyInt(), anyString(), anyMap())).thenReturn(true);
+        when(executionMapper.heartbeat(any(), anyInt(), anyInt(), anyInt(), any())).thenReturn(true);
+        when(actionLogs.append(any())).thenReturn(1);
+        when(storage.get(anyString())).thenReturn(new ByteArrayInputStream(new byte[0]));
+    }
+
+    @Test
+    void successfulStepVerdictAndWritebackClosesBatch() throws Exception {
+        when(decisions.call(eq(task), eq(execution), eq(model), eq(UiStepDecisionClient.DECISION_SCENE),
+                anyMap(), anyString(), isNull(), isNull(), any(ExecutionControl.class)))
+                .thenReturn("{\"stepDone\":true}");
+        when(decisions.call(eq(task), eq(execution), eq(model), eq(UiStepDecisionClient.VERDICT_SCENE),
+                anyMap(), anyString(), isNull(), isNull(), anyList(), any(ExecutionControl.class)))
+                .thenReturn("""
+                        {"verdict":"pass","items":[{"expectation":"提示已发送","met":true,
+                        "evidence":{"observationSeq":1,"screenshotRef":"ai-ui/a/b.png"}}]}
+                        """);
+        when(sessions.observe(eq(dispatch), eq(task.getId()), any(UUID.class), eq("verify"), any()))
+                .thenAnswer(invocation -> new RunnerObserveResult(invocation.getArgument(2),
+                        Map.of("title", "验证页"), "ai-ui/a/b.png"));
+
+        loop.run(task, execution.getId(), dispatch, Instant.now().plusSeconds(300));
+
+        verify(writeback).appendVerifiedVerdict(eq(task.getId()), eq(execution.getId()), eq(nodeId),
+                argThat(result -> result.verdict() == UiVerdictValidator.Verdict.PASS
+                        && result.reason() == UiVerdictValidator.Reason.EXPECTATIONS_MET),
+                contains("[AI判定] PASS"));
+        verify(lifecycle).succeed(eq(task.getId()), eq(execution.getId()), eq(List.of()),
+                argThat(meta -> meta.containsKey("counts") && meta.containsKey("caseResults")),
+                any(), eq(false));
+        verify(sessions).end(task.getId(), "done");
+        verify(instances).release("runner", task.getId());
+    }
+
+    @Test
+    void threeConsecutiveDecisionBlocksAbortBatch() {
+        task.setInput(input(UUID.randomUUID(), UUID.randomUUID(), List.of(
+                caseNode(UUID.randomUUID(), "A", "预期A"),
+                caseNode(UUID.randomUUID(), "B", "预期B"),
+                caseNode(UUID.randomUUID(), "C", "预期C"))));
+        when(decisions.call(eq(task), eq(execution), eq(model), eq(UiStepDecisionClient.DECISION_SCENE),
+                anyMap(), anyString(), nullable(String.class), nullable(String.class), any(ExecutionControl.class)))
+                .thenReturn("not json");
+
+        loop.run(task, execution.getId(), dispatch, Instant.now().plusSeconds(300));
+
+        verify(lifecycle).terminateWithAbortMeta(eq(task.getId()), eq(execution.getId()),
+                eq(ErrorCodeConstants.AI_EXECUTION_FINISHED.code()), contains("连续 3 条用例阻塞"),
+                argThat(meta -> "consecutive_blocked".equals(meta.get("reason"))));
+        verify(writeback, never()).appendVerifiedVerdict(any(), any(), any(), any(), any());
+        verify(sessions).end(task.getId(), "aborted");
+    }
+
+    private static Map<String, Object> input(UUID planId, UUID environmentId, List<Object> cases) {
+        Map<String, Object> frozen = new LinkedHashMap<>();
+        frozen.put("planId", planId.toString());
+        frozen.put("environment", Map.of("entryOrigins", List.of("http://127.0.0.1:5173"),
+                "execParams", Map.of("readOnly", true)));
+        frozen.put("cases", cases);
+        Map<String, Object> input = new LinkedHashMap<>();
+        input.put("planId", planId.toString());
+        input.put("scope", "all");
+        input.put("snapshotRevision", "rev");
+        input.put("environmentId", environmentId.toString());
+        input.put("stepActionLimit", 50);
+        input.put("batchActionLimit", 500);
+        input.put("batchTokenLimit", 3_000_000);
+        input.put("batchCostLimit", 50);
+        input.put("frozen", frozen);
+        return input;
+    }
+
+    private static Map<String, Object> caseNode(UUID id, String title, String expectation) {
+        return Map.of("nodeId", id.toString(), "title", title, "sortOrder", 0,
+                "children", List.of(
+                        Map.of("nodeId", UUID.randomUUID().toString(), "type", Constants.NodeType.STEP,
+                                "title", "执行动作", "sortOrder", 0),
+                        Map.of("nodeId", UUID.randomUUID().toString(), "type", Constants.NodeType.EXPECTED,
+                                "title", expectation, "sortOrder", 1)));
+    }
+}
