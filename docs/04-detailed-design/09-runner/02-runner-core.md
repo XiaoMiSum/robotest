@@ -65,6 +65,10 @@ Runner **不使用数据库**（无 DB 实体，此为裁剪说明）；仅持�
 
 ### 3.2 帧清单
 
+批次执行要求注册协商 `protocolVersion="v2"`；`v1` 仅保留注册与心跳，不计入可派发容量。`register.ack` 返回本连接接受的版本。
+
+`session.start` 由服务端生成新的 UUID `sessionId`，仅用于关联，不能替代 `batchToken` 的鉴权。下表所有批次帧的 `payload` 均必带该 `sessionId`（包括带批次归属的 `error` 和 `busy` 心跳）；注册、空闲心跳和进程级错误不带。服务端只消费来自当前注册连接、对应当前租约及待处理会话的回执；断连不继承该会话，迟到、重复、缺失或不匹配的回执不推进状态。预置动作每会话最多请求一次。`observe` 使用服务端生成的会话内唯一 UUID `requestId`，`observe.result` 原样回传；`action.result` 原样回传 `budgetSeq`，动作序号不在同一会话复用。
+
 #### 3.2.1 服务端 → Runner
 
 | 帧 | 载荷要点 | 说明 |
@@ -75,7 +79,7 @@ Runner **不使用数据库**（无 DB 实体，此为裁剪说明）；仅持�
 | `credential.grant` | `caseId`、`expiresAt`（≤10 分钟）、`credentials`（当前用例引用账号的 `别名 → 明文密码` 映射） | 按用例最小化授予凭据；用例切换或到期由 Runner 清零，服务端同步记授权 / 使用 / 撤销审计。**帧内容不落日志、不进异常堆栈** |
 | `initial_actions.execute` | `steps`（解析后的确定性原语序列，服务端已按当前环境解析引用与白名单）、`presetSource`（`project` / `environment`） | 预置动作直跑，不经模型 |
 | `action.execute` | `action`（15 执行原语枚举）、`params`（ref / 文本 / 占位符原文 / JS 源码 / 键名 / 秒数…）、`budgetSeq`（服务端预算序号，回传时原样带回供对账） | 单动作下发；一个 `action.execute` 对应一次预算计数 |
-| `observe` | `reason`（`stale` / `verify` / `manual`） | 主动请求观察（stale 重观察、验证阶段取证） |
+| `observe` | `requestId`、`reason`（`stale` / `verify` / `manual`） | 主动请求观察（stale 重观察、验证阶段取证） |
 | `session.end` | `reason`（`done` / `cancelled` / `timeout`） | 批次结束；Runner 清凭据、关会话、回 `session.closed` |
 
 #### 3.2.2 Runner → 服务端
@@ -86,7 +90,7 @@ Runner **不使用数据库**（无 DB 实体，此为裁剪说明）；仅持�
 | `session.ready` | `resolved`（解析后的入口/账号摘要，不含密码） | 会话就绪（凭据与白名单校验通过） |
 | `initial_actions.result` | `ok`、`failedStep`（序号）、`reasonCode`、`observation` | 预置动作结果；`ok=false` → 服务端将批次置 `aborted`（`abort_meta.reason=preset_failed`，不烧 AI 预算，概设 4.9） |
 | `action.result` | `budgetSeq`、`ok`、`observation`（成功时）、`reasonCode`（失败时）、`stale`（ref 是否失效）、`screenshotRef?` | 单动作结果；失败时 `observation` 为**带原因码的失败观察**（元素表 + 语义摘要） |
-| `observe.result` | `observation`、`screenshotRef?` | 观察回传 |
+| `observe.result` | `requestId`、`observation`、`screenshotRef?` | 观察回传 |
 | `trajectory.hint` | `kind`（`credential_leak` 等）、`masked` | 发现疑似明文密码等需要脱敏留痕的事件（概设 4.8 脱敏兜底的 Runner 侧上报） |
 | `heartbeat` | `runnerId`、状态（`idle` / `busy`）；会话中附 `caseIdx/stepIdx/actionSeq` | 心跳与进度 |
 | `error` | `code`、`message`（已脱敏） | 进程级错误（浏览器崩溃、通道异常） |
@@ -239,7 +243,7 @@ Runner **不使用数据库**（无 DB 实体，此为裁剪说明）；仅持�
 
 * `runner/` 独立 `pnpm build` 产出 CLI；不参与 `scripts/validate.mjs --frontend/--backend` 门禁（M2 落地时再纳入，需在质量脚本登记）。
 * 本地调试：`headless=false` + dev 服务端通道；调试日志同样过脱敏过滤器。
-* 版本对齐：`register` 携带协议版本号（`protocolVersion = "v1"`），服务端不兼容时回 `error(code=PROTOCOL_VERSION)`——协议演进向后兼容，新增帧不影响旧 Runner。隔离试点相关字段（`execParams.readOnly` 及共享只读拒收码）均为**增量**：旧 Runner 不识别时按缺省 `readOnly=false`、原动作语义运行，不破坏其他任务类型的既有协议路径。
+* 版本对齐：`register` 携带协议版本号。服务端接受 `v1`（注册与心跳）和 `v2`（含批次关联契约），其他版本回 `error(code=PROTOCOL_VERSION)`。不得向 `v1` 派发批次，亦不得把 `v1` 的在线状态算作批次可用容量。
 
 ### 6.3 与服务侧分册的对接清单
 
@@ -269,6 +273,7 @@ Runner **不使用数据库**（无 DB 实体，此为裁剪说明）；仅持�
 | V1.0 | 2026-11-26 | 凭据鉴权前移 WS 握手阶段（`Authorization` 头），`register` 首帧退化为身份声明、不再承载 ownerToken / sharedKey；重连重新握手并复用 `runnerId` |
 | V1.0 | 2026-11-27 | 收敛安全与通道口径：`ownerToken` 补受众 / TTL / 一次性消费 / 撤销，`sharedKey` 明确为部署级注册密钥（可轮换可吊销）并消除“不持有长期密钥”歧义；`session.start` 移除用例正文与凭据、新增 `credential.grant` 按用例最小化授予；观察补 `tabs[]` 与密码值剔除、`screenshotRef` 统一为对象 key 并补上传授权；新增全帧导航 / 新标签 / 下载拦截与网络出口 allowlist（4.4）；`evaluate` 改为默认关闭、环境级显式开启；补租约与续期、只读模式原因码；预置动作改三态解析、失败口径改 `aborted` |
 | V1.0 | 2026-11-28 | 隔离试点：共享实例单独准入、同运维信任域 / 最小权限、须目标系统真实只读账号在 `readOnly=true` 下证明只读、写操作限隔离副本，不满足即 `error(READONLY_NOT_PROVEN)` 拒收会话（1.2、3.1、4.7）；`readOnly=true` 时 `evaluate` 强制关闭并先于 `allowEvaluate` 判定（3.2.1、3.2.4、4.1、4.7）；Runner 校验 `batchToken` 后尽快回 `session.ready`、服务端有界等待（3.1、3.2.2）；增量字段保持向后兼容、不破坏其他任务类型（6.2、6.3） |
+| V1.0 | 2026-11-29 | 定义批次协议版本与会话、观察、动作回执的关联规则（3.2、6.2）。 |
 | V1.0 | 2026-11-28 | 准入事实源落到服务侧 `ai_runner_admission`（3.1、6.3），Runner 侧拒收只作兜底；截图生命周期细化为本地临时文件 `session.closed` 清理、对象按 `verdict` 30 天 / 其他 7 天保留与 24 小时孤儿清扫（4.7、6.3） |
 | V1.0 | 2026-11-28 | 首次发布 Runner 核心与通道协议 V1.0 详细设计基线。 |
 | V1.0 | 2026-11-28 | 明确握手凭据校验与首帧模式校验的时机及拒绝行为。 |
