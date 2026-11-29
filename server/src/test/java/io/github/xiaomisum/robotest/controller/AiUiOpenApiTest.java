@@ -3,8 +3,10 @@ package io.github.xiaomisum.robotest.controller;
 import io.github.xiaomisum.robotest.controller.ai.AiRunnerController;
 import io.github.xiaomisum.robotest.controller.ai.RunnerScreenshotController;
 import io.github.xiaomisum.robotest.controller.plan.AiExecPrecheckController;
+import io.github.xiaomisum.robotest.controller.project.FtPresetActionsController;
 import io.github.xiaomisum.robotest.framework.config.OpenApiConfig;
 import io.github.xiaomisum.robotest.service.ai.ui.AiExecPrecheckService;
+import io.github.xiaomisum.robotest.service.project.FtPresetActionsService;
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerInstanceService;
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerScreenshotService;
 import org.junit.jupiter.api.Test;
@@ -35,7 +37,8 @@ class AiUiOpenApiTest {
     @EnableWebMvc
     @EnableConfigurationProperties(SpringDocConfigProperties.class)
     @Import({OpenApiConfig.class, SpringDocConfiguration.class, SpringDocWebMvcConfiguration.class,
-            AiExecPrecheckController.class, AiRunnerController.class, RunnerScreenshotController.class})
+            AiExecPrecheckController.class, AiRunnerController.class, RunnerScreenshotController.class,
+            FtPresetActionsController.class})
     static class MvcOnly {}
 
     @MockitoBean
@@ -44,12 +47,16 @@ class AiUiOpenApiTest {
     RunnerInstanceService runners;
     @MockitoBean
     RunnerScreenshotService screenshots;
+    @MockitoBean
+    FtPresetActionsService presets;
 
     @Test
     void generatesAiUiSpecWithoutStartingTheApplication(@Autowired WebApplicationContext context) throws Exception {
         String upload = "$.paths['/api/ai/runner/screenshots'].post";
         var response = MockMvcBuilders.webAppContextSetup(context).build().perform(get("/v3/api-docs"))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.components.schemas.FtPresetActionDTO.properties.params.description")
+                        .value("原语参数。select 保存时须提供非空白字符串 hint 和 value；value 按原值精确匹配选项。"))
                 .andExpect(jsonPath("$.paths['/api/project/plans/{id}/ai-exec/precheck'].get.responses['200']").exists())
                 .andExpect(jsonPath("$.components.schemas.AiExecPrecheckRespDTO.properties.blockReason.enum",
                         hasItems("ui_execution_unavailable", "no_runner")))

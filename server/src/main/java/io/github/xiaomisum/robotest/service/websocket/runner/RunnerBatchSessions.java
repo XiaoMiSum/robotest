@@ -97,9 +97,10 @@ public class RunnerBatchSessions {
 
     private Map<String, Object> startPayload(RunnerInstanceService.DispatchResult dispatch, Session session,
                                              UUID submitterId, Map<String, Object> frozen, Instant deadline) {
-        if (!(frozen.get("environment") instanceof Map<?, ?> environment)
+        if (!(frozen.get("frozen") instanceof Map<?, ?> snapshot)
+                || !(snapshot.get("environment") instanceof Map<?, ?> environment)
                 || !(environment.get("entryOrigins") instanceof List<?> origins) || origins.isEmpty()
-                || !(frozen.get("cases") instanceof List<?> cases) || cases.isEmpty()) {
+                || !(snapshot.get("cases") instanceof List<?> cases) || cases.isEmpty()) {
             throw new IllegalArgumentException("Incomplete frozen Runner input");
         }
         var params = new LinkedHashMap<String, Object>();
@@ -108,7 +109,7 @@ public class RunnerBatchSessions {
                 params.put("viewport", config.getViewport());
             }
             if (config.getActionTimeoutMs() != null) {
-                params.put("actionTimeoutMs", config.getActionTimeoutMs());
+                params.put("actionTimeout", config.getActionTimeoutMs());
             }
             params.put("readOnly", !Boolean.FALSE.equals(config.getReadOnly()));
             params.put("allowEvaluate", Boolean.TRUE.equals(config.getAllowEvaluate()));
@@ -126,6 +127,54 @@ public class RunnerBatchSessions {
                 "uploadGrant", screenshots.issue(session.runnerId, session.socket.getId(), session.taskId, session.id, deadline),
                 "leaseTtlSec", properties.getLeaseTtlSeconds(), "caseCount", cases.size(),
                 "originWhitelist", origins, "execParams", params, "budgetSeq", 0);
+    }
+
+    public RunnerPresetResult executePresets(RunnerInstanceService.DispatchResult dispatch, UUID taskId,
+                                             String source, List<Map<String, Object>> steps, Duration timeout)
+            throws IOException, ExecutionException, InterruptedException {
+        if (steps.isEmpty() || steps.size() > 20 || !("project".equals(source) || "environment".equals(source))) {
+            throw new IllegalArgumentException("Invalid preset request");
+        }
+        var session = sessions.get(dispatch.connectionId());
+        if (session == null || !session.taskId.equals(taskId) || !session.runnerId.equals(dispatch.runnerId())) {
+            throw new IllegalStateException("Runner session unavailable");
+        }
+        CompletableFuture<RunnerProtocol.Envelope> wait;
+        synchronized (session.socket) {
+            if (!session.ready || session.presetsSent || !isCurrent(session) || !ownsLease(session)) {
+                throw new IllegalStateException("Runner session unavailable for presets");
+            }
+            wait = replies.expect(session.runnerId, taskId,
+                    new RunnerReplyKey(dispatch.connectionId(), session.id, "initial_actions.result", null, null), timeout);
+            if (!wait.isDone()) {
+                session.presetsSent = true;
+                try {
+                    session.socket.sendMessage(new TextMessage(RunnerProtocol.frame("initial_actions.execute",
+                            Map.of("sessionId", session.id, "presetSource", source, "steps", steps))));
+                } catch (IOException | RuntimeException e) {
+                    wait.cancel(false);
+                    throw e;
+                }
+            }
+        }
+        RunnerProtocol.Envelope result;
+        try {
+            result = wait.get();
+        } catch (InterruptedException e) {
+            wait.cancel(false);
+            throw e;
+        }
+        if (!isCurrent(session) || !ownsLease(session)) {
+            throw new IllegalStateException("Runner session lost during presets");
+        }
+        return RunnerPresetResult.parse(result.payload(), steps.size());
+    }
+
+    private boolean ownsLease(Session session) {
+        var lease = instances.selectByRunnerId(session.runnerId);
+        return lease != null && RunnerConstants.STATUS_ONLINE.equals(lease.getStatus())
+                && session.taskId.equals(lease.getCurrentTaskId()) && lease.getLeaseExpiresAt() != null
+                && lease.getLeaseExpiresAt().isAfter(LocalDateTime.now());
     }
 
     void heartbeat(String runnerId, String connectionId, JsonNode sessionId) {
@@ -185,6 +234,7 @@ public class RunnerBatchSessions {
         final UUID id;
         final WebSocketSession socket;
         volatile boolean ready;
+        boolean presetsSent;
 
         Session(String runnerId, UUID taskId, UUID id, WebSocketSession socket) {
             this.runnerId = runnerId;

@@ -33,6 +33,8 @@ import java.util.stream.Collectors;
  */
 @Component
 public class UiExecutionSupport {
+    @Resource
+    private UiExecutionPresets uiExecutionPresets;
 
     @Resource
     private TestPlanMapper testPlanMapper;
@@ -112,6 +114,7 @@ public class UiExecutionSupport {
             env.put("execParams", environment.getExecParams());
         }
         frozen.put("environment", env);
+        frozen.put("presets", uiExecutionPresets.freeze(environment));
 
         List<TestPlanNodeSnapshot> structural = nodeSnapshotMapper.listStructuralNodesByPlanId(validated.plan().getId());
         List<TestPlanModuleSnapshot> modules = revisionCalculator.relatedModules(

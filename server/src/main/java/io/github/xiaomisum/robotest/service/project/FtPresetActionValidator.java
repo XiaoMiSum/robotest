@@ -45,12 +45,20 @@ public class FtPresetActionValidator {
             FtEnvironment.PresetAction action = new FtEnvironment.PresetAction();
             action.setAction(item.getAction());
             Map<String, Object> params = item.getParams() == null ? new HashMap<>() : new HashMap<>(item.getParams());
+            if ("select".equals(item.getAction()) && !hasSelectParams(params)) {
+                throw ServiceExceptionUtil.get(ErrorCodeConstants.FT_PRESET_ACTION_INVALID);
+            }
             requireResolvable(params.get("entryName"), validEntries);
             requireResolvable(params.get("credentialAlias"), validAliases);
             action.setParams(params);
             result.add(action);
         }
         return result;
+    }
+
+    public static boolean hasSelectParams(Map<String, Object> params) {
+        return params != null && params.get("hint") instanceof String hint && !hint.isBlank()
+                && params.get("value") instanceof String value && !value.isBlank();
     }
 
     /** 删除 / 重命名入口或账号前调用：被任一预置动作引用即拒绝 */

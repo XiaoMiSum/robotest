@@ -9,6 +9,7 @@ import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 
 import java.time.Instant;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -62,6 +63,44 @@ class RunnerBatchSessionsTest {
         verify(socket).sendMessage(frame.capture());
         sessions.heartbeat("runner", "selected", RunnerProtocol.parse(frame.getValue().getPayload()).payload().get("sessionId"));
         verify(instances).renewLease(eq("runner"), eq(taskId), any(), any());
+    }
+
+    @Test
+    void presetsAcceptOnlyOrderedFinalResultAndCannotBeSentTwice() throws Exception {
+        doAnswer(call -> {
+            var frame = RunnerProtocol.parse(call.<TextMessage>getArgument(0).getPayload());
+            String id = frame.payload().path("sessionId").asString();
+            if ("session.start".equals(frame.type())) {
+                assertTrue(replies.accept("runner", "selected", ready(id)));
+            } else {
+                assertEquals("initial_actions.execute", frame.type());
+                assertFalse(replies.accept("runner", "selected", RunnerProtocol.parse(RunnerProtocol.frame(
+                        "initial_actions.result", Map.of("sessionId", UUID.randomUUID(), "ok", true)))));
+                assertTrue(replies.accept("runner", "selected", RunnerProtocol.parse(RunnerProtocol.frame(
+                        "initial_actions.result", Map.of("sessionId", id, "ok", false, "failedStep", 1,
+                                "reasonCode", "not_found", "stepResults", List.of(
+                                        Map.of("stepIndex", 0, "ok", true),
+                                        Map.of("stepIndex", 1, "ok", false, "reasonCode", "not_found")))))));
+            }
+            return null;
+        }).when(socket).sendMessage(any(TextMessage.class));
+        assertTrue(start());
+        var dispatch = new RunnerInstanceService.DispatchResult("runner", "desktop-hosted", owner,
+                lease.getLeaseExpiresAt(), "selected");
+        List<Map<String, Object>> steps = List.of(Map.of("action", "wait"), Map.of("action", "select"));
+        var result = sessions.executePresets(dispatch, taskId, "project", steps, Duration.ofSeconds(1));
+        assertFalse(result.ok());
+        assertEquals(List.of(0, 1), result.steps().stream().map(RunnerPresetResult.Step::index).toList());
+        assertThrows(IllegalStateException.class,
+                () -> sessions.executePresets(dispatch, taskId, "project", steps, Duration.ofSeconds(1)));
+        verify(socket, times(2)).sendMessage(any(TextMessage.class));
+    }
+
+    @Test
+    void malformedPresetResultCannotAdvanceExecution() {
+        var payload = RunnerProtocol.parse(RunnerProtocol.frame("initial_actions.result", Map.of(
+                "ok", true, "stepResults", List.of(Map.of("stepIndex", 1, "ok", true))))).payload();
+        assertThrows(IllegalArgumentException.class, () -> RunnerPresetResult.parse(payload, 1));
     }
 
     @Test
@@ -127,8 +166,8 @@ class RunnerBatchSessionsTest {
     private boolean start() {
         return sessions.start(new RunnerInstanceService.DispatchResult("runner", "desktop-hosted", owner,
                         lease.getLeaseExpiresAt(), "selected"), taskId, owner,
-                Map.of("environment", Map.of("entryOrigins", List.of("http://127.0.0.1:5173")),
-                        "cases", List.of(Map.of("title", "fixture"))), Instant.now().plusSeconds(30));
+                Map.of("frozen", Map.of("environment", Map.of("entryOrigins", List.of("http://127.0.0.1:5173")),
+                        "cases", List.of(Map.of("title", "fixture")))), Instant.now().plusSeconds(30));
     }
 
     private WebSocketSession register(String id) {

@@ -36,6 +36,22 @@ class FtPresetActionValidatorTest {
     }
 
     @Test
+    void selectRequiresBothFieldsAndPreservesExactOptionValueAtBothScopes() {
+        when(environmentMapper.listByProject(projectId)).thenReturn(List.of());
+        for (boolean projectLevel : List.of(false, true)) {
+            for (var invalid : List.<Map<String, Object>>of(Map.of("hint", "地区"),
+                    Map.of("hint", "地区", "value", " "), Map.of("hint", "地区", "value", 1),
+                    Map.of("value", "cn-east"))) {
+                assertThrows(ServiceException.class, () -> validator.validate(List.of(step("select", invalid)),
+                        projectId, projectLevel, Set.of(), Set.of()));
+            }
+            var saved = validator.validate(List.of(step("select", Map.of("hint", "地区", "value", " cn-east "))),
+                    projectId, projectLevel, Set.of(), Set.of());
+            assertEquals(" cn-east ", saved.getFirst().getParams().get("value"));
+        }
+    }
+
+    @Test
     void rejectsMoreThanTwentySteps() {
         List<FtPresetActionDTO> steps = new ArrayList<>();
         for (int i = 0; i < 21; i++) {
