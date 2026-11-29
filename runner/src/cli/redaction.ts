@@ -48,6 +48,7 @@ export class Redactor {
 export function redactObservation(observation: Observation, redactor: Redactor): Observation {
   return {
     ...observation,
+    frameId: redactor.redact(observation.frameId),
     url: redactor.redact(observation.url),
     title: redactor.redact(observation.title),
     semantic: {

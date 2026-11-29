@@ -121,9 +121,17 @@ export interface ActionResultPayload extends SessionScoped {
 
 export interface InitialActionsResultPayload extends SessionScoped {
   ok: boolean;
+  stepResults: InitialActionStepResult[];
   failedStep?: number;
   reasonCode?: ReasonCode;
   observation?: Observation;
+}
+
+export interface InitialActionStepResult {
+  stepIndex: number;
+  ok: boolean;
+  reasonCode?: ReasonCode;
+  observationSummary?: Pick<Observation, 'frameId' | 'title' | 'truncated'>;
 }
 
 export interface ObserveResultPayload extends SessionScoped {

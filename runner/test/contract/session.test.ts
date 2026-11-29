@@ -105,6 +105,57 @@ describe('会话帧契约（详设 3.1 / 3.2 / 4.5）', () => {
       assert.equal(frame.payload.ok, false);
       assert.equal(frame.payload.failedStep, 0);
       assert.equal(frame.payload.reasonCode, 'allowlist_violation');
+      assert.deepEqual(frame.payload.stepResults, []);
+    }
+  });
+
+  it('预置动作只回最终帧，保留首个失败前的逐步结果及原始选项值', async () => {
+    const { channel, executor, controller } = create();
+    await controller.handle(serverFrame('session.start', sessionStart()));
+    executor.outcomes.set('select', { ok: false, reasonCode: 'not_found' });
+    executor.observation = makeObservation({ title: 'x'.repeat(300) });
+    channel.clearSent();
+    const request = serverFrame('initial_actions.execute', {
+      sessionId: SESSION_ID,
+      presetSource: 'project',
+      steps: [
+        { action: 'wait', params: { seconds: 1 } },
+        { action: 'select', params: { value: ' cn-east ' } },
+        { action: 'click', params: { refHint: { text: '提交' } } },
+      ],
+    });
+    await controller.handle(request);
+    await controller.handle(request);
+    assert.equal(channel.sent().length, 1);
+    assert.deepEqual(executor.calls.map(({ action }) => action), ['wait', 'select']);
+    assert.equal(executor.calls[1]?.params.value, ' cn-east ');
+    const frame = channel.last();
+    assert.equal(frame?.type, 'initial_actions.result');
+    if (frame?.type === 'initial_actions.result') {
+      const observationSummary = { frameId: 'main', title: 'x'.repeat(256), truncated: false };
+      assert.deepEqual(frame.payload.stepResults, [
+        { stepIndex: 0, ok: true, observationSummary },
+        { stepIndex: 1, ok: false, reasonCode: 'not_found', observationSummary },
+      ]);
+      assert.equal(frame.payload.failedStep, 1);
+      assert.equal(frame.payload.reasonCode, 'not_found');
+    }
+  });
+
+  it('历史 select 缺值时整组拒收，不执行前序步骤', async () => {
+    const { channel, executor, controller } = create();
+    await controller.handle(serverFrame('session.start', sessionStart()));
+    await controller.handle(serverFrame('initial_actions.execute', {
+      sessionId: SESSION_ID,
+      presetSource: 'environment',
+      steps: [{ action: 'wait', params: { seconds: 1 } }, { action: 'select', params: { value: ' ' } }],
+    }));
+    assert.equal(executor.calls.length, 0);
+    const frame = channel.last();
+    assert.equal(frame?.type, 'initial_actions.result');
+    if (frame?.type === 'initial_actions.result') {
+      assert.deepEqual(frame.payload.stepResults, []);
+      assert.equal(frame.payload.failedStep, 1);
     }
   });
 

@@ -6,6 +6,7 @@ import type { ActionParams } from '../protocol/action.js';
 import type { ConnectionIdentity } from '../protocol/connection.js';
 import type {
   HeartbeatPayload,
+  InitialActionStepResult,
   ResolvedSessionStart,
   RunnerFrame,
   RunnerMode,
@@ -201,52 +202,68 @@ export class SessionController {
         const { sessionId } = frame.payload;
         if (!this.state.matches(sessionId) || !this.state.claimInitialActions()) return;
         const epoch = this.state.epoch;
-        const evaluateStep = frame.payload.steps.findIndex((step) => step.action === 'evaluate');
-        if (evaluateStep >= 0) {
+        const { steps } = frame.payload;
+        if (steps.length > 20) {
           this.send('initial_actions.result', {
             sessionId,
             ok: false,
-            failedStep: evaluateStep,
+            stepResults: [],
+            failedStep: 20,
             reasonCode: 'allowlist_violation',
           });
           return;
         }
         // 服务端应已校验，但 Runner 仍做防御性校验，避免越界导航 / 超时 wait 被直跑。
-        for (const [index, step] of frame.payload.steps.entries()) {
+        for (const [index, step] of steps.entries()) {
           const checked = validateActionExecute(
             { action: step.action, params: step.params, sessionId, budgetSeq: 0 },
             config.originWhitelist,
           );
-          if (!checked.ok) {
+          const invalidSelect = step.action === 'select'
+            && (typeof step.params.value !== 'string' || !step.params.value.trim());
+          if (!checked.ok || step.action === 'evaluate' || invalidSelect) {
             this.send('initial_actions.result', {
               sessionId,
               ok: false,
+              stepResults: [],
               failedStep: index,
-              reasonCode: checked.code,
+              reasonCode: checked.ok ? 'allowlist_violation' : checked.code,
             });
             return;
           }
         }
         let last: Observation | undefined;
-        for (const [index, step] of frame.payload.steps.entries()) {
-          const params: ActionParams = { ...step.params, value: this.injectedValue(step.params.value) };
-          const outcome = await this.executor.execute(step.action, params, config);
+        const stepResults: InitialActionStepResult[] = [];
+        for (const [index, step] of steps.entries()) {
+          const params: ActionParams = step.action === 'fill'
+            ? { ...step.params, value: this.injectedValue(step.params.value) }
+            : step.params;
+          const outcome = await this.executor.execute(step.action, params, config).catch(() => undefined);
           if (!this.state.isCurrent(epoch, sessionId)) return;
-          const observation = this.safeObservation(outcome.observation, sessionId);
-          if (!outcome.ok) {
+          const observation = outcome && this.safeObservation(outcome.observation, sessionId);
+          const observationSummary = observation && {
+            frameId: observation.frameId.slice(0, 256),
+            title: observation.title.slice(0, 256),
+            truncated: observation.truncated,
+          };
+          if (!outcome?.ok) {
+            const reasonCode = outcome?.reasonCode ?? 'no_response';
+            stepResults.push({ stepIndex: index, ok: false, reasonCode, observationSummary });
             this.send('initial_actions.result', {
               sessionId,
               ok: false,
+              stepResults,
               failedStep: index,
-              reasonCode: outcome.reasonCode ?? 'no_response',
+              reasonCode,
               observation,
             });
             return;
           }
+          stepResults.push({ stepIndex: index, ok: true, observationSummary });
           last = observation;
         }
         if (!this.state.isCurrent(epoch, sessionId)) return;
-        this.send('initial_actions.result', { sessionId, ok: true, observation: last });
+        this.send('initial_actions.result', { sessionId, ok: true, stepResults, observation: last });
         return;
       }
 
