@@ -1,6 +1,8 @@
 package io.github.xiaomisum.robotest.repository.ai;
 
 import io.github.xiaomisum.robotest.model.entity.ai.UiActionLog;
+import xyz.migoo.framework.common.pojo.PageParam;
+import xyz.migoo.framework.common.pojo.PageResult;
 import xyz.migoo.framework.mybatis.core.BaseMapperX;
 import xyz.migoo.framework.mybatis.core.LambdaQueryWrapperX;
 
@@ -23,5 +25,15 @@ public interface UiActionLogMapper extends BaseMapperX<UiActionLog> {
                 .eq(UiActionLog::getExecutionId, executionId)
                 .eq(UiActionLog::getCaseSort, caseSort)
                 .orderByAsc(UiActionLog::getSeq));
+    }
+
+    /** 批次动作明细分页（3.10）：项目 + 执行隔离，按 (caseSort, seq) 升序命中 idx_ui_action_log_execution */
+    default PageResult<UiActionLog> findPage(PageParam pageParam, UUID projectId, UUID executionId,
+            UUID snapshotNodeId) {
+        return selectPage(pageParam, new LambdaQueryWrapperX<UiActionLog>()
+                .eq(UiActionLog::getProjectId, projectId)
+                .eq(UiActionLog::getExecutionId, executionId)
+                .eqIfPresent(UiActionLog::getSnapshotNodeId, snapshotNodeId)
+                .orderByAsc(UiActionLog::getCaseSort, UiActionLog::getSeq));
     }
 }

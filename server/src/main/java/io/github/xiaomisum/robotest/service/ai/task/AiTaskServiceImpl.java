@@ -8,6 +8,7 @@ import io.github.xiaomisum.robotest.model.dto.request.ai.AiTaskConfirmReqDTO;
 import io.github.xiaomisum.robotest.model.dto.request.ai.AiTaskExecutionCreateReqDTO;
 import io.github.xiaomisum.robotest.model.dto.request.ai.AiTaskPageReqDTO;
 import io.github.xiaomisum.robotest.model.dto.request.ai.AiTaskSubmitReqDTO;
+import io.github.xiaomisum.robotest.model.dto.response.ai.AiActionLogRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiTaskConfirmRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiTaskConfirmRespDTO.ItemResult;
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiTaskCountRespDTO;
@@ -26,12 +27,14 @@ import io.github.xiaomisum.robotest.model.entity.ai.AiTaskAdoption;
 import io.github.xiaomisum.robotest.model.entity.ai.AiTaskExecution;
 import io.github.xiaomisum.robotest.model.entity.ai.AiTaskProposal;
 import io.github.xiaomisum.robotest.model.entity.ai.AiTaskTraceEvent;
+import io.github.xiaomisum.robotest.model.entity.ai.UiActionLog;
 import io.github.xiaomisum.robotest.repository.ai.AiRunnerInstanceMapper;
 import io.github.xiaomisum.robotest.repository.ai.AiTaskAdoptionMapper;
 import io.github.xiaomisum.robotest.repository.ai.AiTaskExecutionMapper;
 import io.github.xiaomisum.robotest.repository.ai.AiTaskMapper;
 import io.github.xiaomisum.robotest.repository.ai.AiTaskProposalMapper;
 import io.github.xiaomisum.robotest.repository.ai.AiTaskTraceEventMapper;
+import io.github.xiaomisum.robotest.repository.ai.UiActionLogMapper;
 import io.github.xiaomisum.robotest.service.ai.config.AiSettingsReader;
 import io.github.xiaomisum.robotest.service.ai.task.core.BudgetGuard;
 import io.github.xiaomisum.robotest.service.ai.task.core.ExecutionLifecycle;
@@ -58,6 +61,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import xyz.migoo.framework.common.exception.ErrorCode;
 import xyz.migoo.framework.common.exception.ServiceException;
 import xyz.migoo.framework.common.exception.ServiceExceptionUtil;
+import xyz.migoo.framework.common.pojo.PageParam;
 import xyz.migoo.framework.common.pojo.PageResult;
 import xyz.migoo.framework.security.core.annotation.AuditLog;
 
@@ -91,6 +95,10 @@ public class AiTaskServiceImpl implements AiTaskService {
     private static final long POLL_INTERVAL_MILLIS = 200;
     private static final int EVENTS_PAGE_DEFAULT = 200;
     private static final int EVENTS_PAGE_MAX = 500;
+    private static final int ACTION_LOGS_PAGE_DEFAULT = 100;
+    private static final int ACTION_LOGS_PAGE_MAX = 500;
+    /** 仅失败动作与判定行展开完整观察；其余行只留摘要，避免批量拉取放大响应体（3.10） */
+    private static final Set<String> OBSERVATION_KINDS = Set.of("action_failed", "verdict");
     private static final String ABORT_MSG = "用户中止";
 
     /** 逐项回执兜底：采纳落库的意外异常按请求级「失败仅该项回滚」语义回执，框架全局码 0–999 豁免（C3） */
@@ -117,6 +125,8 @@ public class AiTaskServiceImpl implements AiTaskService {
     private AiTaskAdoptionMapper adoptionMapper;
     @Resource
     private AiTaskTraceEventMapper traceEventMapper;
+    @Resource
+    private UiActionLogMapper uiActionLogMapper;
     @Resource
     private AiSettingsReader settingsReader;
     @Resource
@@ -462,6 +472,57 @@ public class AiTaskServiceImpl implements AiTaskService {
         resp.setItems(items);
         resp.setNextSeq(items.isEmpty() ? cursor : items.get(items.size() - 1).getSeq());
         return resp;
+    }
+
+    @Override
+    public PageResult<AiActionLogRespDTO> getActionLogs(UUID taskId, UUID executionId, UUID snapshotNodeId,
+            Integer pageNo, Integer pageSize, LoginUser loginUser) {
+        AiTask task = requireVisible(taskId, loginUser);
+        projectAccessGuard.requireProjectMember(task.getProjectId(), loginUser.getId());
+        if (!Constants.AiTaskType.UI_EXECUTION.equals(task.getType())) {
+            return new PageResult<>(List.of(), 0L);
+        }
+        UUID targetExecutionId;
+        if (executionId != null) {
+            targetExecutionId = requireExecution(taskId, executionId).getId();
+        } else {
+            AiTaskExecution latest = executionMapper.selectLatestByTaskId(taskId);
+            if (latest == null) {
+                return new PageResult<>(List.of(), 0L);
+            }
+            targetExecutionId = latest.getId();
+        }
+        PageParam pageParam = new PageParam();
+        pageParam.setPageNo(pageNo == null || pageNo < 1 ? 1 : pageNo);
+        pageParam.setPageSize(pageSize == null ? ACTION_LOGS_PAGE_DEFAULT
+                : Math.min(Math.max(pageSize, 1), ACTION_LOGS_PAGE_MAX));
+        PageResult<UiActionLog> page = uiActionLogMapper.findPage(pageParam, task.getProjectId(),
+                targetExecutionId, snapshotNodeId);
+        List<UiActionLog> rows = page.getList() == null ? List.of() : page.getList();
+        return new PageResult<>(rows.stream().map(this::toActionLogResp).collect(Collectors.toList()),
+                page.getTotal());
+    }
+
+    private AiActionLogRespDTO toActionLogResp(UiActionLog row) {
+        AiActionLogRespDTO dto = new AiActionLogRespDTO();
+        dto.setId(row.getId());
+        dto.setExecutionId(row.getExecutionId());
+        dto.setSnapshotNodeId(row.getSnapshotNodeId());
+        dto.setCaseSort(row.getCaseSort());
+        dto.setPhase(row.getPhase());
+        dto.setSeq(row.getSeq());
+        dto.setKind(row.getKind());
+        dto.setAction(row.getAction());
+        dto.setTargetRef(row.getTargetRef());
+        dto.setParams(row.getParams());
+        dto.setReasonCode(row.getReasonCode());
+        dto.setObservationDigest(row.getObservationDigest());
+        dto.setObservation(OBSERVATION_KINDS.contains(row.getKind()) ? row.getObservation() : null);
+        dto.setScreenshotRef(row.getScreenshotRef());
+        dto.setTokensIn(row.getTokensIn());
+        dto.setTokensOut(row.getTokensOut());
+        dto.setCreatedAt(row.getCreatedAt());
+        return dto;
     }
 
     // ---------- 3.6.4 终止与再次执行 ----------

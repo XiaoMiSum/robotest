@@ -1,10 +1,12 @@
 package io.github.xiaomisum.robotest.controller;
 
 import io.github.xiaomisum.robotest.controller.ai.AiRunnerController;
+import io.github.xiaomisum.robotest.controller.ai.AiTaskController;
 import io.github.xiaomisum.robotest.controller.ai.RunnerScreenshotController;
 import io.github.xiaomisum.robotest.controller.plan.AiExecPrecheckController;
 import io.github.xiaomisum.robotest.controller.project.FtPresetActionsController;
 import io.github.xiaomisum.robotest.framework.config.OpenApiConfig;
+import io.github.xiaomisum.robotest.service.ai.task.AiTaskService;
 import io.github.xiaomisum.robotest.service.ai.ui.AiExecPrecheckService;
 import io.github.xiaomisum.robotest.service.project.FtPresetActionsService;
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerInstanceService;
@@ -38,9 +40,11 @@ class AiUiOpenApiTest {
     @EnableConfigurationProperties(SpringDocConfigProperties.class)
     @Import({OpenApiConfig.class, SpringDocConfiguration.class, SpringDocWebMvcConfiguration.class,
             AiExecPrecheckController.class, AiRunnerController.class, RunnerScreenshotController.class,
-            FtPresetActionsController.class})
+            FtPresetActionsController.class, AiTaskController.class})
     static class MvcOnly {}
 
+    @MockitoBean
+    AiTaskService aiTaskService;
     @MockitoBean
     AiExecPrecheckService precheck;
     @MockitoBean
@@ -58,6 +62,9 @@ class AiUiOpenApiTest {
                 .andExpect(jsonPath("$.components.schemas.FtPresetActionDTO.properties.params.description")
                         .value("原语参数。select 保存时须提供非空白字符串 hint 和 value；value 按原值精确匹配选项。"))
                 .andExpect(jsonPath("$.paths['/api/project/plans/{id}/ai-exec/precheck'].get.responses['200']").exists())
+                .andExpect(jsonPath("$.paths['/api/ai/tasks/{taskId}/action-logs'].get.parameters[*].name",
+                        hasItems("executionId", "snapshotNodeId", "pageNo", "pageSize")))
+                .andExpect(jsonPath("$.components.schemas.AiActionLogRespDTO.properties.observationDigest").exists())
                 .andExpect(jsonPath("$.components.schemas.AiExecPrecheckRespDTO.properties.blockReason.enum",
                         hasItems("ui_execution_unavailable", "no_runner")))
                 .andExpect(jsonPath("$.paths['/api/ai/runner-instances/mine'].get.responses['200']").exists())

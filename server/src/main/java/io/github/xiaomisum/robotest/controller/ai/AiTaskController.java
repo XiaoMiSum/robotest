@@ -5,6 +5,7 @@ import io.github.xiaomisum.robotest.model.dto.request.ai.AiTaskConfirmReqDTO;
 import io.github.xiaomisum.robotest.model.dto.request.ai.AiTaskExecutionCreateReqDTO;
 import io.github.xiaomisum.robotest.model.dto.request.ai.AiTaskPageReqDTO;
 import io.github.xiaomisum.robotest.model.dto.request.ai.AiTaskSubmitReqDTO;
+import io.github.xiaomisum.robotest.model.dto.response.ai.AiActionLogRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiTaskConfirmRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiTaskCountRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiTaskEventsRespDTO;
@@ -99,6 +100,18 @@ public class AiTaskController {
             @RequestParam(value = "afterSeq", required = false) Integer afterSeq,
             @RequestParam(value = "pageSize", required = false) Integer pageSize) {
         return Result.ok(aiTaskService.getEvents(taskId, executionId, afterSeq, pageSize, loginUser));
+    }
+
+    /** 3.10 UI 执行动作明细分页（仅 ui_execution；凭证与成员校验在服务层） */
+    @GetMapping("/{taskId}/action-logs")
+    public Result<PageResult<AiActionLogRespDTO>> getActionLogs(@AuthenticationPrincipal LoginUser loginUser,
+            @PathVariable UUID taskId,
+            @RequestParam(value = "executionId", required = false) UUID executionId,
+            @RequestParam(value = "snapshotNodeId", required = false) UUID snapshotNodeId,
+            @RequestParam(value = "pageNo", required = false) Integer pageNo,
+            @RequestParam(value = "pageSize", required = false) Integer pageSize) {
+        return Result.ok(aiTaskService.getActionLogs(taskId, executionId, snapshotNodeId, pageNo, pageSize,
+                loginUser));
     }
 
     /** 3.6.4 终止执行（执行与任务置 aborted，终止原因「用户中止」） */

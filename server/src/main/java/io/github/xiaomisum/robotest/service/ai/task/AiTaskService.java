@@ -5,6 +5,7 @@ import io.github.xiaomisum.robotest.model.dto.request.ai.AiTaskConfirmReqDTO;
 import io.github.xiaomisum.robotest.model.dto.request.ai.AiTaskExecutionCreateReqDTO;
 import io.github.xiaomisum.robotest.model.dto.request.ai.AiTaskPageReqDTO;
 import io.github.xiaomisum.robotest.model.dto.request.ai.AiTaskSubmitReqDTO;
+import io.github.xiaomisum.robotest.model.dto.response.ai.AiActionLogRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiTaskConfirmRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiTaskCountRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiTaskEventsRespDTO;
@@ -71,6 +72,10 @@ public interface AiTaskService {
     /** 3.6.4 轨迹查询：afterSeq 游标增量（默认 200 条，上限 500），nextSeq 供续拉 */
     AiTaskEventsRespDTO getEvents(UUID taskId, UUID executionId, Integer afterSeq, Integer pageSize,
             LoginUser loginUser);
+
+    /** 3.10 UI 执行动作明细分页：仅 ui_execution 任务消费，executionId 缺省为最新执行 */
+    PageResult<AiActionLogRespDTO> getActionLogs(UUID taskId, UUID executionId, UUID snapshotNodeId,
+            Integer pageNo, Integer pageSize, LoginUser loginUser);
 
     /** 3.6.4 终止：仅 running / waiting_confirmation 的执行可终止（否则 1000018127），任务置 aborted */
     AiTaskRespDTO abort(UUID taskId, UUID executionId, LoginUser loginUser);
