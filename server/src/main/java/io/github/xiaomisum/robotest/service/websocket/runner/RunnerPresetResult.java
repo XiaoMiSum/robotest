@@ -30,7 +30,8 @@ public record RunnerPresetResult(boolean ok, Integer failedStep, String reasonCo
         } else {
             failed = index(payload.path("failedStep"));
             reason = reason(payload.path("reasonCode"));
-            if (failed < 0 || failed >= count || (!values.isEmpty() && values.size() != failed + 1)) {
+            boolean expiryBeforeDispatch = "timeout".equals(reason) && values.size() == failed;
+            if (failed < 0 || failed >= count || (!values.isEmpty() && values.size() != failed + 1 && !expiryBeforeDispatch)) {
                 throw invalid();
             }
         }

@@ -19,6 +19,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.function.Supplier;
 
 @Component
 public class RunnerBatchSessions {
@@ -132,6 +133,13 @@ public class RunnerBatchSessions {
     public RunnerPresetResult executePresets(RunnerInstanceService.DispatchResult dispatch, UUID taskId,
                                              String source, List<Map<String, Object>> steps, Duration timeout)
             throws IOException, ExecutionException, InterruptedException {
+        return executePresets(dispatch, taskId, source, steps, timeout, Map::of);
+    }
+
+    public RunnerPresetResult executePresets(RunnerInstanceService.DispatchResult dispatch, UUID taskId,
+                                             String source, List<Map<String, Object>> steps, Duration timeout,
+                                             Supplier<Map<String, Object>> grantSupplier)
+            throws IOException, ExecutionException, InterruptedException {
         if (steps.isEmpty() || steps.size() > 20 || !("project".equals(source) || "environment".equals(source))) {
             throw new IllegalArgumentException("Invalid preset request");
         }
@@ -149,8 +157,16 @@ public class RunnerBatchSessions {
             if (!wait.isDone()) {
                 session.presetsSent = true;
                 try {
-                    session.socket.sendMessage(new TextMessage(RunnerProtocol.frame("initial_actions.execute",
-                            Map.of("sessionId", session.id, "presetSource", source, "steps", steps))));
+                    Map<String, Object> payload = new LinkedHashMap<>(Map.of("sessionId", session.id,
+                            "presetSource", source, "steps", steps));
+                    var grant = grantSupplier.get();
+                    if (!grant.isEmpty()) {
+                        payload.put("credentialGrant", grant);
+                    }
+                    if (wait.isDone() || !isCurrent(session) || !ownsLease(session)) {
+                        throw new IllegalStateException("Runner session lost before preset dispatch");
+                    }
+                    session.socket.sendMessage(new TextMessage(RunnerProtocol.frame("initial_actions.execute", payload)));
                 } catch (IOException | RuntimeException e) {
                     wait.cancel(false);
                     throw e;

@@ -30,7 +30,8 @@ class UiExecutionSessionStarterTest {
     private final ExecutionLifecycle lifecycle = mock(ExecutionLifecycle.class);
     private final RunnerInstanceService instances = mock(RunnerInstanceService.class);
     private final TraceRecorder traces = mock(TraceRecorder.class);
-    private final UiExecutionSessionStarter starter = new UiExecutionSessionStarter(sessions, lifecycle, instances, traces);
+    private final UiExecutionSessionStarter starter = new UiExecutionSessionStarter(sessions, lifecycle, instances, traces,
+            mock(UiPresetCredentials.class));
 
     @Test
     void failedHandshakeTerminatesAndReleasesOnlyItsOwnLeaseEvenWhenAlreadyAborted() {

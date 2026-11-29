@@ -49,6 +49,15 @@ class UiExecutionPresets {
             throw new IllegalArgumentException();
         }
         var params = action.getParams();
+        if ("fill".equals(action.getAction())
+                && (params.containsKey("credentialAlias") || "account".equals(params.get("mode")))) {
+            String alias = required(params, "credentialAlias");
+            if (!FtPresetActionValidator.aliases(environment.getAccounts()).contains(alias)) {
+                throw new Unresolved("预置账号引用不存在");
+            }
+            return Map.of("action", "fill", "credentialAlias", alias, "params",
+                    Map.of("refHint", hint(required(params, "hint")), "value", "{{" + alias + "}}"));
+        }
         var wire = switch (action.getAction()) {
             case "navigate" -> {
                 String name = required(params, "entryName");
@@ -72,13 +81,7 @@ class UiExecutionPresets {
                 }
                 yield Map.of("seconds", seconds);
             }
-            case "fill" -> {
-                if (params.containsKey("credentialAlias") || "account".equals(params.get("mode"))) {
-                    // Do not dispatch an account fill until scoped credential grants are available.
-                    throw new Unresolved("预置账号凭据授权尚不可用");
-                }
-                yield Map.of("refHint", hint(required(params, "hint")), "value", required(params, "text"));
-            }
+            case "fill" -> Map.of("refHint", hint(required(params, "hint")), "value", required(params, "text"));
             default -> throw new IllegalArgumentException();
         };
         return Map.of("action", action.getAction(), "params", wire);

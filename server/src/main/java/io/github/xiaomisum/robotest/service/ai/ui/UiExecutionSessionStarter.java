@@ -7,6 +7,7 @@ import io.github.xiaomisum.robotest.service.ai.task.core.ExecutionLifecycle;
 import io.github.xiaomisum.robotest.service.ai.task.core.TraceRecorder;
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerBatchSessions;
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerInstanceService;
+import io.github.xiaomisum.robotest.service.websocket.runner.RunnerPresetResult;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -17,10 +18,12 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @Component
 public class UiExecutionSessionStarter {
@@ -28,13 +31,15 @@ public class UiExecutionSessionStarter {
     private final ExecutionLifecycle lifecycle;
     private final RunnerInstanceService instances;
     private final TraceRecorder traces;
+    private final UiPresetCredentials credentials;
 
     public UiExecutionSessionStarter(RunnerBatchSessions sessions, ExecutionLifecycle lifecycle,
-                                     RunnerInstanceService instances, TraceRecorder traces) {
+                                     RunnerInstanceService instances, TraceRecorder traces, UiPresetCredentials credentials) {
         this.sessions = sessions;
         this.lifecycle = lifecycle;
         this.instances = instances;
         this.traces = traces;
+        this.credentials = credentials;
     }
 
     @Async
@@ -49,6 +54,8 @@ public class UiExecutionSessionStarter {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             failure = new PresetFailure("preset_failed", "预置动作等待中断");
+        } catch (UiPresetCredentials.Unavailable e) {
+            failure = new PresetFailure("preset_unresolved", "预置账号凭据不可用或未获准入");
         } catch (IOException | ExecutionException | RuntimeException e) {
             failure = new PresetFailure("preset_failed", "预置动作执行或记录失败");
         }
@@ -71,17 +78,50 @@ public class UiExecutionSessionStarter {
             throw new IllegalArgumentException("Missing frozen presets");
         }
         List<Map<String, Object>> steps = new ArrayList<>();
+        var aliases = new LinkedHashSet<String>();
         for (Object raw : rawSteps) {
             if (!(raw instanceof Map<?, ?> step) || !(step.get("action") instanceof String action)
                     || !(step.get("params") instanceof Map<?, ?> params)) {
                 throw new IllegalArgumentException("Invalid frozen preset step");
             }
-            steps.add(Map.of("action", action, "params", params));
+            if (step.get("credentialAlias") instanceof String alias) {
+                aliases.add(alias);
+                steps.add(Map.of("action", action, "params", params, "credentialAlias", alias));
+            } else {
+                steps.add(Map.of("action", action, "params", params));
+            }
         }
         var remaining = Duration.between(Instant.now(), deadline);
         var limit = Duration.ofSeconds(30L * steps.size());
-        var result = sessions.executePresets(dispatch, task.getId(), (String) presets.get("source"), steps,
-                remaining.compareTo(limit) < 0 ? remaining : limit);
+        var timeout = remaining.compareTo(limit) < 0 ? remaining : limit;
+        var source = (String) presets.get("source");
+        RunnerPresetResult result;
+        if (aliases.isEmpty()) {
+            result = sessions.executePresets(dispatch, task.getId(), source, steps, timeout);
+        } else {
+            if (!(snapshot.get("environment") instanceof Map<?, ?> environment)
+                    || !(environment.get("id") instanceof String environmentId)) {
+                throw new UiPresetCredentials.Unavailable();
+            }
+            var authorized = new AtomicBoolean();
+            try {
+                result = sessions.executePresets(dispatch, task.getId(), source, steps, timeout,
+                        () -> {
+                            var grant = credentials.grant(task.getProjectId(), UUID.fromString(environmentId),
+                                    dispatch, aliases, deadline);
+                            if (!credentialEvent(executionId, "authorized", aliases.size())) {
+                                throw new UiPresetCredentials.Unavailable();
+                            }
+                            authorized.set(true);
+                            return grant;
+                        });
+            } finally {
+                if (authorized.get()) {
+                    traces.record(executionId, Constants.AiTraceEventType.STATUS_CHANGE, "预置凭据授权范围关闭",
+                            credentialDetail("closed", aliases.size()));
+                }
+            }
+        }
         for (var step : result.steps()) {
             var detail = new LinkedHashMap<String, Object>();
             detail.put("kind", "action");
@@ -89,6 +129,9 @@ public class UiExecutionSessionStarter {
             detail.put("stepIndex", step.index());
             detail.put("action", steps.get(step.index()).get("action"));
             detail.put("ok", step.ok());
+            if (steps.get(step.index()).containsKey("credentialAlias")) {
+                detail.put("credentialScoped", true);
+            }
             if (step.reasonCode() != null) {
                 detail.put("reasonCode", step.reasonCode());
             }
@@ -105,6 +148,15 @@ public class UiExecutionSessionStarter {
                     "第 " + (result.failedStep() + 1) + " 步：" + result.reasonCode());
         }
         return null;
+    }
+
+    private boolean credentialEvent(UUID executionId, String event, int count) {
+        return traces.recordIfActive(executionId, Constants.AiTraceEventType.STATUS_CHANGE, "预置凭据授权范围",
+                credentialDetail(event, count));
+    }
+
+    private static Map<String, Object> credentialDetail(String event, int count) {
+        return Map.of("kind", "preset_credential_scope", "event", event, "accountCount", count);
     }
 
     private record PresetFailure(String reason, String message) {}
