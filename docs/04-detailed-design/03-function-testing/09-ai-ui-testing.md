@@ -217,6 +217,7 @@ COMMENT ON COLUMN ai_runner_admission.read_only_verified IS '以目标系统真�
 | 表 | 变更 | DDL |
 | ---- | ---- | ---- |
 | ft_plan_execution_record | 新增来源维度 | `ALTER TABLE ft_plan_execution_record ADD COLUMN source varchar(10) NOT NULL DEFAULT 'manual';`（既有行自动为 `manual`，**无需回填脚本**——已确认无存量 AI 数据） |
+| ft_plan_execution_record | 执行关联与回写去重 | `execution_id uuid NULL`（逻辑关联 `ai_task_execution.id`，无物理外键）；对 `is_deleted = FALSE AND execution_id IS NOT NULL` 建立 `(snapshot_node_id, execution_id)` 部分唯一索引 `uk_ft_plan_execution_record_node_execution`。历史与人工记录保持 `NULL`。 |
 | ft_plan_execution_record | 结果枚举扩展 | `result` 既有 `VARCHAR(20)`，直接接受 `skipped`，**无 DDL**；仅更新列注释为「pass/fail/block/untested/skipped」 |
 | ft_plan_node_snapshot | 最后结果扩展 | `last_result` 同为 `VARCHAR(20)`，接受 `skipped`，无 DDL；列注释同步 |
 | ft_plan | 执行环境：保留历史列 + 新增绑定列 | `ALTER TABLE ft_plan ADD COLUMN environment_id uuid NULL;`——保留历史列 `environment varchar(200)` 原样（不删、不改类型、不回填），新增 `environment_id` 存 `ft_environment.id`（无物理外键）；`CREATE INDEX idx_ft_plan_environment_id ON ft_plan (environment_id);`（C9）。`environment_id` 为空时历史值仅经 `legacyEnvironmentText` 只读展示、待重新绑定，不自动匹配环境；绑定后展示关联环境名，关联不上（环境已删）展示「已删除环境」 |
@@ -690,6 +691,8 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 
 ### 6.2 数据库变更清单
 
+判定回写升级使用 `server/src/main/resources/db/migration/V20261129000000__ui_verdict_writeback.sql`，在基础迁移之后、启用新版后端之前执行。`execution_id` 不回填，旧版后端仍可写入人工记录。添加可空列和创建索引需要表锁，存量大表应安排维护窗口并提前评估锁等待和扫描时长。仅在确认无需保留执行关联时才按迁移注释回滚；只移除索引和关联列，保留执行记录。
+
 1. 新增 `ft_environment`、`ft_preset_actions`、`ui_action_log`、`ai_runner_instance`、`ai_runner_admission`（2.1、2.3，含索引）；
 2. `ft_plan_execution_record` 加 `source` 列（2.2）；
 3. `ai_task` 加 `abort_meta` 列与同计划运行中批次部分唯一索引 `uk_ai_task_ui_running_plan`（2.2）；
@@ -739,3 +742,4 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 | V1.0 | 2026-11-28 | 首次发布 AI UI 执行与环境管理 V1.0 详细设计基线。 |
 | V1.0 | 2026-11-28 | 明确握手与首帧模式校验的时机，以及未确定环境和账号时的共享容量提示边界（3.7、4.1）。 |
 | V1.0 | 2026-11-29 | 预检明确区分批次执行暂不可用与 Runner 不在线（3.7）。 |
+| V1.0 | 2026-11-29 | 补齐 AI 判定回写的执行关联、去重索引与迁移顺序（2.2、6.2）。 |
