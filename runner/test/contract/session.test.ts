@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import type { RunnerMode } from '../../src/protocol/frames.js';
 import { SessionController } from '../../src/session/controller.js';
 import { LoopbackChannel } from '../helpers/loopback-channel.js';
-import { serverFrame, sessionStart } from '../helpers/frames.js';
+import { REQUEST_ID, SESSION_ID, serverFrame, sessionStart } from '../helpers/frames.js';
 import { makeObservation, StubExecutor } from '../helpers/stub-executor.js';
 
 const SECRET = 'correct-horse-battery';
@@ -46,7 +46,9 @@ describe('会话帧契约（详设 3.1 / 3.2 / 4.5）', () => {
     await controller.handle(serverFrame('session.start', sessionStart()));
     channel.clearSent();
     await controller.handle(
-      serverFrame('action.execute', { action: 'evaluate', params: { source: 'document.title' }, budgetSeq: 5 }),
+      serverFrame('action.execute', {
+        sessionId: SESSION_ID, action: 'evaluate', params: { source: 'document.title' }, budgetSeq: 5,
+      }),
     );
     const frame = channel.last();
     assert.equal(frame?.type, 'action.result');
@@ -64,7 +66,9 @@ describe('会话帧契约（详设 3.1 / 3.2 / 4.5）', () => {
     );
     channel.clearSent();
     await controller.handle(
-      serverFrame('action.execute', { action: 'evaluate', params: { source: 'document.title' }, budgetSeq: 6 }),
+      serverFrame('action.execute', {
+        sessionId: SESSION_ID, action: 'evaluate', params: { source: 'document.title' }, budgetSeq: 6,
+      }),
     );
     const frame = channel.last();
     assert.equal(frame?.type, 'action.result');
@@ -76,14 +80,18 @@ describe('会话帧契约（详设 3.1 / 3.2 / 4.5）', () => {
     await controller.handle(serverFrame('session.start', sessionStart()));
     channel.clearSent();
     await controller.handle(
-      serverFrame('action.execute', { action: 'navigate', params: { url: 'https://evil.example.net/' }, budgetSeq: 1 }),
+      serverFrame('action.execute', {
+        sessionId: SESSION_ID, action: 'navigate', params: { url: 'https://evil.example.net/' }, budgetSeq: 1,
+      }),
     );
     const frame = channel.last();
     assert.equal(frame?.type, 'action.result');
     if (frame?.type === 'action.result') assert.equal(frame.payload.reasonCode, 'whitelist_violation');
     channel.clearSent();
     await controller.handle(
-      serverFrame('action.execute', { action: 'click', params: { ref: 'e1' }, budgetSeq: 2 }),
+      serverFrame('action.execute', {
+        sessionId: SESSION_ID, action: 'click', params: { ref: 'e1' }, budgetSeq: 2,
+      }),
     );
     assert.equal(channel.sent().length, 0);
   });
@@ -94,6 +102,7 @@ describe('会话帧契约（详设 3.1 / 3.2 / 4.5）', () => {
     channel.clearSent();
     await controller.handle(
       serverFrame('initial_actions.execute', {
+        sessionId: SESSION_ID,
         steps: [{ action: 'evaluate', params: { source: 'window.location' } }],
         presetSource: 'project',
       }),
@@ -113,6 +122,7 @@ describe('会话帧契约（详设 3.1 / 3.2 / 4.5）', () => {
     channel.clearSent();
     await controller.handle(
       serverFrame('initial_actions.execute', {
+        sessionId: SESSION_ID,
         steps: [{ action: 'navigate', params: { url: 'https://evil.example.net/' } }],
         presetSource: 'project',
       }),
@@ -132,6 +142,7 @@ describe('会话帧契约（详设 3.1 / 3.2 / 4.5）', () => {
     await controller.handle(serverFrame('session.start', sessionStart()));
     await controller.handle(
       serverFrame('credential.grant', {
+        sessionId: SESSION_ID,
         caseId: 'case-1',
         expiresAt: '2026-11-28T00:10:00.000Z',
         credentials: { qaLogin: SECRET },
@@ -139,7 +150,9 @@ describe('会话帧契约（详设 3.1 / 3.2 / 4.5）', () => {
     );
     channel.clearSent();
     await controller.handle(
-      serverFrame('action.execute', { action: 'fill', params: { ref: 'e12', value: '{{qaLogin}}' }, budgetSeq: 3 }),
+      serverFrame('action.execute', {
+        sessionId: SESSION_ID, action: 'fill', params: { ref: 'e12', value: '{{qaLogin}}' }, budgetSeq: 3,
+      }),
     );
     assert.equal(executor.calls.at(-1)?.params.value, SECRET);
     assert.equal(executor.calls.at(-1)?.action, 'fill');
@@ -151,6 +164,7 @@ describe('会话帧契约（详设 3.1 / 3.2 / 4.5）', () => {
     await controller.handle(serverFrame('session.start', sessionStart()));
     await controller.handle(
       serverFrame('credential.grant', {
+        sessionId: SESSION_ID,
         caseId: 'case-1',
         expiresAt: '2026-11-28T00:10:00.000Z',
         credentials: { qaLogin: SECRET },
@@ -158,25 +172,31 @@ describe('会话帧契约（详设 3.1 / 3.2 / 4.5）', () => {
     );
     await controller.handle(
       serverFrame('credential.grant', {
+        sessionId: SESSION_ID,
         caseId: 'case-2',
         expiresAt: '2026-11-28T00:10:00.000Z',
         credentials: { opsLogin: 'another-secret-1' },
       }),
     );
     await controller.handle(
-      serverFrame('action.execute', { action: 'fill', params: { value: '{{qaLogin}}' }, budgetSeq: 1 }),
+      serverFrame('action.execute', {
+        sessionId: SESSION_ID, action: 'fill', params: { value: '{{qaLogin}}' }, budgetSeq: 1,
+      }),
     );
     assert.equal(executor.calls.at(-1)?.params.value, '{{qaLogin}}');
 
     await controller.handle(
       serverFrame('credential.grant', {
+        sessionId: SESSION_ID,
         caseId: 'case-3',
         expiresAt: '2026-11-27T00:00:00.000Z',
         credentials: { qaLogin: SECRET },
       }),
     );
     await controller.handle(
-      serverFrame('action.execute', { action: 'fill', params: { value: '{{qaLogin}}' }, budgetSeq: 2 }),
+      serverFrame('action.execute', {
+        sessionId: SESSION_ID, action: 'fill', params: { value: '{{qaLogin}}' }, budgetSeq: 2,
+      }),
     );
     assert.equal(executor.calls.at(-1)?.params.value, '{{qaLogin}}');
   });
@@ -189,13 +209,14 @@ describe('会话帧契约（详设 3.1 / 3.2 / 4.5）', () => {
     await controller.handle(serverFrame('session.start', sessionStart()));
     await controller.handle(
       serverFrame('credential.grant', {
+        sessionId: SESSION_ID,
         caseId: 'case-1',
         expiresAt: '2026-11-28T00:10:00.000Z',
         credentials: { qaLogin: SECRET },
       }),
     );
     channel.clearSent();
-    await controller.handle(serverFrame('observe', { reason: 'verify' }));
+    await controller.handle(serverFrame('observe', { sessionId: SESSION_ID, requestId: REQUEST_ID, reason: 'verify' }));
     assert.ok(channel.sent().some((frame) => frame.type === 'trajectory.hint'));
     const result = channel.sent().find((frame) => frame.type === 'observe.result');
     assert.equal(JSON.stringify(result).includes(SECRET), false);
@@ -206,16 +227,21 @@ describe('会话帧契约（详设 3.1 / 3.2 / 4.5）', () => {
     await controller.handle(serverFrame('session.start', sessionStart()));
     await controller.handle(
       serverFrame('credential.grant', {
+        sessionId: SESSION_ID,
         caseId: 'case-1',
         expiresAt: '2026-11-28T00:10:00.000Z',
         credentials: { qaLogin: SECRET },
       }),
     );
     channel.clearSent();
-    await controller.handle(serverFrame('session.end', { reason: 'done' }));
+    await controller.handle(serverFrame('session.end', { sessionId: SESSION_ID, reason: 'done' }));
     assert.equal(channel.last()?.type, 'session.closed');
     channel.clearSent();
-    await controller.handle(serverFrame('action.execute', { action: 'click', params: { ref: 'e1' }, budgetSeq: 1 }));
+    await controller.handle(
+      serverFrame('action.execute', {
+        sessionId: SESSION_ID, action: 'click', params: { ref: 'e1' }, budgetSeq: 1,
+      }),
+    );
     assert.equal(channel.sent().length, 0);
   });
 

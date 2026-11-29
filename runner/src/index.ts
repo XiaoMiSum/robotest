@@ -1,4 +1,5 @@
 export * from './protocol/version.js';
+export * from './protocol/correlation.js';
 export * from './protocol/reason-code.js';
 export * from './protocol/session-error-code.js';
 export * from './protocol/action.js';

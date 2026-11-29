@@ -10,7 +10,7 @@ import type {
 } from '../protocol/frames.js';
 import type { Observation } from '../protocol/observation.js';
 import type { SessionErrorCode } from '../protocol/session-error-code.js';
-import { validateActionExecute, validateSessionStart } from '../protocol/validate.js';
+import { validateActionExecute, validateObserve, validateSessionStart } from '../protocol/validate.js';
 import { PROTOCOL_VERSION } from '../protocol/version.js';
 import { CredentialMap } from './credentials.js';
 import type { ActionExecutor } from './executor.js';
@@ -66,22 +66,29 @@ export class SessionController {
     this.channel.send(frame);
   }
 
-  sendError(code: SessionErrorCode, message: string): void {
-    this.send('error', { code, message: this.redactor.redact(message) });
+  sendError(code: SessionErrorCode, message: string, sessionId?: string): void {
+    this.send('error', {
+      code,
+      message: this.redactor.redact(message),
+      ...(sessionId === undefined ? {} : { sessionId }),
+    });
   }
 
   heartbeat(progress: Partial<Pick<HeartbeatPayload, 'caseIdx' | 'stepIdx' | 'actionSeq'>> = {}): void {
+    const busy = this.state.active && !this.blocked;
+    const sessionId = busy ? this.state.sessionId : null;
     this.send('heartbeat', {
       runnerId: this.state.runnerId,
-      status: this.state.active && !this.blocked ? 'busy' : 'idle',
+      status: busy ? 'busy' : 'idle',
+      ...(sessionId === null ? {} : { sessionId }),
       ...progress,
     });
   }
 
-  private safeObservation(observation: Observation): Observation {
+  private safeObservation(observation: Observation, sessionId: string): Observation {
     // 脱敏前先留痕：明文一旦出现在观察里即为凭据泄露事件（详设 4.8 兜底）。
     if (this.redactor.leaks(JSON.stringify(observation))) {
-      this.send('trajectory.hint', { kind: 'credential_leak', masked: '***' });
+      this.send('trajectory.hint', { sessionId, kind: 'credential_leak', masked: '***' });
     }
     return redactObservation(observation, this.redactor);
   }
@@ -110,12 +117,15 @@ export class SessionController {
         this.credentials.clear();
         this.state.begin(checked.value);
         this.blocked = false;
-        this.send('session.ready', { resolved: { accountAliases: [] } });
+        this.send('session.ready', {
+          sessionId: checked.value.sessionId,
+          resolved: { accountAliases: [] },
+        });
         return;
       }
 
       case 'credential.grant': {
-        if (!this.state.active) return;
+        if (!this.state.matches(frame.payload.sessionId)) return;
         const payload = frame.payload;
         this.credentials.grant(payload.caseId, payload.expiresAt, payload.credentials);
         for (const secret of Object.values(payload.credentials)) this.redactor.remember(secret);
@@ -125,9 +135,13 @@ export class SessionController {
       case 'initial_actions.execute': {
         const config = this.state.config;
         if (!config || this.blocked) return;
+        const { sessionId } = frame.payload;
+        if (!this.state.matches(sessionId) || !this.state.claimInitialActions()) return;
+        const epoch = this.state.epoch;
         const evaluateStep = frame.payload.steps.findIndex((step) => step.action === 'evaluate');
         if (evaluateStep >= 0) {
           this.send('initial_actions.result', {
+            sessionId,
             ok: false,
             failedStep: evaluateStep,
             reasonCode: 'allowlist_violation',
@@ -137,11 +151,12 @@ export class SessionController {
         // 服务端应已校验，但 Runner 仍做防御性校验，避免越界导航 / 超时 wait 被直跑。
         for (const [index, step] of frame.payload.steps.entries()) {
           const checked = validateActionExecute(
-            { action: step.action, params: step.params, budgetSeq: 0 },
+            { action: step.action, params: step.params, sessionId, budgetSeq: 0 },
             config.originWhitelist,
           );
           if (!checked.ok) {
             this.send('initial_actions.result', {
+              sessionId,
               ok: false,
               failedStep: index,
               reasonCode: checked.code,
@@ -153,9 +168,11 @@ export class SessionController {
         for (const [index, step] of frame.payload.steps.entries()) {
           const params: ActionParams = { ...step.params, value: this.injectedValue(step.params.value) };
           const outcome = await this.executor.execute(step.action, params, config);
-          const observation = this.safeObservation(outcome.observation);
+          if (!this.state.isCurrent(epoch, sessionId)) return;
+          const observation = this.safeObservation(outcome.observation, sessionId);
           if (!outcome.ok) {
             this.send('initial_actions.result', {
+              sessionId,
               ok: false,
               failedStep: index,
               reasonCode: outcome.reasonCode ?? 'no_response',
@@ -165,18 +182,23 @@ export class SessionController {
           }
           last = observation;
         }
-        this.send('initial_actions.result', { ok: true, observation: last });
+        if (!this.state.isCurrent(epoch, sessionId)) return;
+        this.send('initial_actions.result', { sessionId, ok: true, observation: last });
         return;
       }
 
       case 'action.execute': {
+        const payload = frame.payload;
         const config = this.state.config;
         if (!config || this.blocked) return;
-        const payload = frame.payload;
+        const { sessionId, budgetSeq } = payload;
+        if (!this.state.matches(sessionId) || !this.state.claimBudgetSeq(budgetSeq)) return;
+        const epoch = this.state.epoch;
         const checked = validateActionExecute(payload, config.originWhitelist);
         if (!checked.ok) {
           this.send('action.result', {
-            budgetSeq: payload.budgetSeq,
+            sessionId,
+            budgetSeq,
             ok: false,
             reasonCode: checked.code,
             stale: false,
@@ -188,7 +210,8 @@ export class SessionController {
           const evaluate = guardEvaluate(config.execParams);
           if (!evaluate.allowed) {
             this.send('action.result', {
-              budgetSeq: payload.budgetSeq,
+              sessionId,
+              budgetSeq,
               ok: false,
               reasonCode: evaluate.code,
               stale: false,
@@ -198,13 +221,15 @@ export class SessionController {
         }
         const params: ActionParams = { ...payload.params, value: this.injectedValue(payload.params.value) };
         const outcome = await this.executor.execute(payload.action, params, config);
+        if (!this.state.isCurrent(epoch, sessionId)) return;
         if (outcome.reasonCode === 'whitelist_violation' || outcome.reasonCode === 'readonly_violation') {
           this.blocked = true;
         }
         this.send('action.result', {
-          budgetSeq: payload.budgetSeq,
+          sessionId,
+          budgetSeq,
           ok: outcome.ok,
-          observation: this.safeObservation(outcome.observation),
+          observation: this.safeObservation(outcome.observation, sessionId),
           reasonCode: outcome.reasonCode,
           stale: outcome.stale,
           screenshotRef: outcome.screenshotRef,
@@ -215,17 +240,29 @@ export class SessionController {
       case 'observe': {
         const config = this.state.config;
         if (!config || this.blocked) return;
-        const observation = await this.executor.observe(frame.payload.reason, config);
-        this.send('observe.result', { observation: this.safeObservation(observation) });
+        const payload = frame.payload;
+        const checked = validateObserve(payload);
+        if (!checked.ok || !this.state.matches(payload.sessionId) || !this.state.claimRequestId(payload.requestId)) return;
+        const { sessionId, requestId } = payload;
+        const epoch = this.state.epoch;
+        const observation = await this.executor.observe(payload.reason, config);
+        if (!this.state.isCurrent(epoch, sessionId)) return;
+        this.send('observe.result', {
+          sessionId,
+          requestId,
+          observation: this.safeObservation(observation, sessionId),
+        });
         return;
       }
 
       case 'session.end': {
+        const { sessionId } = frame.payload;
+        if (!this.state.matches(sessionId)) return;
         this.credentials.clear();
         this.redactor.clear();
         this.state.end();
         this.blocked = false;
-        this.send('session.closed', {});
+        this.send('session.closed', { sessionId });
         return;
       }
     }

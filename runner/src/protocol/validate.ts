@@ -1,7 +1,9 @@
 import { isExecutionAction } from './action.js';
+import { isCorrelationId } from './correlation.js';
 import type {
   ActionExecutePayload,
   ExecParams,
+  ObservePayload,
   ResolvedExecParams,
   ResolvedSessionStart,
   RunnerFrame,
@@ -74,6 +76,9 @@ function isOrigin(value: unknown): value is string {
 }
 
 export function validateSessionStart(payload: SessionStartPayload): Validation<ResolvedSessionStart> {
+  if (!isCorrelationId(payload.sessionId)) {
+    return { ok: false, code: 'budget_seq_mismatch' };
+  }
   if (typeof payload.batchToken !== 'string' || payload.batchToken.length === 0) {
     return { ok: false, code: 'whitelist_violation' };
   }
@@ -93,6 +98,7 @@ export function validateSessionStart(payload: SessionStartPayload): Validation<R
   return {
     ok: true,
     value: {
+      sessionId: payload.sessionId,
       batchToken: payload.batchToken,
       leaseTtlSec,
       caseCount: payload.caseCount,
@@ -105,6 +111,9 @@ export function validateSessionStart(payload: SessionStartPayload): Validation<R
 }
 
 export function validateActionExecute(payload: ActionExecutePayload, whitelist: readonly string[]): Validation<ActionExecutePayload> {
+  if (!isCorrelationId(payload.sessionId) || !Number.isInteger(payload.budgetSeq) || payload.budgetSeq < 0) {
+    return { ok: false, code: 'budget_seq_mismatch' };
+  }
   if (!isExecutionAction(payload.action)) {
     return { ok: false, code: 'allowlist_violation' };
   }
@@ -121,6 +130,13 @@ export function validateActionExecute(payload: ActionExecutePayload, whitelist: 
   }
   if (payload.action === 'wait' && (payload.params.seconds ?? 0) > MAX_WAIT_SEC) {
     return { ok: false, code: 'allowlist_violation' };
+  }
+  return { ok: true, value: payload };
+}
+
+export function validateObserve(payload: ObservePayload): Validation<ObservePayload> {
+  if (!isCorrelationId(payload.sessionId) || !isCorrelationId(payload.requestId)) {
+    return { ok: false, code: 'budget_seq_mismatch' };
   }
   return { ok: true, value: payload };
 }

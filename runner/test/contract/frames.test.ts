@@ -5,7 +5,7 @@ import type { ActionExecutePayload } from '../../src/protocol/frames.js';
 import { isReasonCode, REASON_CODES } from '../../src/protocol/reason-code.js';
 import { isRunnerFrame, isServerFrame, validateActionExecute, validateSessionStart } from '../../src/protocol/validate.js';
 import { PROTOCOL_VERSION } from '../../src/protocol/version.js';
-import { runnerFrame, serverFrame, sessionStart } from '../helpers/frames.js';
+import { runnerFrame, SESSION_ID, serverFrame, sessionStart } from '../helpers/frames.js';
 
 describe('协议帧与枚举（详设 3.2 / 4.1）', () => {
   it('15 个执行原语且不含 done', () => {
@@ -73,25 +73,25 @@ describe('协议帧与枚举（详设 3.2 / 4.1）', () => {
   it('动作校验：越界导航与清单外原语拒收', () => {
     const whitelist = ['https://app.example.com'];
     const allowed = validateActionExecute(
-      { action: 'navigate', params: { url: 'https://app.example.com/orders' }, budgetSeq: 1 },
+      { sessionId: SESSION_ID, action: 'navigate', params: { url: 'https://app.example.com/orders' }, budgetSeq: 1 },
       whitelist,
     );
     assert.equal(allowed.ok, true);
 
     const offWhitelist = validateActionExecute(
-      { action: 'navigate', params: { url: 'https://evil.example.net/orders' }, budgetSeq: 2 },
+      { sessionId: SESSION_ID, action: 'navigate', params: { url: 'https://evil.example.net/orders' }, budgetSeq: 2 },
       whitelist,
     );
     assert.equal(offWhitelist.ok, false);
     if (!offWhitelist.ok) assert.equal(offWhitelist.code, 'whitelist_violation');
 
-    const bogus = { action: 'exec', params: {}, budgetSeq: 3 } as unknown as ActionExecutePayload;
+    const bogus = { sessionId: SESSION_ID, action: 'exec', params: {}, budgetSeq: 3 } as unknown as ActionExecutePayload;
     const offList = validateActionExecute(bogus, whitelist);
     assert.equal(offList.ok, false);
     if (!offList.ok) assert.equal(offList.code, 'allowlist_violation');
 
     const longWait = validateActionExecute(
-      { action: 'wait', params: { seconds: 11 }, budgetSeq: 4 },
+      { sessionId: SESSION_ID, action: 'wait', params: { seconds: 11 }, budgetSeq: 4 },
       whitelist,
     );
     assert.equal(longWait.ok, false);
