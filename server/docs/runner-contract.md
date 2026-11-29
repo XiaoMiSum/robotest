@@ -56,7 +56,7 @@
 | type | payload | WP-3.1 行为 |
 | ---- | ------- | ----------- |
 | `register` | `{ mode, protocolVersion, runnerId? }` | 建连后首帧，仅一次；`runnerId` 为空时服务端生成 UUID（≤64 字符），重连时复用原值；按 `runner_id` upsert 注册表并置 `online`；回 `register.ack` |
-| `heartbeat` | `{ runnerId, status }`（`idle` / `busy`，会话内可附 `caseIdx/stepIdx/actionSeq`） | 刷新 `last_heartbeat_at`；会话中按实例当前租约续期（`leaseTtlSec`）；进度字段只读忽略，不落业务表 |
+| `heartbeat` | `{ runnerId, status }`（`idle` / `busy`，会话内可附 `caseIdx/stepIdx/actionSeq`） | 刷新 `last_heartbeat_at`，进度字段不落业务表。当前尚未绑定执行会话，`busy` 心跳也只刷新存活状态；会话绑定后仅为匹配的租约续期。 |
 
 ### 4.2 服务端 → Runner
 
@@ -67,7 +67,7 @@
 
 ### 4.3 明确不实现（WP-5 / WP-4 边界）
 
-`session.start`、`credential.grant`、`initial_actions.execute`、`action.execute`、`observe`、`session.end` 以及 Runner 侧 `session.ready`、`initial_actions.result`、`action.result`、`observe.result`、`trajectory.hint`、`error`、`session.closed` 均不在 WP-3.1 收发范围。收到非 `register` / `heartbeat` 的 Runner 帧只回 `error(WS_PROTOCOL_INVALID)`，不产生任务、租约或业务写回。
+批次下行帧尚未接入。服务端可以将 `v2` 的 `session.ready`、`initial_actions.result`、`action.result`、`observe.result`、`session.closed` 关联到单次内部等待；无对应等待或关联不匹配时丢弃，不修改任务状态。`trajectory.hint` 和 Runner 批次错误仍待执行器接入。`v1` 收到批次回执按非支持帧处理。
 
 ### 4.4 时序与超时
 

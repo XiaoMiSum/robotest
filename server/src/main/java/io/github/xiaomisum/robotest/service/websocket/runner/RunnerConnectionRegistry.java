@@ -50,8 +50,17 @@ public class RunnerConnectionRegistry {
 
     public boolean isBatchCapable(String runnerId) {
         Connection current = connections.get(runnerId);
-        return current != null && RunnerConstants.BATCH_PROTOCOL_VERSION.equals(current.protocolVersion())
-                && current.session().isOpen();
+        return isOpenBatchConnection(current);
+    }
+
+    boolean isCurrentBatchConnection(String runnerId, String connectionId) {
+        Connection current = connections.get(runnerId);
+        return isOpenBatchConnection(current) && current.sessionId().equals(connectionId);
+    }
+
+    private boolean isOpenBatchConnection(Connection connection) {
+        return connection != null && RunnerConstants.BATCH_PROTOCOL_VERSION.equals(connection.protocolVersion())
+                && connection.session().isOpen();
     }
 
     /** 仅当 sessionId 与当前连接一致时才摘除，返回 true 的调用方才允许触发 offline。 */

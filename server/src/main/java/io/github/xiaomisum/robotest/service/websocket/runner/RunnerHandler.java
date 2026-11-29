@@ -11,11 +11,12 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
  * Runner 注册控制面帧处理（WP-3.1）。
- * <p>只处理首帧 register 与 heartbeat；其余帧回 WS_PROTOCOL_INVALID，不产生任务或业务写回。
+ * <p>批次回执只能交给对应的单次等待，不在通道线程修改任务状态。
  * 首帧模式错配在落库前终止，不注册、不回 ack。连接关闭按 sessionId 条件摘除，
  * 旧连接回调不会把新连接置下线。
  */
@@ -27,13 +28,18 @@ public class RunnerHandler extends TextWebSocketHandler {
     private static final String REGISTERED_ATTRIBUTE = "runnerRegistered";
     private static final String NO_CREDENTIAL_MESSAGE = "invalid registration frame";
     private static final String MODE_MISMATCH_MESSAGE = "credential mode mismatch";
+    private static final Set<String> BATCH_REPLIES = Set.of("session.ready", "initial_actions.result",
+            "action.result", "observe.result", "session.closed");
 
     private final RunnerInstanceService service;
     private final RunnerConnectionRegistry registry;
+    private final RunnerPendingReplies pendingReplies;
 
-    public RunnerHandler(RunnerInstanceService service, RunnerConnectionRegistry registry) {
+    public RunnerHandler(RunnerInstanceService service, RunnerConnectionRegistry registry,
+                         RunnerPendingReplies pendingReplies) {
         this.service = service;
         this.registry = registry;
+        this.pendingReplies = pendingReplies;
     }
 
     @Override
@@ -73,6 +79,12 @@ public class RunnerHandler extends TextWebSocketHandler {
         }
         if (RunnerConstants.FRAME_HEARTBEAT.equals(envelope.type())) {
             handleHeartbeat(session, identity, envelope.payload());
+            return;
+        }
+        String runnerId = (String) session.getAttributes().get(RUNNER_ID_ATTRIBUTE);
+        if (BATCH_REPLIES.contains(envelope.type()) && runnerId != null
+                && registry.isCurrentBatchConnection(runnerId, session.getId())) {
+            pendingReplies.accept(runnerId, session.getId(), envelope);
             return;
         }
         sendError(session, RunnerConstants.ERROR_WS_PROTOCOL_INVALID, "unsupported frame");
@@ -115,13 +127,20 @@ public class RunnerHandler extends TextWebSocketHandler {
         RunnerProtocol.HeartbeatFrame frame = RunnerProtocol.heartbeat(payload);
         if (runnerId == null || frame == null || !Objects.equals(runnerId, frame.runnerId())
                 || !registry.isCurrent(runnerId, session.getId())
-                || !service.heartbeat(runnerId, identity, frame.status())) {
+                || !refreshWithoutUnboundRenewal(runnerId, identity, frame.status())) {
             close(session, CloseStatus.POLICY_VIOLATION);
         }
     }
 
+    private boolean refreshWithoutUnboundRenewal(String runnerId, RunnerIdentity identity, String status) {
+        // Until a session owner is wired, a busy claim may refresh liveness but may not extend any lease.
+        return service.heartbeat(runnerId, identity, RunnerConstants.HEARTBEAT_BUSY.equals(status)
+                ? RunnerConstants.HEARTBEAT_IDLE : status);
+    }
+
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
+        pendingReplies.connectionClosed(session.getId());
         String runnerId = (String) session.getAttributes().get(RUNNER_ID_ATTRIBUTE);
         if (runnerId == null || !registry.removeIfCurrent(runnerId, session.getId())) {
             return;

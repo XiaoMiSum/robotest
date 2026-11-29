@@ -36,13 +36,15 @@ class RunnerHandlerTest {
     private RunnerInstanceService service;
     @Mock
     private RunnerConnectionRegistry registry;
+    @Mock
+    private RunnerPendingReplies pendingReplies;
 
     private RunnerHandler handler;
     private RunnerIdentity cliIdentity;
 
     @BeforeEach
     void setUp() {
-        handler = new RunnerHandler(service, registry);
+        handler = new RunnerHandler(service, registry, pendingReplies);
         cliIdentity = new RunnerIdentity("sharedKey", RunnerConstants.MODE_CLI, null, "shared");
     }
 
@@ -148,6 +150,42 @@ class RunnerHandlerTest {
 
         verify(service).heartbeat("runner-1", cliIdentity, "idle");
         verify(session, never()).close(any());
+    }
+
+    @Test
+    void busyHeartbeatCannotRenewAnUnboundLease() throws Exception {
+        WebSocketSession session = session("session-busy");
+        session.getAttributes().put(RunnerHandshakeInterceptor.IDENTITY_ATTRIBUTE, cliIdentity);
+        handler.afterConnectionEstablished(session);
+        session.getAttributes().put(RunnerHandler.RUNNER_ID_ATTRIBUTE, "runner-1");
+        session.getAttributes().put("runnerRegistered", Boolean.TRUE);
+        when(registry.isCurrent("runner-1", "session-busy")).thenReturn(true);
+        when(service.heartbeat("runner-1", cliIdentity, "idle")).thenReturn(true);
+
+        handler.handleTextMessage(session, new TextMessage(frame("heartbeat",
+                "{\"runnerId\":\"runner-1\",\"status\":\"busy\"}")));
+
+        verify(service).heartbeat("runner-1", cliIdentity, "idle");
+        verify(service, never()).heartbeat("runner-1", cliIdentity, "busy");
+    }
+
+    @Test
+    void readyFromCurrentBatchConnectionIsRoutedToPendingWait() {
+        WebSocketSession session = session("batch-connection");
+        session.getAttributes().put(RunnerHandshakeInterceptor.IDENTITY_ATTRIBUTE, cliIdentity);
+        handler.afterConnectionEstablished(session);
+        session.getAttributes().put(RunnerHandler.RUNNER_ID_ATTRIBUTE, "runner-1");
+        session.getAttributes().put("runnerRegistered", Boolean.TRUE);
+        when(registry.isCurrentBatchConnection("runner-1", "batch-connection")).thenReturn(true);
+        UUID sessionId = UUID.randomUUID();
+
+        handler.handleTextMessage(session, new TextMessage(frame("session.ready",
+                "{\"sessionId\":\"" + sessionId + "\",\"resolved\":{\"accountAliases\":[]}}")));
+
+        ArgumentCaptor<RunnerProtocol.Envelope> reply = ArgumentCaptor.forClass(RunnerProtocol.Envelope.class);
+        verify(pendingReplies).accept(eq("runner-1"), eq("batch-connection"), reply.capture());
+        assertEquals("session.ready", reply.getValue().type());
+        assertEquals(sessionId.toString(), reply.getValue().payload().get("sessionId").asString());
     }
 
     @Test
