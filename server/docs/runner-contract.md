@@ -56,7 +56,7 @@
 | type | payload | WP-3.1 行为 |
 | ---- | ------- | ----------- |
 | `register` | `{ mode, protocolVersion, runnerId? }` | 建连后首帧，仅一次；`runnerId` 为空时服务端生成 UUID（≤64 字符），重连时复用原值；按 `runner_id` upsert 注册表并置 `online`；回 `register.ack` |
-| `heartbeat` | `{ runnerId, status }`（`idle` / `busy`，会话内可附 `caseIdx/stepIdx/actionSeq`） | 刷新 `last_heartbeat_at`，进度字段不落业务表。当前尚未绑定执行会话，`busy` 心跳也只刷新存活状态；会话绑定后仅为匹配的租约续期。 |
+| `heartbeat` | `{ runnerId, status }`（`idle` / `busy`；批次 `busy` 附 `sessionId`，可附 `caseIdx/stepIdx/actionSeq`） | 刷新 `last_heartbeat_at`；仅当前 `v2` 连接上已就绪且会话匹配的 `busy` 心跳为对应任务续租。 |
 
 ### 4.2 服务端 → Runner
 
@@ -67,7 +67,7 @@
 
 ### 4.3 明确不实现（WP-5 / WP-4 边界）
 
-批次下行帧尚未接入。服务端可以将 `v2` 的 `session.ready`、`initial_actions.result`、`action.result`、`observe.result`、`session.closed` 关联到单次内部等待；无对应等待或关联不匹配时丢弃，不修改任务状态。`trajectory.hint` 和 Runner 批次错误仍待执行器接入。`v1` 收到批次回执按非支持帧处理。
+会话启动与结束下行已接入，批次提交仍受能力硬闸阻断。服务端可以将 `v2` 的 `session.ready`、`initial_actions.result`、`action.result`、`observe.result`、`session.closed` 关联到单次内部等待；无对应等待或关联不匹配时丢弃。匹配的归属或只读准入拒收结束启动等待；其他批次错误及 `trajectory.hint` 仍待执行器接入。`v1` 收到批次回执按非支持帧处理。
 
 ### 4.4 时序与超时
 
@@ -125,7 +125,7 @@
 
 批次启动令牌使用 `robotest.runner.batch-issuer`、`robotest.runner.batch-key-id` 和 `robotest.runner.batch-private-key`（Ed25519 PKCS#8 DER 的标准 Base64）。三项均不配置时禁止签发；仅配置部分字段时报错。私钥应由部署机密配置注入。
 
-`POST /api/ai/runner/screenshots` 使用独立上传授权，接口契约见 Runner 详设 3.3.2。注册、回执关联及上传校验可以独立测试；批次下行和授权分发仍未接入，现有客户端不会获得上传凭据。
+`POST /api/ai/runner/screenshots` 使用 `session.start` 下发的独立上传授权，接口契约见 Runner 详设 3.3.2。当前提交硬闸关闭执行能力，现有客户端不会获得上传凭据。
 
 | 配置 | 环境变量 | 默认 | 说明 |
 | ---- | -------- | ---- | ---- |
@@ -149,18 +149,19 @@
 | 跨 owner / mode 重用 `runnerId` 拒绝 | `RunnerInstanceServiceImpl.register`：已存在实例身份不一致返回空，不改写归属 |
 | 连接注册表按 sessionId 条件摘除 | `RunnerConnectionRegistry.removeIfCurrent`：旧连接关闭回调不动新连接 |
 | 真实在线容量结合活动连接 | `RunnerConnectionRegistry.isActive` + `RunnerInstanceServiceImpl.precheck` / `dispatch` |
-| 心跳续租、60s 失活摘除、120s 租约 | `RunnerInstanceServiceImpl.heartbeat` / `sweep`、`RunnerSweeper` |
+| 心跳续租、60s 失活摘除、120s 租约 | `RunnerBatchSessions` 仅为当前连接上已 ready 的匹配会话续租；`RunnerSweeper` 清扫 |
 | 原子抢占、按租约所有者释放 | `AiRunnerInstanceMapper.tryAcquire` / `release` |
 | 共享准入与专属兜底分派 | `RunnerInstanceServiceImpl.dispatch`、`AiRunnerAdmissionMapper.countValid` |
 | precheck 容量快照 | `RunnerInstanceServiceImpl.precheck` |
 | 本机实例查询 | `AiRunnerController` → `GET /api/ai/runner-instances/mine` |
+| 批次会话启动 | `UiExecutionSessionStarter` 在提交事务之后发起；`RunnerBatchSessions` 绑定抢占时的 `v2` 连接并最多等待 10s；启动失败终止任务并按任务归属释放租约，不重派。批次能力闸保持关闭 |
 
 ### 8.2 待后续工作包 / 部署方补齐（非本包范围）
 
 | 项 | 归属 |
 | ---- | ---- |
 | `ownerToken` 签发、登出撤销接线 | WP-7.1 / 认证链路（本包只验签、一次性消费与撤销入口） |
-| `session.start` / `credential.grant` / 批次主循环 / `abort_meta` 落存 | WP-5 |
+| `credential.grant` / 批次主循环 / 启动成功后的失活落存与在途动作取消 | WP-5 |
 | 共享实例 mTLS / 网络层准入与账号配置 | 部署方 |
 | 多节点粘性路由 / 跨节点会话转发 | 升级项（V1 显式配置启动失败） |
 | Runner CLI / 桌面壳实现 | 另行实现（本包只提供服务端控制面） |

@@ -38,13 +38,15 @@ class RunnerHandlerTest {
     private RunnerConnectionRegistry registry;
     @Mock
     private RunnerPendingReplies pendingReplies;
+    @Mock
+    private RunnerBatchSessions batchSessions;
 
     private RunnerHandler handler;
     private RunnerIdentity cliIdentity;
 
     @BeforeEach
     void setUp() {
-        handler = new RunnerHandler(service, registry, pendingReplies);
+        handler = new RunnerHandler(service, registry, pendingReplies, batchSessions);
         cliIdentity = new RunnerIdentity("sharedKey", RunnerConstants.MODE_CLI, null, "shared");
     }
 
@@ -166,13 +168,13 @@ class RunnerHandlerTest {
         session.getAttributes().put(RunnerHandler.RUNNER_ID_ATTRIBUTE, "runner-1");
         session.getAttributes().put("runnerRegistered", Boolean.TRUE);
         when(registry.isCurrent("runner-1", "session-busy")).thenReturn(true);
-        when(service.heartbeat("runner-1", cliIdentity, "idle")).thenReturn(true);
+        when(service.heartbeat("runner-1", cliIdentity, "busy")).thenReturn(true);
 
         handler.handleTextMessage(session, new TextMessage(frame("heartbeat",
                 "{\"runnerId\":\"runner-1\",\"status\":\"busy\"}")));
 
-        verify(service).heartbeat("runner-1", cliIdentity, "idle");
-        verify(service, never()).heartbeat("runner-1", cliIdentity, "busy");
+        verify(service).heartbeat("runner-1", cliIdentity, "busy");
+        verify(batchSessions).heartbeat("runner-1", "session-busy", null);
     }
 
     @Test

@@ -83,11 +83,11 @@ public interface AiRunnerInstanceMapper extends BaseMapperX<AiRunnerInstance> {
     }
 
     /** 仅续租未过期且确有占用批次的实例；过期租约交给清扫器释放。 */
-    default boolean renewLease(String runnerId, LocalDateTime now, LocalDateTime expiresAt) {
+    default boolean renewLease(String runnerId, UUID taskId, LocalDateTime now, LocalDateTime expiresAt) {
         return update(null, new LambdaUpdateWrapperX<AiRunnerInstance>()
                 .eq(AiRunnerInstance::getRunnerId, runnerId)
                 .eq(AiRunnerInstance::getStatus, "online")
-                .isNotNull(AiRunnerInstance::getCurrentTaskId)
+                .eq(AiRunnerInstance::getCurrentTaskId, taskId)
                 .gt(AiRunnerInstance::getLeaseExpiresAt, now)
                 .set(AiRunnerInstance::getLeaseExpiresAt, expiresAt)
                 .set(AiRunnerInstance::getUpdatedAt, now)) == 1;
@@ -139,11 +139,13 @@ public interface AiRunnerInstanceMapper extends BaseMapperX<AiRunnerInstance> {
     }
 
     /** 租约过期但心跳仍新鲜：只释放占用，实例保持在线。 */
-    default void clearExpiredLease(String runnerId, LocalDateTime now) {
-        update(null, new LambdaUpdateWrapperX<AiRunnerInstance>()
+    default boolean clearExpiredLease(String runnerId, UUID taskId, LocalDateTime now) {
+        return update(null, new LambdaUpdateWrapperX<AiRunnerInstance>()
                 .eq(AiRunnerInstance::getRunnerId, runnerId)
+                .eq(AiRunnerInstance::getCurrentTaskId, taskId)
+                .le(AiRunnerInstance::getLeaseExpiresAt, now)
                 .set(AiRunnerInstance::getCurrentTaskId, null)
                 .set(AiRunnerInstance::getLeaseExpiresAt, null)
-                .set(AiRunnerInstance::getUpdatedAt, now));
+                .set(AiRunnerInstance::getUpdatedAt, now)) == 1;
     }
 }

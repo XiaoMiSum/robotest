@@ -21,6 +21,7 @@ import io.github.xiaomisum.robotest.service.ai.ui.PlanSnapshotLock;
 import io.github.xiaomisum.robotest.service.ai.ui.UiExecutionAvailability;
 import io.github.xiaomisum.robotest.service.ai.ui.UiExecutionSupport;
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerInstanceService;
+import io.github.xiaomisum.robotest.service.websocket.runner.RunnerBatchSessions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -68,6 +69,7 @@ class AiTaskServiceImplUiExecutionTest {
     @Mock private UiExecutionSupport uiExecutionSupport;
     @Mock private PlanSnapshotLock planSnapshotLock;
     @Mock private RunnerInstanceService runnerInstanceService;
+    @Mock private RunnerBatchSessions runnerBatchSessions;
     @Mock private AiRunnerInstanceMapper runnerInstanceMapper;
 
     @InjectMocks private AiTaskServiceImpl service;
@@ -166,6 +168,7 @@ class AiTaskServiceImplUiExecutionTest {
                 eq(ErrorCodeConstants.AI_TASK_ABORTED_BY_USER.code()), any(), meta.capture());
         assertEquals("cancelled", meta.getValue().get("reason"));
         assertEquals(List.of(), meta.getValue().get("unknownCaseIds"));
+        verify(runnerBatchSessions).end(TASK_ID, "cancelled");
         verify(runnerInstanceService).release("runner-1", TASK_ID);
     }
 

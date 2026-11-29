@@ -8,10 +8,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * WP-3.1 帧信封与载荷解析（Runner 详设 3.2）。
- * <p>只登记本包收发的 register / heartbeat / register.ack / error；
- * 批次帧属 WP-5，出现即按 WS_PROTOCOL_INVALID 处理。用 JsonNode 读取可自然忽略未知字段，
- * 且不会把帧内容 bind 到可序列化对象后误入日志。
+ * Runner 帧信封与载荷解析（Runner 详设 3.2）。用 JsonNode 读取以忽略未知字段，且不记录帧内容。
  */
 public final class RunnerProtocol {
 
@@ -82,7 +79,7 @@ public final class RunnerProtocol {
         return frame(RunnerConstants.FRAME_ERROR, new ErrorPayload(code, message));
     }
 
-    private static String frame(String type, Object payload) {
+    static String frame(String type, Object payload) {
         return JsonUtils.toJsonString(new Frame(type, payload, Instant.now().toString()));
     }
 

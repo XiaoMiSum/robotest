@@ -46,7 +46,7 @@ record RunnerReplyKey(String connectionId, UUID sessionId, String type, UUID req
                 && seq.canConvertToLong() && seq.asLong() == budgetSeq);
     }
 
-    private static boolean matchesUuid(JsonNode field, UUID expected) {
+    static boolean matchesUuid(JsonNode field, UUID expected) {
         return field != null && field.isString() && expected.toString().equals(field.asString());
     }
 }

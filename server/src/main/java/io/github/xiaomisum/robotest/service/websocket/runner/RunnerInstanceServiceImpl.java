@@ -98,9 +98,6 @@ public class RunnerInstanceServiceImpl implements RunnerInstanceService {
         if (!instanceMapper.refreshHeartbeat(runnerId, now)) {
             return false;
         }
-        if (RunnerConstants.HEARTBEAT_BUSY.equals(status)) {
-            instanceMapper.renewLease(runnerId, now, now.plusSeconds(properties.getLeaseTtlSeconds()));
-        }
         return true;
     }
 
@@ -136,7 +133,8 @@ public class RunnerInstanceServiceImpl implements RunnerInstanceService {
 
         for (AiRunnerInstance candidate : instanceMapper.listOnlineByMode(
                 RunnerConstants.MODE_CLI, null, heartbeatAfter)) {
-            if (!connectionRegistry.isBatchCapable(candidate.getRunnerId())
+            var connection = connectionRegistry.batchConnectionId(candidate.getRunnerId());
+            if (connection.isEmpty()
                     || !isAdmittedFor(candidate.getRunnerId(), command, now)) {
                 continue;
             }
@@ -145,14 +143,15 @@ public class RunnerInstanceServiceImpl implements RunnerInstanceService {
                 continue;
             }
             if (tryAcquire(candidate, null, command.taskId(), now)) {
-                return result(candidate, null, now);
+                return result(candidate, null, now, connection.get());
             }
         }
 
         if (command.submitterId() != null) {
             for (AiRunnerInstance candidate : instanceMapper.listOnlineByMode(
                     RunnerConstants.MODE_DESKTOP_HOSTED, command.submitterId(), heartbeatAfter)) {
-                if (!connectionRegistry.isBatchCapable(candidate.getRunnerId())) {
+                var connection = connectionRegistry.batchConnectionId(candidate.getRunnerId());
+                if (connection.isEmpty()) {
                     continue;
                 }
                 dispatchableOnline++;
@@ -160,7 +159,7 @@ public class RunnerInstanceServiceImpl implements RunnerInstanceService {
                     continue;
                 }
                 if (tryAcquire(candidate, command.submitterId(), command.taskId(), now)) {
-                    return result(candidate, command.submitterId(), now);
+                    return result(candidate, command.submitterId(), now, connection.get());
                 }
             }
         }
@@ -257,11 +256,10 @@ public class RunnerInstanceServiceImpl implements RunnerInstanceService {
                 released.addAll(instanceMapper.markOffline(instance.getRunnerId(), now));
                 continue;
             }
-            if (instance.getLeaseExpiresAt() != null && instance.getLeaseExpiresAt().isBefore(now)) {
-                if (instance.getCurrentTaskId() != null) {
-                    released.add(instance.getCurrentTaskId());
-                }
-                instanceMapper.clearExpiredLease(instance.getRunnerId(), now);
+            UUID taskId = instance.getCurrentTaskId();
+            if (taskId != null && instance.getLeaseExpiresAt() != null && !instance.getLeaseExpiresAt().isAfter(now)
+                    && instanceMapper.clearExpiredLease(instance.getRunnerId(), taskId, now)) {
+                released.add(taskId);
             }
         }
         return released;
@@ -293,9 +291,9 @@ public class RunnerInstanceServiceImpl implements RunnerInstanceService {
                 now, now.plusSeconds(properties.getLeaseTtlSeconds()));
     }
 
-    private DispatchResult result(AiRunnerInstance candidate, UUID ownerId, LocalDateTime now) {
+    private DispatchResult result(AiRunnerInstance candidate, UUID ownerId, LocalDateTime now, String connectionId) {
         return new DispatchResult(candidate.getRunnerId(), candidate.getMode(), ownerId,
-                now.plusSeconds(properties.getLeaseTtlSeconds()));
+                now.plusSeconds(properties.getLeaseTtlSeconds()), connectionId);
     }
 
     private boolean hasTrustDomain() {

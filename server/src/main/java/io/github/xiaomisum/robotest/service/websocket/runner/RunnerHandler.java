@@ -34,12 +34,14 @@ public class RunnerHandler extends TextWebSocketHandler {
     private final RunnerInstanceService service;
     private final RunnerConnectionRegistry registry;
     private final RunnerPendingReplies pendingReplies;
+    private final RunnerBatchSessions batchSessions;
 
     public RunnerHandler(RunnerInstanceService service, RunnerConnectionRegistry registry,
-                         RunnerPendingReplies pendingReplies) {
+                         RunnerPendingReplies pendingReplies, RunnerBatchSessions batchSessions) {
         this.service = service;
         this.registry = registry;
         this.pendingReplies = pendingReplies;
+        this.batchSessions = batchSessions;
     }
 
     @Override
@@ -82,6 +84,11 @@ public class RunnerHandler extends TextWebSocketHandler {
             return;
         }
         String runnerId = (String) session.getAttributes().get(RUNNER_ID_ATTRIBUTE);
+        if (RunnerConstants.FRAME_ERROR.equals(envelope.type()) && runnerId != null
+                && registry.isCurrentBatchConnection(runnerId, session.getId())) {
+            pendingReplies.rejectStart(runnerId, session.getId(), envelope);
+            return;
+        }
         if (BATCH_REPLIES.contains(envelope.type()) && runnerId != null
                 && registry.isCurrentBatchConnection(runnerId, session.getId())) {
             pendingReplies.accept(runnerId, session.getId(), envelope);
@@ -127,22 +134,22 @@ public class RunnerHandler extends TextWebSocketHandler {
         RunnerProtocol.HeartbeatFrame frame = RunnerProtocol.heartbeat(payload);
         if (runnerId == null || frame == null || !Objects.equals(runnerId, frame.runnerId())
                 || !registry.isCurrent(runnerId, session.getId())
-                || !refreshWithoutUnboundRenewal(runnerId, identity, frame.status())) {
+                || !service.heartbeat(runnerId, identity, frame.status())) {
             close(session, CloseStatus.POLICY_VIOLATION);
+            return;
         }
-    }
-
-    private boolean refreshWithoutUnboundRenewal(String runnerId, RunnerIdentity identity, String status) {
-        // Until a session owner is wired, a busy claim may refresh liveness but may not extend any lease.
-        return service.heartbeat(runnerId, identity, RunnerConstants.HEARTBEAT_BUSY.equals(status)
-                ? RunnerConstants.HEARTBEAT_IDLE : status);
+        if (RunnerConstants.HEARTBEAT_BUSY.equals(frame.status())) {
+            batchSessions.heartbeat(runnerId, session.getId(), payload.get("sessionId"));
+        }
     }
 
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
-        pendingReplies.connectionClosed(session.getId());
         String runnerId = (String) session.getAttributes().get(RUNNER_ID_ATTRIBUTE);
-        if (runnerId == null || !registry.removeIfCurrent(runnerId, session.getId())) {
+        boolean removed = runnerId != null && registry.removeIfCurrent(runnerId, session.getId());
+        batchSessions.disconnected(session.getId());
+        pendingReplies.connectionClosed(session.getId());
+        if (!removed) {
             return;
         }
         List<UUID> released = service.offline(runnerId);
@@ -168,7 +175,9 @@ public class RunnerHandler extends TextWebSocketHandler {
             return;
         }
         try {
-            session.sendMessage(new TextMessage(text));
+            synchronized (session) {
+                session.sendMessage(new TextMessage(text));
+            }
         } catch (IOException ignored) {
             // 发送失败由连接关闭回调统一摘除，避免重复下线
         }

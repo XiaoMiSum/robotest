@@ -41,11 +41,14 @@ import io.github.xiaomisum.robotest.service.ai.task.type.TaskTypeAdapter;
 import io.github.xiaomisum.robotest.service.ai.task.type.TaskTypeAdapterRegistry;
 import io.github.xiaomisum.robotest.service.ai.ui.PlanSnapshotLock;
 import io.github.xiaomisum.robotest.service.ai.ui.UiExecutionAvailability;
+import io.github.xiaomisum.robotest.service.ai.ui.UiExecutionSessionStarter;
 import io.github.xiaomisum.robotest.service.ai.ui.UiExecutionSupport;
+import io.github.xiaomisum.robotest.service.websocket.runner.RunnerBatchSessions;
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerInstanceService;
 import jakarta.annotation.Resource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.task.TaskRejectedException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -59,6 +62,8 @@ import xyz.migoo.framework.common.pojo.PageResult;
 import xyz.migoo.framework.security.core.annotation.AuditLog;
 
 import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -140,6 +145,10 @@ public class AiTaskServiceImpl implements AiTaskService {
     private AiRunnerInstanceMapper runnerInstanceMapper;
     @Resource
     private UiExecutionAvailability uiExecutionAvailability;
+    @Resource
+    private UiExecutionSessionStarter uiExecutionSessionStarter;
+    @Resource
+    private RunnerBatchSessions runnerBatchSessions;
 
     // ---------- 3.6.2 提交（创建即启动） ----------
 
@@ -222,6 +231,17 @@ public class AiTaskServiceImpl implements AiTaskService {
                 task.setInput(frozen);
                 AiTaskExecution execution = createExecution(task.getId(), userId,
                         Constants.AiTaskType.UI_EXECUTION, validated.model().getId(), budget, null);
+                Instant deadline = Instant.now().plus(Duration.ofHours(4));
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        try {
+                            uiExecutionSessionStarter.start(task, execution.getId(), dispatch, deadline);
+                        } catch (TaskRejectedException ignored) {
+                            uiExecutionSessionStarter.fail(task.getId(), execution.getId(), dispatch.runnerId());
+                        }
+                    }
+                });
                 return new CreatedRun(task, execution);
             });
         } catch (org.springframework.dao.DuplicateKeyException e) {
@@ -461,6 +481,7 @@ public class AiTaskServiceImpl implements AiTaskService {
                 throw ServiceExceptionUtil.get(ErrorCodeConstants.AI_EXECUTION_FINISHED);
             }
             AiRunnerInstance leased = runnerInstanceMapper.selectByCurrentTaskId(taskId);
+            runnerBatchSessions.end(taskId, "cancelled");
             if (leased != null) {
                 runnerInstanceService.release(leased.getRunnerId(), taskId);
             }

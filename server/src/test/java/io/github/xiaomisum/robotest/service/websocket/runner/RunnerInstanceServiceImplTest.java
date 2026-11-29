@@ -29,6 +29,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -100,7 +101,7 @@ class RunnerInstanceServiceImplTest {
     }
 
     @Test
-    void heartbeat_busy_renewsLease() {
+    void heartbeat_busyAloneDoesNotRenewLease() {
         RunnerIdentity identity = new RunnerIdentity("sharedKey", RunnerConstants.MODE_CLI, null, "shared");
         when(authenticator.isStillValid(identity)).thenReturn(true);
         when(instanceMapper.selectByRunnerId("runner-1")).thenReturn(
@@ -110,7 +111,7 @@ class RunnerInstanceServiceImplTest {
 
         assertTrue(service.heartbeat("runner-1", identity, "busy"));
 
-        verify(instanceMapper).renewLease(eq("runner-1"), any(), any());
+        verify(instanceMapper, never()).renewLease(any(), any(), any(), any());
     }
 
     @Test
@@ -131,7 +132,7 @@ class RunnerInstanceServiceImplTest {
         AiRunnerInstance cli = instance("cli-1", RunnerConstants.MODE_CLI, null, null, null, LocalDateTime.now());
         when(instanceMapper.listOnlineByMode(eq(RunnerConstants.MODE_CLI), eq(null), any()))
                 .thenReturn(List.of(cli));
-        when(connectionRegistry.isBatchCapable("cli-1")).thenReturn(true);
+        when(connectionRegistry.batchConnectionId("cli-1")).thenReturn(Optional.of("connection-cli"));
         when(admissionMapper.countValid(eq("cli-1"), eq(envId), eq("readonly"), anyString(), any()))
                 .thenReturn(1L);
         when(instanceMapper.tryAcquire(eq("cli-1"), eq(RunnerConstants.MODE_CLI), eq(null),
@@ -141,6 +142,7 @@ class RunnerInstanceServiceImplTest {
 
         assertEquals("cli-1", result.runnerId());
         assertEquals(RunnerConstants.MODE_CLI, result.mode());
+        assertEquals("connection-cli", result.connectionId());
         verify(instanceMapper, never()).listOnlineByMode(eq(RunnerConstants.MODE_DESKTOP_HOSTED), any(), any());
     }
 
@@ -154,10 +156,10 @@ class RunnerInstanceServiceImplTest {
                 submitter, null, null, LocalDateTime.now());
         when(instanceMapper.listOnlineByMode(eq(RunnerConstants.MODE_CLI), eq(null), any()))
                 .thenReturn(List.of(cli));
-        when(connectionRegistry.isBatchCapable("cli-1")).thenReturn(true);
+        when(connectionRegistry.batchConnectionId("cli-1")).thenReturn(Optional.of("connection-cli"));
         when(instanceMapper.listOnlineByMode(eq(RunnerConstants.MODE_DESKTOP_HOSTED), eq(submitter), any()))
                 .thenReturn(List.of(dedicated));
-        when(connectionRegistry.isBatchCapable("desk-1")).thenReturn(true);
+        when(connectionRegistry.batchConnectionId("desk-1")).thenReturn(Optional.of("connection-desk"));
         when(instanceMapper.tryAcquire(eq("desk-1"), eq(RunnerConstants.MODE_DESKTOP_HOSTED),
                 eq(submitter), eq(taskId), any(), any())).thenReturn(true);
 
@@ -188,7 +190,7 @@ class RunnerInstanceServiceImplTest {
                 UUID.randomUUID(), LocalDateTime.now().plusMinutes(1), LocalDateTime.now());
         when(instanceMapper.listOnlineByMode(eq(RunnerConstants.MODE_CLI), eq(null), any()))
                 .thenReturn(List.of(busy));
-        when(connectionRegistry.isBatchCapable("cli-1")).thenReturn(true);
+        when(connectionRegistry.batchConnectionId("cli-1")).thenReturn(Optional.of("connection-cli"));
         when(admissionMapper.countValid(eq("cli-1"), eq(envId), eq("readonly"), anyString(), any()))
                 .thenReturn(1L);
         when(instanceMapper.listOnlineByMode(eq(RunnerConstants.MODE_DESKTOP_HOSTED), eq(submitter), any()))
@@ -207,7 +209,6 @@ class RunnerInstanceServiceImplTest {
         AiRunnerInstance cli = instance("cli-1", RunnerConstants.MODE_CLI, null, null, null, LocalDateTime.now());
         when(instanceMapper.listOnlineByMode(eq(RunnerConstants.MODE_CLI), eq(null), any()))
                 .thenReturn(List.of(cli));
-        when(connectionRegistry.isBatchCapable("cli-1")).thenReturn(false);
         when(instanceMapper.listOnlineByMode(eq(RunnerConstants.MODE_DESKTOP_HOSTED), eq(submitter), any()))
                 .thenReturn(List.of());
 
@@ -284,7 +285,7 @@ class RunnerInstanceServiceImplTest {
         List<UUID> released = service.sweep();
 
         assertEquals(List.of(taskId), released);
-        verify(instanceMapper, never()).clearExpiredLease(anyString(), any());
+        verify(instanceMapper, never()).clearExpiredLease(anyString(), any(), any());
     }
 
     @Test
@@ -293,12 +294,14 @@ class RunnerInstanceServiceImplTest {
         AiRunnerInstance expired = instance("runner-1", RunnerConstants.MODE_CLI, null,
                 taskId, LocalDateTime.now().minusSeconds(1), LocalDateTime.now());
         when(instanceMapper.listStaleOrLeaseExpired(any(), any())).thenReturn(List.of(expired));
+        when(instanceMapper.clearExpiredLease(eq("runner-1"), eq(taskId), any())).thenReturn(true, false);
 
         List<UUID> released = service.sweep();
 
         assertEquals(List.of(taskId), released);
         verify(instanceMapper, never()).markOffline(anyString(), any());
-        verify(instanceMapper).clearExpiredLease(eq("runner-1"), any());
+        assertTrue(service.sweep().isEmpty());
+        verify(instanceMapper, times(2)).clearExpiredLease(eq("runner-1"), eq(taskId), any());
     }
 
     @Test

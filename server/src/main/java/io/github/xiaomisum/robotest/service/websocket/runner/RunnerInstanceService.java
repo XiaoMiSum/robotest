@@ -45,6 +45,7 @@ public interface RunnerInstanceService {
                            Set<String> credentialAliases, boolean readOnly) {
     }
 
-    record DispatchResult(String runnerId, String mode, UUID ownerId, LocalDateTime leaseExpiresAt) {
+    record DispatchResult(String runnerId, String mode, UUID ownerId, LocalDateTime leaseExpiresAt,
+                          String connectionId) {
     }
 }

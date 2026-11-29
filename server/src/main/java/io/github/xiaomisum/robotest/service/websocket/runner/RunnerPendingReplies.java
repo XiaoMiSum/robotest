@@ -54,11 +54,7 @@ class RunnerPendingReplies {
                 || !connections.isCurrentBatchConnection(runnerId, connectionId)) {
             return false;
         }
-        AiRunnerInstance instance = instances.selectByRunnerId(runnerId);
-        if (instance == null || !RunnerConstants.STATUS_ONLINE.equals(instance.getStatus())
-                || !wait.taskId().equals(instance.getCurrentTaskId()) || instance.getLeaseExpiresAt() == null
-                || !instance.getLeaseExpiresAt().isAfter(LocalDateTime.now())
-                || !connections.isCurrentBatchConnection(runnerId, connectionId)) {
+        if (!hasCurrentLease(wait)) {
             return false;
         }
         synchronized (wait) {
@@ -69,6 +65,14 @@ class RunnerPendingReplies {
             }
             return pending.remove(connectionId, wait) && wait.result().complete(reply);
         }
+    }
+
+    private boolean hasCurrentLease(Pending wait) {
+        AiRunnerInstance instance = instances.selectByRunnerId(wait.runnerId());
+        return instance != null && RunnerConstants.STATUS_ONLINE.equals(instance.getStatus())
+                && wait.taskId().equals(instance.getCurrentTaskId()) && instance.getLeaseExpiresAt() != null
+                && instance.getLeaseExpiresAt().isAfter(LocalDateTime.now())
+                && connections.isCurrentBatchConnection(wait.runnerId(), wait.key().connectionId());
     }
 
     Pending screenshotWait(String runnerId, String connectionId, UUID taskId, UUID sessionId,
@@ -86,6 +90,21 @@ class RunnerPendingReplies {
 
     boolean isPending(Pending wait) {
         return pending.get(wait.key.connectionId()) == wait && !wait.result.isDone();
+    }
+
+    boolean rejectStart(String runnerId, String connectionId, RunnerProtocol.Envelope reply) {
+        Pending wait = pending.get(connectionId);
+        if (wait == null || !"session.ready".equals(wait.key().type()) || !wait.runnerId().equals(runnerId)
+                || !connections.isCurrentBatchConnection(runnerId, connectionId)
+                || !RunnerReplyKey.matchesUuid(reply.payload().get("sessionId"), wait.key().sessionId())) {
+            return false;
+        }
+        String code = reply.payload().path("code").asText();
+        if (!"OWNER_MISMATCH".equals(code) && !"READONLY_NOT_PROVEN".equals(code)) {
+            return false;
+        }
+        return hasCurrentLease(wait)
+                && wait.result().completeExceptionally(new IllegalStateException("Runner rejected session start"));
     }
 
     void connectionClosed(String connectionId) {

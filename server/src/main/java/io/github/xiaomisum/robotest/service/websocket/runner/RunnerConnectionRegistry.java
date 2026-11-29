@@ -56,6 +56,11 @@ public class RunnerConnectionRegistry {
         return isOpenBatchConnection(current);
     }
 
+    Optional<String> batchConnectionId(String runnerId) {
+        Connection current = connections.get(runnerId);
+        return isOpenBatchConnection(current) ? Optional.of(current.sessionId()) : Optional.empty();
+    }
+
     boolean isCurrentBatchConnection(String runnerId, String connectionId) {
         Connection current = connections.get(runnerId);
         return isOpenBatchConnection(current) && current.sessionId().equals(connectionId);

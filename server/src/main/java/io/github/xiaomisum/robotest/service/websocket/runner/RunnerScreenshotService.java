@@ -102,6 +102,11 @@ public class RunnerScreenshotService {
         }
     }
 
+    void revoke(String connectionId, UUID sessionId) {
+        grants.values().removeIf(grant -> grant.connectionId().equals(connectionId)
+                && grant.sessionId().equals(sessionId));
+    }
+
     private void requireCurrent(Grant grant, RunnerPendingReplies.Pending wait) {
         if (grants.get(grant.digest()) != grant || !isAuthorized(grant)) {
             throw rejected(HttpStatus.UNAUTHORIZED);
