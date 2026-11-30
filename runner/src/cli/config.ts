@@ -93,8 +93,8 @@ export function loadConfig(filePath: string): RunnerConfig {
       batchTokenPublicKeys[kid] = pem;
     }
   }
-  if (mode === 'cli' && (batchTokenIssuer === undefined || batchTokenPublicKeys === undefined)) {
-    throw new Error('cli 模式必须配置 batchTokenIssuer 与 batchTokenPublicKeys');
+  if (batchTokenIssuer === undefined || batchTokenPublicKeys === undefined) {
+    throw new Error('必须配置 batchTokenIssuer 与 batchTokenPublicKeys');
   }
 
   const config: RunnerConfig = {

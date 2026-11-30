@@ -1,6 +1,9 @@
+import type { Readable } from 'node:stream';
 import { chromium } from 'playwright';
 import { loadConfig } from './config.js';
 import { redactForLog } from './redaction.js';
+import { formatHostStatus, type RunnerHostStatus } from './host-status.js';
+import { readOwnerTokenFromStdin } from './owner-token.js';
 import { BATCH_PROTOCOL_VERSION } from '../protocol/version.js';
 import { RunnerControlClient } from '../channel/control-client.js';
 import { HttpScreenshotUploader } from '../channel/screenshot-uploader.js';
@@ -8,7 +11,16 @@ import { BrowserActionExecutor } from '../browser/executor.js';
 import { createBatchTokenVerifier } from '../session/batch-token.js';
 import { SessionController } from '../session/controller.js';
 
-export async function main(argv: readonly string[]): Promise<number> {
+export interface MainDependencies {
+  /** stdin 受控通道；缺省为进程 stdin。 */
+  input?: Readable;
+  /** 凭据读取器；仅测试注入，正式运行从 stdin 读一行 ownerToken。 */
+  readOwnerToken?: (input: Readable) => Promise<string>;
+  /** 生命周期状态出口；缺省写 stdout 供桌面壳解析。 */
+  emitStatus?: (status: RunnerHostStatus) => void;
+}
+
+export async function main(argv: readonly string[], deps: MainDependencies = {}): Promise<number> {
   const [command, flag, value] = argv;
   if (command === '--version') {
     console.log(BATCH_PROTOCOL_VERSION);
@@ -21,12 +33,19 @@ export async function main(argv: readonly string[]): Promise<number> {
 
   const config = loadConfig(value);
   console.log(`runner: mode=${config.mode} channel=${redactForLog(config.serverUrl)} protocol=${BATCH_PROTOCOL_VERSION}`);
-  if (config.mode !== 'cli') {
-    console.error('runner: 当前 CLI 仅支持 cli 模式；desktop-hosted 属 WP-7.1');
-    return 1;
-  }
   if (config.batchTokenIssuer === undefined || config.batchTokenPublicKeys === undefined) {
-    throw new Error('cli 模式必须配置 batchTokenIssuer 与 batchTokenPublicKeys');
+    throw new Error('必须配置 batchTokenIssuer 与 batchTokenPublicKeys');
+  }
+
+  const emitStatus = deps.emitStatus ?? ((status: RunnerHostStatus) => {
+    process.stdout.write(`${formatHostStatus(status)}\n`);
+  });
+  // 凭据来源按模式隔离：cli 读部署级 sharedKey，desktop-hosted 仅从 stdin 受控读取一次性 ownerToken。
+  const credential = config.mode === 'cli'
+    ? config.sharedKey
+    : await (deps.readOwnerToken ?? readOwnerTokenFromStdin)(deps.input ?? process.stdin);
+  if (typeof credential !== 'string' || credential === '') {
+    throw new Error('注册凭据缺失');
   }
 
   const verifier = createBatchTokenVerifier(config.batchTokenIssuer, config.batchTokenPublicKeys);
@@ -39,8 +58,9 @@ export async function main(argv: readonly string[]): Promise<number> {
       url: config.serverUrl,
       mode: config.mode,
       runnerId: config.runnerId,
-      sharedKey: config.sharedKey,
+      ...(config.mode === 'cli' ? { sharedKey: credential } : { ownerToken: credential }),
       protocolVersion: BATCH_PROTOCOL_VERSION,
+      onStatus: emitStatus,
       heartbeatState: () => controller?.heartbeatState() ?? { status: 'idle' },
     });
     controller = new SessionController(client, executor, {

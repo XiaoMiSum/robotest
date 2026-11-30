@@ -3,13 +3,19 @@ import type { RunnerChannel } from './channel.js';
 import type { ConnectionIdentity } from '../protocol/connection.js';
 import type { RunnerFrame, ServerFrame } from '../protocol/frames.js';
 import { PROTOCOL_VERSION, type ProtocolVersion } from '../protocol/version.js';
+import type { RunnerHostStatus } from '../cli/host-status.js';
 import { WsRunnerChannel, isAuthRejectedHandshake, type WsChannelOptions } from './ws-channel.js';
 
 export interface ControlClientOptions {
   url: string;
   mode: 'cli' | 'desktop-hosted';
   runnerId?: string;
+  /** cli 部署级注册凭据；与 ownerToken 互斥，仅其一进入握手头。 */
   sharedKey?: string;
+  /** desktop-hosted 一次性注册凭据，由桌面壳经 stdin 受控注入。 */
+  ownerToken?: string;
+  /** 供桌面壳解析的结构化生命周期状态；缺省不发射。 */
+  onStatus?: (status: RunnerHostStatus) => void;
   /** 注册协商版本；批次执行须显式传 v2，缺省 v1 仅注册与心跳。 */
   protocolVersion?: ProtocolVersion;
   /** 心跳状态由会话控制器提供，忙时带批次归属；缺省为空闲。 */
@@ -71,6 +77,7 @@ export class RunnerControlClient implements RunnerChannel {
   private backoffMs: number;
   private stopped = false;
   private unrecoverable: string | null = null;
+  private failureEmitted = false;
   private readonly frameHandlers = new Set<(frame: ServerFrame) => void | Promise<void>>();
   private readonly closeHandlers = new Set<(code: number) => void>();
 
@@ -125,6 +132,7 @@ export class RunnerControlClient implements RunnerChannel {
     }
     this.stopped = false;
     this.unrecoverable = null;
+    this.failureEmitted = false;
     this.state = 'connecting';
     while (!this.stopped && !this.unrecoverable) {
       try {
@@ -136,6 +144,7 @@ export class RunnerControlClient implements RunnerChannel {
         if (this.stopped || this.unrecoverable) break;
         if (isAuthRejectedHandshake(err)) {
           this.unrecoverable = 'auth_rejected';
+          this.emitStatus({ event: 'failed', summary: 'registration credential rejected' });
           this.logger.warn(`[runner] control connection rejected: ${redactForLog(err instanceof Error ? err.message : 'handshake rejected')}`);
           break;
         }
@@ -150,16 +159,27 @@ export class RunnerControlClient implements RunnerChannel {
   }
 
   stop(): void {
+    const wasActive = this.state === 'ready' || this.state === 'registering';
     this.stopped = true;
     this.state = 'stopped';
     this.abort.abort();
     this.cleanupConnection();
+    if (wasActive) this.emitStatus({ event: 'offline' });
+  }
+
+  private emitStatus(status: RunnerHostStatus): void {
+    if (status.event === 'failed') {
+      if (this.failureEmitted) return;
+      this.failureEmitted = true;
+    }
+    this.options.onStatus?.(status);
   }
 
   private async connectOnce(): Promise<void> {
     this.state = 'connecting';
     const headers: Record<string, string> = {};
-    if (this.options.sharedKey) headers['Authorization'] = `Bearer ${this.options.sharedKey}`;
+    const credential = this.options.sharedKey ?? this.options.ownerToken;
+    if (credential) headers['Authorization'] = `Bearer ${credential}`;
 
     const channel = new WsRunnerChannel({
       url: this.options.url,
@@ -180,7 +200,10 @@ export class RunnerControlClient implements RunnerChannel {
     });
     channel.onClose((code) => {
       if (this.channel !== channel) return;
-      if (UNRECOVERABLE_CLOSE_CODES.has(code)) this.unrecoverable = `closed:${code}`;
+      if (UNRECOVERABLE_CLOSE_CODES.has(code)) {
+        this.unrecoverable = `closed:${code}`;
+        this.emitStatus({ event: 'failed', summary: `control channel rejected: ${code}` });
+      }
       this.logger.warn(`[runner] control channel closed code=${code}`);
       this.binding = null;
       this.clearHeartbeat();
@@ -197,6 +220,7 @@ export class RunnerControlClient implements RunnerChannel {
       return;
     }
     this.state = 'registering';
+    this.emitStatus({ event: 'registering' });
     this.sendRegister(channel);
     this.armRegisterTimeout(channel, resolveDisconnect);
   }
@@ -248,6 +272,11 @@ export class RunnerControlClient implements RunnerChannel {
       this.clearRegisterTimer();
       this.state = 'ready';
       this.logger.info(`[runner] registered runnerId=${redactForLog(this.runnerId ?? 'unknown')}`);
+      this.emitStatus({
+        event: 'online',
+        runnerId: this.runnerId ?? 'unknown',
+        at: new Date(this.now()).toISOString(),
+      });
       this.startHeartbeat(channel);
       return;
     }
@@ -257,6 +286,7 @@ export class RunnerControlClient implements RunnerChannel {
       if (code === 'WS_PROTOCOL_INVALID' && this.state === 'registering') this.unrecoverable = 'policy_rejected';
       this.logger.warn(`[runner] server error code=${redactForLog(code)}`);
       if (this.unrecoverable) {
+        this.emitStatus({ event: 'failed', summary: `server error: ${code}` });
         channel.close();
         resolveDisconnect?.();
       }
@@ -277,9 +307,10 @@ export class RunnerControlClient implements RunnerChannel {
       if (this.stopped || this.unrecoverable) return;
       if (!channel.isOpen() || !this.runnerId) return;
       const state = this.options.heartbeatState?.() ?? { status: 'idle' };
+      const at = new Date(this.now()).toISOString();
       const frame: RunnerFrame = {
         type: 'heartbeat',
-        ts: new Date(this.now()).toISOString(),
+        ts: at,
         payload: {
           runnerId: this.runnerId,
           ...state,
@@ -287,6 +318,7 @@ export class RunnerControlClient implements RunnerChannel {
       };
       try {
         channel.send(frame);
+        this.emitStatus({ event: 'heartbeat', at });
       } catch (err) {
         this.logger.warn(`[runner] heartbeat send failed: ${redactForLog(err instanceof Error ? err.message : 'unknown')}`);
       }
