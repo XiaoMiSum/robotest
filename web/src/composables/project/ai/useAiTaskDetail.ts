@@ -40,6 +40,8 @@ export function useAiTaskDetail() {
   const aiTaskStore = useAiTaskStore()
 
   const taskId = String(route.params.taskId ?? '')
+  // 从计划详情下钻时携带来源计划，供执行详情的「改判」跳回既有执行记录入口（非上下文头）
+  const sourcePlanId = typeof route.query.planId === 'string' ? route.query.planId : ''
 
   const loading = ref(true)
   const loadError = ref('')
@@ -177,11 +179,18 @@ export function useAiTaskDetail() {
     void router.push('/workspace/projects/ai/tasks')
   }
 
+  /** 改判仅跳转计划详情既有入口：本页不内嵌表单，历史判定不被覆盖（交互 07 §2.5） */
+  async function redecide(): Promise<void> {
+    if (!sourcePlanId) return
+    await router.push(`/workspace/projects/plans/${sourcePlanId}`)
+  }
+
   // ==================== 派生状态 ====================
   const statusMeta = computed(() =>
     aiTaskStatusMeta(detail.value?.status ?? 'running', detail.value?.latestExecution?.status),
   )
   const typeMeta = computed(() => aiTaskTypeMeta(detail.value?.type ?? ''))
+  const isUiExecution = computed(() => detail.value?.type === 'ui_execution')
   const name = computed(() => (detail.value ? aiTaskName(detail.value) : ''))
   const execution = computed(() => detail.value?.latestExecution ?? null)
   /** 执行批次列表（seq 倒序），供审核页切换旧执行 */
@@ -250,6 +259,8 @@ export function useAiTaskDetail() {
     shouldPoll,
     statusMeta,
     typeMeta,
+    isUiExecution,
+    sourcePlanId,
     name,
     execution,
     executions,
@@ -270,5 +281,6 @@ export function useAiTaskDetail() {
     handleAbort,
     handleReExecute,
     backToCenter,
+    redecide,
   }
 }

@@ -1,10 +1,14 @@
 <script setup lang="ts">
+import { watch } from 'vue'
 import { formatDateTime } from '@/utils/format'
 import AiProposalReviewPanel from '@/components/project/ai/AiProposalReviewPanel.vue'
 import ExecutionPanel from '@/components/project/ai/ExecutionPanel.vue'
 import PlanTimeline from '@/components/project/ai/PlanTimeline.vue'
 import TraceEventList from '@/components/project/ai/TraceEventList.vue'
+import UiActionLogList from '@/components/project/functional-testing/plan/UiActionLogList.vue'
+import UiExecutionSummary from '@/components/project/functional-testing/plan/UiExecutionSummary.vue'
 import { useAiTaskDetail } from '@/composables/project/ai/useAiTaskDetail'
+import { useUiActionLogs } from '@/composables/project/functional-testing/plan/useUiActionLogs'
 
 const {
   loading,
@@ -15,6 +19,8 @@ const {
   aiAvailable,
   statusMeta,
   typeMeta,
+  isUiExecution,
+  sourcePlanId,
   name,
   execution,
   planSteps,
@@ -30,7 +36,33 @@ const {
   handleAbort,
   handleReExecute,
   backToCenter,
+  redecide,
 } = useAiTaskDetail()
+
+const {
+  logs: uiLogs,
+  loading: uiLogsLoading,
+  loadingMore: uiLogsLoadingMore,
+  error: uiLogsError,
+  total: uiLogsTotal,
+  hasMore: uiLogsHasMore,
+  truncated: uiLogsTruncated,
+  load: loadUiLogs,
+  loadMore: loadMoreUiLogs,
+  screenshotUrl: resolveUiScreenshot,
+} = useUiActionLogs({
+  taskId,
+  executionId: () => execution.value?.executionId ?? null,
+})
+
+// 切换执行批次或任务类型时重拉轨迹，避免把旧批次的动作明细挂到新执行上
+watch(
+  [isUiExecution, () => execution.value?.executionId],
+  ([ui, executionId]) => {
+    if (ui && executionId) void loadUiLogs()
+  },
+  { immediate: true },
+)
 </script>
 
 <template>
@@ -129,6 +161,12 @@ const {
           />
         </section>
 
+        <!-- UI 执行批次汇总：完成取 result_meta，中断取 abort_meta 的过程补充记录（交互 07 §2.5） -->
+        <section v-if="isUiExecution" class="task-section">
+          <h2 class="task-section__title">批次结果</h2>
+          <UiExecutionSummary :result-meta="detail.resultMeta" :abort-meta="detail.abortMeta" />
+        </section>
+
         <!-- 计划步骤：plan 快照驱动，AI 自主规划不承诺固定序列（交互 2.2） -->
         <section v-if="planSteps.length > 0" class="task-section">
           <h2 class="task-section__title">计划步骤</h2>
@@ -138,6 +176,25 @@ const {
         <!-- 轨迹区：游标增量拉取，实时通道接入前以展开刷新兜底（交互 2.2） -->
         <section v-if="execution" class="task-section">
           <TraceEventList :task-id="taskId" :execution-id="execution.executionId" />
+        </section>
+
+        <!-- UI 执行动作明细：唯一事实源 action-logs，与通用轨迹按 taskId / executionId 对账（详设 09 §3.10） -->
+        <section v-if="isUiExecution" class="task-section">
+          <h2 class="task-section__title">执行轨迹（按用例 → 阶段）</h2>
+          <UiActionLogList
+            :logs="uiLogs"
+            :total="uiLogsTotal"
+            :loading="uiLogsLoading"
+            :loading-more="uiLogsLoadingMore"
+            :error="uiLogsError"
+            :has-more="uiLogsHasMore"
+            :truncated="uiLogsTruncated"
+            :can-redecide="!!sourcePlanId"
+            :resolve-screenshot="resolveUiScreenshot"
+            @retry="loadUiLogs"
+            @load-more="loadMoreUiLogs"
+            @redecide="redecide"
+          />
         </section>
 
         <!-- 提案与审核结果：只读查看产物与确认状态，不提供审核动作（交互 2.2/2.3） -->

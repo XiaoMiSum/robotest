@@ -3260,6 +3260,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ai/tasks/{taskId}/action-logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getActionLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai/tasks/{taskId}/screenshots/access-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * UI 执行截图换签
+         * @description 按 action-logs 返回的 screenshotRef 换取临时访问 URL；仅 ui_execution 任务，URL 不持久化。
+         */
+        get: operations["screenshotAccessUrl"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -7317,6 +7353,48 @@ export interface components {
         };
         ApiSceneBatchDeleteReqDTO: {
             ids: string[];
+        };
+        AiActionLogRespDTO: {
+            /** Format: uuid */
+            id?: string;
+            /** Format: uuid */
+            executionId?: string;
+            /** Format: uuid */
+            snapshotNodeId?: string;
+            /** Format: int32 */
+            caseSort?: number;
+            phase?: string;
+            /** Format: int32 */
+            seq?: number;
+            kind?: string;
+            action?: string;
+            targetRef?: string;
+            params?: {
+                [key: string]: unknown;
+            };
+            reasonCode?: string;
+            observationDigest?: string;
+            observation?: {
+                [key: string]: unknown;
+            };
+            screenshotRef?: string;
+            /** Format: int32 */
+            tokensIn?: number;
+            /** Format: int32 */
+            tokensOut?: number;
+            /** Format: date-time */
+            createdAt?: string;
+        };
+        PageResultAiActionLogRespDTO: {
+            list?: components["schemas"]["AiActionLogRespDTO"][];
+            /** Format: int64 */
+            total?: number;
+        };
+        ResultPageResultAiActionLogRespDTO: {
+            /** Format: int32 */
+            code?: number;
+            data?: components["schemas"]["PageResultAiActionLogRespDTO"];
+            msg?: string;
         };
     };
     responses: never;
@@ -13953,6 +14031,57 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ResultVoid"];
+                };
+            };
+        };
+    };
+    getActionLogs: {
+        parameters: {
+            query?: {
+                executionId?: string;
+                snapshotNodeId?: string;
+                pageNo?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path: {
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ResultPageResultAiActionLogRespDTO"];
+                };
+            };
+        };
+    };
+    screenshotAccessUrl: {
+        parameters: {
+            query: {
+                ref: string;
+            };
+            header?: never;
+            path: {
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ResultFileAccessUrlRespDTO"];
                 };
             };
         };

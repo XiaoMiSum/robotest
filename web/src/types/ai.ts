@@ -137,6 +137,8 @@ export interface AiTaskItem {
 export interface AiTaskDetail extends AiTaskItem {
   /** result_meta 原始值（确认面板预填数据源） */
   resultMeta: Record<string, unknown> | null
+  /** 失败 / 取消的过程补充记录（中断阶段、已处理条目、消耗等，详设 09 §2.2） */
+  abortMeta?: Record<string, unknown> | null
   documentMeta: AiTaskDocumentMeta | null
   /** 当前执行（缺省最新）的提案清单摘要，非完成态为 null */
   proposals: AiTaskProposalSummary[] | null
@@ -512,4 +514,10 @@ export interface UiActionLogsQuery {
 export interface UiActionLogsResult {
   list: UiActionLog[]
   total: number
+}
+
+/** 截图换签响应（对象 key → 临时 URL，禁止持久化） */
+export interface UiScreenshotAccess {
+  url: string
+  expiresIn: number
 }

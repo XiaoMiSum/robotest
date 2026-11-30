@@ -95,7 +95,7 @@ defineExpose({ adoptTask, reload })
     <div class="ai-batch__actions">
       <router-link
         v-if="task"
-        :to="`/workspace/projects/ai/tasks/${task.taskId}`"
+        :to="{ path: `/workspace/projects/ai/tasks/${task.taskId}`, query: { planId: props.planId } }"
         class="ai-batch__link"
       >查看详情</router-link>
       <el-button v-if="canAbort" size="small" plain @click="abort">取消</el-button>

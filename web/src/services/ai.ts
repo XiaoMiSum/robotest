@@ -14,6 +14,7 @@ import type {
   AiTaskType,
   UiActionLogsQuery,
   UiActionLogsResult,
+  UiScreenshotAccess,
 } from '@/types'
 import type { PageResult } from '@/types'
 
@@ -79,6 +80,11 @@ export function fetchAiActionLogs(
   params: UiActionLogsQuery = {},
 ): Promise<UiActionLogsResult> {
   return get(`/ai/tasks/${taskId}/action-logs`, { ...params })
+}
+
+/** 截图对象 key 换签（详设 09 §3.10）：URL 只用于即时渲染，不持久化 */
+export function fetchUiScreenshotAccess(taskId: string, ref: string): Promise<UiScreenshotAccess> {
+  return get(`/ai/tasks/${encodeURIComponent(taskId)}/screenshots/access-url`, { ref })
 }
 
 /** 终止执行（详设 3.6.4）：仅 running / waiting_confirmation 可终止，否则 1000018127 */

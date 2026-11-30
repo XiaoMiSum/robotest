@@ -9929,6 +9929,114 @@
           }
         }
       }
+    },
+    "/api/ai/tasks/{taskId}/action-logs": {
+      "get": {
+        "tags": [
+          "AI 任务"
+        ],
+        "operationId": "getActionLogs",
+        "parameters": [
+          {
+            "name": "taskId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "executionId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "snapshotNodeId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "pageNo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultPageResultAiActionLogRespDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/tasks/{taskId}/screenshots/access-url": {
+      "get": {
+        "tags": [
+          "AI 任务"
+        ],
+        "summary": "UI 执行截图换签",
+        "description": "按 action-logs 返回的 screenshotRef 换取临时访问 URL；仅 ui_execution 任务，URL 不持久化。",
+        "operationId": "screenshotAccessUrl",
+        "parameters": [
+          {
+            "name": "taskId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "ref",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultFileAccessUrlRespDTO"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -20840,6 +20948,102 @@
         "required": [
           "ids"
         ]
+      },
+      "AiActionLogRespDTO": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "executionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "snapshotNodeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "caseSort": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          },
+          "targetRef": {
+            "type": "string"
+          },
+          "params": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "reasonCode": {
+            "type": "string"
+          },
+          "observationDigest": {
+            "type": "string"
+          },
+          "observation": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "screenshotRef": {
+            "type": "string"
+          },
+          "tokensIn": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "tokensOut": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PageResultAiActionLogRespDTO": {
+        "type": "object",
+        "properties": {
+          "list": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiActionLogRespDTO"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ResultPageResultAiActionLogRespDTO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "data": {
+            "$ref": "#/components/schemas/PageResultAiActionLogRespDTO"
+          },
+          "msg": {
+            "type": "string"
+          }
+        }
       }
     },
     "securitySchemes": {
