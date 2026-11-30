@@ -15,6 +15,7 @@ export * from './session/credentials.js';
 export * from './session/state.js';
 export * from './session/executor.js';
 export * from './session/controller.js';
+export * from './browser/executor.js';
 export * from './session/batch-token.js';
 export * from './cli/redaction.js';
 export * from './cli/config.js';

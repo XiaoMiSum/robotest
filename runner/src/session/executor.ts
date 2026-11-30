@@ -14,8 +14,10 @@ export interface ObservationCapture {
  * 当前由契约测试替身实现，保证控制器逻辑可独立验证。
  */
 export interface ActionExecutor {
+  begin?(config: ResolvedSessionStart): Promise<void> | void;
   execute(action: ExecutionAction, params: ActionParams, config: ResolvedSessionStart): Promise<ExecutionOutcome>;
   observe(reason: ObservePayload['reason'], config: ResolvedSessionStart): Promise<ObservationCapture>;
+  end?(): Promise<void> | void;
 }
 
 export interface ExecutionOutcome {

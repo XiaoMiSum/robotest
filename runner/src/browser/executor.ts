@@ -1,0 +1,410 @@
+import type { Dialog, Frame, Locator, Page } from 'playwright';
+import type { ActionParams, ActionRefHint, ExecutionAction } from '../protocol/action.js';
+import { isAllowedOrigin } from '../guards/origin-whitelist.js';
+import type { ResolvedSessionStart } from '../protocol/frames.js';
+import type { Observation } from '../protocol/observation.js';
+import type { ReasonCode } from '../protocol/reason-code.js';
+import { buildObservation, type DomSnapshot, type DomSnapshotElement } from '../observe/observation.js';
+import type { ActionExecutor, ExecutionOutcome, ObservationCapture } from '../session/executor.js';
+
+const REF_ATTRIBUTE = 'data-robotest-ref';
+const MAX_SCREENSHOT_BYTES = 300 * 1024;
+const MAX_SCREENSHOT_DIMENSION = 1280;
+const SELECTOR_PATTERN = /^\[(data-testid|name|id)="([^"]+)"\]$/;
+
+interface FrameSnapshot {
+  frameId: string;
+  url: string;
+  title: string;
+  pageType: string;
+  toasts: string[];
+  dialogs: string[];
+  tabs: DomSnapshot['tabs'];
+  elements: DomSnapshotElement[];
+}
+
+interface ExecutorOptions {
+  proxy?: string;
+}
+
+function errorReason(error: unknown): ReasonCode {
+  if (!(error instanceof Error)) return 'no_response';
+  const message = error.message.toLowerCase();
+  if (message.includes('timeout') || message.includes('timed out')) return 'timeout';
+  if (message.includes('strict mode') || message.includes('no element found')) return 'not_found';
+  if (message.includes('blocked') || message.includes('whitelist')) return 'whitelist_violation';
+  if (message.includes('evaluate')) return 'evaluate_error';
+  return 'no_response';
+}
+
+function isInternalUrl(url: string): boolean {
+  return url.startsWith('data:') || url.startsWith('blob:') || url === 'about:blank';
+}
+
+function selectorOf(hint: ActionRefHint | undefined): string | null {
+  if (hint?.selector === undefined) return null;
+  return SELECTOR_PATTERN.test(hint.selector) ? hint.selector : null;
+}
+
+/** 真实浏览器执行面：只执行、只观察，不接触模型、预算与判定。 */
+export class BrowserActionExecutor implements ActionExecutor {
+  private context: import('playwright').BrowserContext | null = null;
+  private page: Page | null = null;
+  private readonly refFrames = new Map<string, Frame>();
+  private readonly tabHandles = new Map<string, Page>();
+  private dialog: Dialog | null = null;
+  private revision = '';
+
+  constructor(
+    private readonly browser: import('playwright').Browser,
+    private readonly options: ExecutorOptions = {},
+  ) {}
+
+  async begin(config: ResolvedSessionStart): Promise<void> {
+    await this.end();
+    const context = await this.browser.newContext({
+      ...(config.execParams.viewport === undefined ? {} : { viewport: config.execParams.viewport }),
+      ...(this.options.proxy === undefined ? {} : { proxy: { server: this.options.proxy } }),
+    });
+    context.setDefaultTimeout(config.execParams.actionTimeout);
+    await context.route('**/*', (route) => {
+      const url = route.request().url();
+      if (isInternalUrl(url) || isAllowedOrigin(url, config.originWhitelist)) void route.continue();
+      else void route.abort();
+    });
+    const page = await context.newPage();
+    page.on('dialog', (dialog) => { this.dialog = dialog; });
+    this.context = context;
+    this.page = page;
+    await this.capture();
+  }
+
+  async end(): Promise<void> {
+    if (this.dialog !== null) {
+      const pending = this.dialog;
+      this.dialog = null;
+      void pending.dismiss().catch(() => undefined);
+    }
+    this.refFrames.clear();
+    this.tabHandles.clear();
+    this.revision = '';
+    this.page = null;
+    const context = this.context;
+    this.context = null;
+    await context?.close().catch(() => undefined);
+  }
+
+  async execute(action: ExecutionAction, params: ActionParams, config: ResolvedSessionStart): Promise<ExecutionOutcome> {
+    const page = this.page;
+    if (page === null || this.context === null) return this.failure('no_response');
+    const before = await this.capture();
+    try {
+      switch (action) {
+        case 'navigate': {
+          const url = params.url ?? '';
+          if (!isAllowedOrigin(url, config.originWhitelist)) return this.failure('whitelist_violation', before);
+          await page.goto(url, { waitUntil: 'domcontentloaded' });
+          return await this.success(before, true);
+        }
+        case 'back': {
+          await page.goBack({ waitUntil: 'domcontentloaded' });
+          return await this.success(before);
+        }
+        case 'switch_tab': {
+          const target = this.tabHandles.get(params.handle ?? '');
+          if (target === undefined) return this.failure('not_found', before);
+          await target.bringToFront();
+          this.page = target;
+          return await this.success(before);
+        }
+        case 'close_tab': {
+          const target = this.tabHandles.get(params.handle ?? '');
+          if (target === undefined) return this.failure('not_found', before);
+          await target.close();
+          this.page = this.context.pages()[0] ?? null;
+          if (this.page === null) return this.failure('no_response', before);
+          return await this.success(before);
+        }
+        case 'click': {
+          const target = await this.locate(params);
+          if (target === null) return this.failure('not_found', before);
+          await target.click();
+          return await this.success(before);
+        }
+        case 'fill': {
+          const target = await this.locate(params);
+          if (target === null) return this.failure('not_found', before);
+          await target.fill(params.value ?? '');
+          return await this.success(before);
+        }
+        case 'press': {
+          const target = await this.locate(params);
+          if (target === null) return this.failure('not_found', before);
+          await target.press(params.key ?? '');
+          return await this.success(before);
+        }
+        case 'select': {
+          const target = await this.locate(params);
+          if (target === null) return this.failure('not_found', before);
+          await target.selectOption(params.value ?? '');
+          return await this.success(before);
+        }
+        case 'hover': {
+          const target = await this.locate(params);
+          if (target === null) return this.failure('not_found', before);
+          await target.hover();
+          return await this.success(before);
+        }
+        case 'scroll': {
+          const target = await this.locate(params);
+          if (target !== null) {
+            await target.scrollIntoViewIfNeeded();
+          } else {
+            const delta = params.direction === 'up' ? -600 : 600;
+            await page.mouse.wheel(0, delta);
+          }
+          return await this.success(before);
+        }
+        case 'find_text': {
+          const text = params.refHint?.text ?? params.value ?? '';
+          if (text.length === 0 || (await page.getByText(text, { exact: true }).count()) === 0) {
+            return this.failure('not_found', before);
+          }
+          return await this.success(before);
+        }
+        case 'wait': {
+          await page.waitForTimeout((params.seconds ?? 0) * 1000);
+          return await this.success(before);
+        }
+        case 'screenshot': {
+          const png = await this.capturePng(page);
+          if (png === undefined) return this.failure('no_response', before);
+          return await this.success(before, true, png);
+        }
+        case 'dialog': {
+          const pending = this.dialog;
+          if (pending === null) return this.failure('not_found', before);
+          this.dialog = null;
+          if (params.mode === 'dismiss') await pending.dismiss();
+          else await pending.accept();
+          return await this.success(before);
+        }
+        case 'evaluate': {
+          const source = params.source ?? '';
+          if (source.length === 0) return this.failure('evaluate_error', before);
+          const result: unknown = await page.evaluate(source);
+          const after = await this.capture({
+            semantic: { evaluateResult: typeof result === 'string' ? result : JSON.stringify(result) },
+          });
+          return {
+            ok: true,
+            observation: after.observation,
+            stale: after.revision !== before.revision,
+          };
+        }
+        default:
+          return this.failure('allowlist_violation', before);
+      }
+    } catch (error) {
+      return this.failure(errorReason(error), before);
+    }
+  }
+
+  async observe(reason: 'stale' | 'verify' | 'manual', _config: ResolvedSessionStart): Promise<ObservationCapture> {
+    const page = this.page;
+    if (page === null) throw new Error('runner session has no active page');
+    const captured = await this.capture();
+    const screenshot = reason === 'verify' ? await this.capturePng(page) : undefined;
+    return {
+      observation: captured.observation,
+      ...(screenshot === undefined ? {} : { screenshot }),
+    };
+  }
+
+  private async locate(params: ActionParams): Promise<Locator | null> {
+    const page = this.page;
+    if (page === null) return null;
+    if (params.ref !== undefined) {
+      const frame = this.refFrames.get(params.ref);
+      if (frame === undefined) return null;
+      const locator = frame.locator(`[${REF_ATTRIBUTE}="${params.ref}"]`);
+      return (await locator.count()) === 1 ? locator.first() : null;
+    }
+    const hint = params.refHint;
+    if (hint?.text !== undefined && hint.text.length > 0) {
+      const locator = page.getByText(hint.text, { exact: true });
+      return (await locator.count()) === 1 ? locator.first() : null;
+    }
+    if (hint?.placeholder !== undefined && hint.placeholder.length > 0) {
+      const locator = page.getByPlaceholder(hint.placeholder);
+      return (await locator.count()) === 1 ? locator.first() : null;
+    }
+    const selector = selectorOf(hint);
+    if (selector !== null) {
+      const locator = page.locator(selector);
+      return (await locator.count()) === 1 ? locator.first() : null;
+    }
+    return null;
+  }
+
+  private async capture(overrides: { semantic?: Record<string, unknown> } = {}): Promise<{
+    observation: Observation;
+    revision: string;
+  }> {
+    const page = this.page;
+    const context = this.context;
+    if (page === null || context === null) throw new Error('runner session has no active page');
+    const pages = context.pages();
+    const titles = await Promise.all(pages.map(async (candidate) => candidate.title().catch(() => '')));
+    const tabs = pages.map((candidate, index) => ({
+      handle: `t${index + 1}`,
+      url: candidate.url(),
+      title: titles[index] ?? '',
+      active: candidate === page,
+    }));
+    this.tabHandles.clear();
+    for (const [index, candidate] of pages.entries()) this.tabHandles.set(`t${index + 1}`, candidate);
+
+    this.refFrames.clear();
+    const snapshots: FrameSnapshot[] = [];
+    let index = 0;
+    for (const frame of page.frames()) {
+      const snapshot = await frame.evaluate((offset: number) => {
+        const cleanup = Array.from(document.querySelectorAll('[data-robotest-ref]'));
+        for (const node of cleanup) node.removeAttribute('data-robotest-ref');
+        const role = (node: Element): string => node.getAttribute('role') ?? node.tagName.toLowerCase();
+        const name = (node: Element): string | undefined =>
+          node.getAttribute('aria-label') ?? node.getAttribute('data-testid')
+          ?? node.getAttribute('name') ?? node.getAttribute('id') ?? undefined;
+        const depth = (node: Element): number => {
+          let count = 0;
+          let parent = node.parentElement;
+          while (parent !== null) { count += 1; parent = parent.parentElement; }
+          return count;
+        };
+        const visible = (node: Element): boolean => {
+          if (node.matches('script, style, noscript, template, option')) return false;
+          const style = getComputedStyle(node);
+          if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
+          const rect = node.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0;
+        };
+        const candidates = Array.from(document.querySelectorAll('body *')).filter(visible);
+        const elements = candidates.map((node, position) => {
+          const ref = `e${offset + position + 1}`;
+          node.setAttribute('data-robotest-ref', ref);
+          const input = node instanceof HTMLInputElement ? node : null;
+          const text = input?.type === 'password' ? '' : (node.textContent ?? '').trim().slice(0, 200);
+          return {
+            ref,
+            depth: depth(node),
+            text,
+            role: role(node),
+            ...(name(node) === undefined ? {} : { name: name(node) }),
+            ...(node.getAttribute('placeholder') === null ? {} : { placeholder: node.getAttribute('placeholder') ?? '' }),
+            interactable: !node.hasAttribute('disabled') && !node.hasAttribute('readonly')
+              && getComputedStyle(node).pointerEvents !== 'none',
+            ...(input === null ? {} : { inputType: input.type }),
+          };
+        });
+        const toasts = Array.from(document.querySelectorAll('[role="alert"], .toast')).map((node) =>
+          (node.textContent ?? '').trim().slice(0, 200)).filter((text) => text.length > 0);
+        const dialogs = Array.from(document.querySelectorAll('[role="dialog"]')).map((node) =>
+          (node.textContent ?? '').trim().slice(0, 200)).filter((text) => text.length > 0);
+        return {
+          frameId: '',
+          url: location.href,
+          title: document.title,
+          pageType: document.body?.dataset['pageType'] ?? 'page',
+          toasts,
+          dialogs,
+          tabs: [],
+          elements,
+        };
+      }, index);
+      for (const element of snapshot.elements) this.refFrames.set(element.ref, frame);
+      // 页面回调只返回可序列化快照；frameId / tabs 由进程侧补齐，避免把对象句柄跨边界传回。
+      snapshots.push({
+        frameId: snapshots.length === 0 ? 'main' : `f${snapshots.length + 1}`,
+        url: snapshot.url,
+        title: snapshot.title,
+        pageType: snapshot.pageType,
+        toasts: snapshot.toasts,
+        dialogs: snapshot.dialogs,
+        tabs,
+        elements: snapshot.elements,
+      });
+      index += snapshot.elements.length;
+    }
+    const merged: DomSnapshot = {
+      ...snapshots[0] ?? { frameId: 'main', url: page.url(), title: '', pageType: 'page', toasts: [], dialogs: [], tabs, elements: [] },
+      elements: snapshots.flatMap((item) => item.elements),
+      tabs,
+    };
+    const base = buildObservation(merged);
+    if (overrides.semantic !== undefined) Object.assign(base.semantic, overrides.semantic);
+    const revision = JSON.stringify({
+      url: base.url,
+      title: base.title,
+      elements: base.elements.map((element) => [element.ref, element.text, element.role]),
+    });
+    return { observation: base, revision };
+  }
+
+  private async capturePng(page: Page): Promise<Uint8Array | undefined> {
+    const raw = await page.screenshot({ type: 'png' });
+    let bytes = Buffer.from(raw);
+    if (bytes.length <= MAX_SCREENSHOT_BYTES) return bytes;
+    for (let scale = 1; scale > 0.3; scale -= 0.2) {
+      const dataUrl = `data:image/png;base64,${bytes.toString('base64')}`;
+      const encoded = await page.evaluate(async ({ source, maxDimension }: { source: string; maxDimension: number }) => {
+        const image = new Image();
+        image.src = source;
+        await image.decode();
+        const ratio = Math.min(1, maxDimension / Math.max(image.width, image.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.floor(image.width * ratio));
+        canvas.height = Math.max(1, Math.floor(image.height * ratio));
+        const context = canvas.getContext('2d');
+        if (context === null) return null;
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        return canvas.toDataURL('image/png');
+      }, { source: dataUrl, maxDimension: Math.floor(MAX_SCREENSHOT_DIMENSION * scale) });
+      if (encoded === null) return undefined;
+      const base64 = encoded.split(',')[1] ?? '';
+      bytes = Buffer.from(base64, 'base64');
+      if (bytes.length <= MAX_SCREENSHOT_BYTES) return bytes;
+    }
+    return undefined;
+  }
+
+  private async success(before: { revision: string }, screenshot = false, png?: Uint8Array): Promise<ExecutionOutcome> {
+    const after = await this.capture();
+    return {
+      ok: true,
+      observation: after.observation,
+      stale: after.revision !== before.revision,
+      ...(screenshot && png !== undefined ? { screenshot: png } : {}),
+    };
+  }
+
+  private failure(reason: ReasonCode, before?: { observation: Observation; revision: string }): ExecutionOutcome {
+    if (before === undefined) {
+      return {
+        ok: false,
+        observation: {
+          frameId: 'main',
+          url: '',
+          title: '',
+          semantic: { pageType: 'error', toasts: [], dialogs: [] },
+          tabs: [],
+          elements: [],
+          truncated: false,
+        },
+        reasonCode: reason,
+        stale: false,
+      };
+    }
+    return { ok: false, observation: before.observation, reasonCode: reason, stale: false };
+  }
+}

@@ -5,6 +5,8 @@ import { after, before, describe, it } from 'node:test';
 import { chromium, type Browser } from 'playwright';
 import { isAllowedOrigin } from '../../src/guards/origin-whitelist.js';
 import { buildObservation, type DomSnapshot } from '../../src/observe/observation.js';
+import { BrowserActionExecutor } from '../../src/browser/executor.js';
+import type { ResolvedSessionStart } from '../../src/protocol/frames.js';
 import { startFixtureServer, type FixtureServer } from '../helpers/fixture-server.js';
 
 const browserExecutable = chromium.executablePath();
@@ -87,5 +89,52 @@ describe('本地固定契约页浏览器用例', () => {
     const passwordValue = await page.locator('[data-testid="password"]').inputValue();
     assert.equal(passwordValue, 'fixture-secret-value');
     await context.close();
+  });
+
+  it('真实浏览器执行面按 ref 执行、观察脱敏并产出可上传 PNG', async () => {
+    if (fixture === undefined || browser === undefined) throw new Error('fixture 未就绪');
+    const config: ResolvedSessionStart = {
+      sessionId: 'b1f7ddbe-fef6-4b8a-a8b4-725ec2fc53c1',
+      taskId: '0f5e4c8b-3a2d-4c9e-9b4f-9d2c30b3b0d1',
+      batchToken: 'opaque',
+      leaseTtlSec: 120,
+      caseCount: 1,
+      originWhitelist: [fixture.origin],
+      execParams: { actionTimeout: 10_000, allowEvaluate: true, readOnly: false },
+      budgetSeq: 0,
+    };
+    const executor = new BrowserActionExecutor(browser);
+    await executor.begin(config);
+    try {
+      const navigated = await executor.execute('navigate', { url: fixture.url }, config);
+      assert.equal(navigated.ok, true);
+
+      const captured = await executor.observe('manual', config);
+      assert.equal(captured.observation.elements.some((element) => element.name === 'login-submit'), true);
+      assert.equal(JSON.stringify(captured.observation).includes('fixture-secret-value'), false);
+
+      const filled = await executor.execute('fill', {
+        refHint: { selector: '[data-testid="username"]' },
+        value: 'alice',
+      }, config);
+      assert.equal(filled.ok, true);
+
+      const clicked = await executor.execute('click', {
+        refHint: { selector: '[data-testid="login-submit"]' },
+      }, config);
+      assert.equal(clicked.ok, true);
+
+      const found = await executor.execute('find_text', { value: '已提交' }, config);
+      assert.equal(found.ok, true);
+
+      const evaluated = await executor.execute('evaluate', { source: 'document.title' }, config);
+      assert.equal(evaluated.observation.semantic.evaluateResult, 'RoboTest Runner 固定契约页');
+
+      const shot = await executor.execute('screenshot', {}, config);
+      assert.equal(shot.ok, true);
+      assert.equal(shot.screenshot?.[0], 0x89);
+    } finally {
+      await executor.end();
+    }
   });
 });

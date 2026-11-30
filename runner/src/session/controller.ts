@@ -114,6 +114,7 @@ export class SessionController {
   }
 
   private discardConnectionState(): void {
+    void Promise.resolve(this.executor.end?.()).catch(() => undefined);
     this.replay.reset();
     this.boundNonce = null;
     this.credentials.clear();
@@ -193,6 +194,12 @@ export class SessionController {
         if (!this.replay.consume(checked.value.sessionId, verified.claims.exp, nowMs)) return;
         this.credentials.clear();
         this.clearPresetCredentials();
+        try {
+          await this.executor.begin?.(checked.value);
+        } catch {
+          this.sendError('BROWSER_CRASHED', 'browser context unavailable', checked.value.sessionId);
+          return;
+        }
         this.state.begin(checked.value);
         this.blocked = false;
         this.send('session.ready', {
@@ -394,6 +401,7 @@ export class SessionController {
         this.redactor.clear();
         this.state.end();
         this.blocked = false;
+        void Promise.resolve(this.executor.end?.()).catch(() => undefined);
         this.send('session.closed', { sessionId });
         return;
       }
