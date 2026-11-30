@@ -10,6 +10,7 @@ import io.github.xiaomisum.robotest.service.ai.task.AiTaskService;
 import io.github.xiaomisum.robotest.service.ai.ui.AiExecPrecheckService;
 import io.github.xiaomisum.robotest.service.project.FtPresetActionsService;
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerInstanceService;
+import io.github.xiaomisum.robotest.service.websocket.runner.RunnerOwnerTokenIssuer;
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerScreenshotService;
 import org.junit.jupiter.api.Test;
 import org.springdoc.core.configuration.SpringDocConfiguration;
@@ -50,6 +51,8 @@ class AiUiOpenApiTest {
     @MockitoBean
     RunnerInstanceService runners;
     @MockitoBean
+    RunnerOwnerTokenIssuer runnerOwnerTokenIssuer;
+    @MockitoBean
     RunnerScreenshotService screenshots;
     @MockitoBean
     FtPresetActionsService presets;
@@ -71,6 +74,8 @@ class AiUiOpenApiTest {
                 .andExpect(jsonPath("$.components.schemas.AiExecPrecheckRespDTO.properties.blockReason.enum",
                         hasItems("ui_execution_unavailable", "no_runner")))
                 .andExpect(jsonPath("$.paths['/api/ai/runner-instances/mine'].get.responses['200']").exists())
+                .andExpect(jsonPath("$.paths['/api/ai/runner-instances/owner-token'].post.responses['200']").exists())
+                .andExpect(jsonPath("$.components.schemas.RunnerOwnerTokenRespDTO.properties.expiresIn").exists())
                 .andExpect(jsonPath(upload + ".parameters[*].name",
                         hasItems("X-Runner-Request-Id", "X-Runner-Budget-Seq")))
                 .andExpect(jsonPath(upload + ".requestBody.required").value(true))

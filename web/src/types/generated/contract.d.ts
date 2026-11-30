@@ -3296,6 +3296,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ai/runner-instances/owner-token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ownerToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -7394,6 +7410,17 @@ export interface components {
             /** Format: int32 */
             code?: number;
             data?: components["schemas"]["PageResultAiActionLogRespDTO"];
+            msg?: string;
+        };
+        RunnerOwnerTokenRespDTO: {
+            token?: string;
+            /** Format: int32 */
+            expiresIn?: number;
+        };
+        ResultRunnerOwnerTokenRespDTO: {
+            /** Format: int32 */
+            code?: number;
+            data?: components["schemas"]["RunnerOwnerTokenRespDTO"];
             msg?: string;
         };
     };
@@ -14082,6 +14109,28 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ResultFileAccessUrlRespDTO"];
+                };
+            };
+        };
+    };
+    ownerToken: {
+        parameters: {
+            query: {
+                loginUser: components["schemas"]["LoginUser"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ResultRunnerOwnerTokenRespDTO"];
                 };
             };
         };
