@@ -462,6 +462,13 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 
 - **口径**：`params` 中密码为占位符原文、`evaluate` 为 JS 源码逐字（概设 4.7 护栏 1）；`observation` 仅 `action_failed` / `verdict` 行返回完整观察，其余为 null（列表默认不展开，按需回填）；`screenshotRef` 为对象 key，前端经服务端签名 URL 取图，不直接拼接存储地址；批次汇总（pass/fail/block/skipped/untested 计数）取自任务 `result_meta`，不另设接口。`ui_action_log` 为 UI 执行动作明细的**唯一事实源**（含 `execution_id`，与执行实例 / 重试对账）；通用执行轨迹 `GET /api/ai/tasks/{taskId}/executions/{executionId}/events` 在 UI 执行批次中仅承载进度与状态摘要（`ui_progress` / `ui_decompose` / `status_change`），不重复落动作明细；两者按 `taskId` / `executionId` 关联。动作明细的 token 仅作展示，不与任务 / 执行级汇总对账。
 
+**截图签名访问**（轨迹行 `verdict` 的缩略图与大图统一走换签，不直接拼接存储地址）：
+
+- **路径**：`GET /api/ai/tasks/{taskId}/screenshots/access-url`
+- **参数**：`ref`（必填），取 action-logs 返回的 `screenshotRef` 原文；上下文标识经请求头传递（C4）。
+- **校验**：任务归属可见 + 当前项目成员 + 任务类型 `ui_execution`；`ref` 必须命中本任务 `ui_action_log.screenshot_ref`，防止跨任务 / 跨项目探测任意对象 key，未命中返回 1000011052。
+- **响应**（仅展示 `data`）：`{ "url": "<presigned URL>", "expiresIn": 900 }`，结构复用文件域 `FileAccessUrlRespDTO`，URL 不持久化。
+
 ### 3.11 错误码（10 位，号段 1000011031–1000011060，登记 `docs/04-detailed-design/02-project-module.md` 6.3）
 
 | 错误码 | 说明 | 触发点 |
@@ -487,6 +494,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 | 1000011049 | 发起范围 `scope` 不合法（非 `all` / `selected`，或 `all` 同时携带 `caseIds`） | 3.8 |
 | 1000011050 | 无可发起用例（计划无用例，或 `scope=selected` 时 `caseIds` 缺失或为空） | 3.7 / 3.8 |
 | 1000011051 | 所选模型不支持图像输入（UI 执行前置能力不满足） | 3.7 / 3.8 / 4.6 |
+| 1000011052 | 截图引用无效（不属于当前任务轨迹） | 3.10 |
 
 ### 3.12 本机执行端状态查询
 
@@ -747,3 +755,4 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 | V1.0 | 2026-11-29 | 对齐会话启动签发和证据上传归属（2.4、4.1）。 |
 | V1.0 | 2026-11-29 | 明确预置动作逐步留痕与 `select` 的选项值校验（4.2、4.4、5.2）。 |
 | V1.0 | 2026-11-29 | 明确批次预置轨迹归属及组级凭据授权（4.1、4.2）。 |
+| V1.0 | 2026-11-30 | 补齐截图对象 key 的签名访问端点与归属校验，新增错误码 1000011052（3.10、3.11）。 |
