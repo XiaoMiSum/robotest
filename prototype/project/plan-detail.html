@@ -456,8 +456,6 @@
         <label><input type="radio" name="ai-exec-demo" value="runnable" checked> 可发起</label>
         <label><input type="radio" name="ai-exec-demo" value="duplicate_running"> 重复批次</label>
         <label><input type="radio" name="ai-exec-demo" value="no_plan_cases"> 无计划用例</label>
-        <label><input type="radio" name="ai-exec-demo" value="image_capability_required"> 无图像模型</label>
-        <label><input type="radio" name="ai-exec-demo" value="image_capability_correctable"> 模型不支持图像</label>
         <label><input type="radio" name="ai-exec-demo" value="no_runner"> 无执行端</label>
         <label><input type="radio" name="ai-exec-demo" value="runner_busy"> 执行端忙</label>
         <label><input type="radio" name="ai-exec-demo" value="environment_required"> 环境未配置</label>
@@ -472,11 +470,11 @@
       <div class="field">
         <label class="field__label" for="ai-exec-model">模型</label>
         <select class="select" id="ai-exec-model">
-          <option value="default" data-image="true">系统默认模型（支持图像）</option>
-          <option value="vision" data-image="true">视觉增强模型（支持图像）</option>
-          <option value="text" data-image="false">纯文本模型（不支持图像）</option>
+          <option value="default">系统默认模型</option>
+          <option value="vision">视觉增强模型</option>
+          <option value="text">纯文本模型</option>
         </select>
-        <div class="field__hint" id="ai-exec-model-hint">所选即本批次实际执行模型；UI 执行要求模型支持图像输入</div>
+        <div class="field__hint" id="ai-exec-model-hint">所选即本批次实际执行模型；任意启用可用模型均可执行，判定基于结构化观察文本、截图留证但不送入模型</div>
       </div>
       <div class="field">
         <span class="field__label">用例范围</span>
@@ -953,8 +951,6 @@
   var AI_BLOCK = {
     duplicate_running: { tone: 'warning', text: '该计划已有进行中的批次', jump: '查看进行中批次' },
     no_plan_cases: { tone: 'warning', text: '当前计划没有关联用例，请先同步用例', jump: '去同步用例' },
-    image_capability_required: { tone: 'danger', text: '请先在 AI 配置中心启用支持图像输入的模型' },
-    image_capability_correctable: { tone: 'warning', text: '所选模型不支持图像输入，请改选', retry: true },
     no_runner: { tone: 'danger', text: '无可用执行端（共享与本机均未在线）', retry: true },
     runner_busy: { tone: 'warning', text: '执行端忙，请稍后重试', retry: true },
     environment_required: { tone: 'warning', text: '请先选择已配置入口 URL 的执行环境', jump: '去创建环境' },
@@ -986,14 +982,8 @@
     byId('ai-exec-block-jump').textContent = cfg ? (cfg.jump || '') : '';
     byId('ai-exec-env-hint').textContent = '必填，回显计划绑定环境；旧文本值不自动匹配';
     runnerHint.textContent = '将由共享执行端执行';
-    modelHint.textContent = '所选即本批次实际执行模型；UI 执行要求模型支持图像输入';
-    byId('ai-exec-model').style.borderColor = '';
+    modelHint.textContent = '所选即本批次实际执行模型；任意启用可用模型均可执行，判定基于结构化观察文本、截图留证但不送入模型';
     start.disabled = false;
-    if (key === 'image_capability_required' || key === 'image_capability_correctable') {
-      byId('ai-exec-model').value = 'text';
-      byId('ai-exec-model').style.borderColor = 'var(--st-warning)';
-      modelHint.textContent = '所选模型不支持图像输入，请改选支持图像的模型';
-    }
     if (!cfg) return;
     start.disabled = true;
     if (key === 'no_runner') runnerHint.textContent = '共享与本机执行端均未在线';
@@ -1037,11 +1027,6 @@
     if (demo === 'no_candidate') byId('ai-exec-block').hidden = !byId('ai-exec-start').disabled;
   }
   byId('ai-exec-tree').addEventListener('change', updateSelectedScope);
-  byId('ai-exec-model').addEventListener('change', function () {
-    var opt = byId('ai-exec-model').selectedOptions[0];
-    if (opt && opt.getAttribute('data-image') === 'false') setAiDemoState('image_capability_correctable');
-    else if (currentAiDemoState() === 'image_capability_correctable') setAiDemoState('runnable');
-  });
   byId('ai-exec-block-action').addEventListener('click', function () { setAiDemoState('runnable'); });
   byId('ai-exec-block-jump').addEventListener('click', function () {
     var key = currentAiDemoState();
