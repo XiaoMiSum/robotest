@@ -423,20 +423,21 @@ export interface UiExecPrecheck {
   blockReason: UiExecBlockReason | null
   blockType: UiExecBlockType | null
   correctableActions: string[]
-  snapshotRevision: string
+  snapshotRevision: string | null
   scopes: string[]
-  models: UiExecModelOption[]
-  environments: UiExecEnvironmentOption[]
+  /** 硬阻断可能发生在字段装载之前，列表与配置一律按可空消费 */
+  models: UiExecModelOption[] | null
+  environments: UiExecEnvironmentOption[] | null
   boundEnvironmentId: string | null
   boundEnvironmentName: string | null
   /** 历史自由文本只读回显，不参与环境实体匹配 */
   legacyEnvironmentText: string | null
   totalAssociated: number
   candidateCount: number
-  cases: UiExecCaseItem[]
-  params: UiExecParams
-  runner: UiExecRunnerSnapshot
-  progress: { runningTaskId: string | null }
+  cases: UiExecCaseItem[] | null
+  params: UiExecParams | null
+  runner: UiExecRunnerSnapshot | null
+  progress: { runningTaskId: string | null } | null
 }
 
 /** ui_execution 提交输入：all 不附 caseIds，selected 必须非空（详设 09 §3.8） */
