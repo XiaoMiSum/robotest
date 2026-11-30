@@ -514,13 +514,27 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 
 - **口径**：无实例时返回 `data: null`；`status` 取自 `ai_runner_instance.status` 与心跳判定，`currentTaskId` 非空表示忙。前端轮询 5s 或由壳推送触发重查；面板不直连 Runner、不发起注册，注册由桌面版登录链路完成（4.1）。查询失败沿用交互分册的重试分支，不阻塞其他设置项。
 
+### 3.13 本机执行端注册凭据签发
+
+- **路径**：`POST /api/ai/runner-instances/owner-token`（桌面版拉起 `desktop-hosted` 子进程专用；用户身份取自登录态，不接收工作空间 / 项目上下文头，凭据不进 URL 与请求体）。
+- **响应**（只展示 `data`）：
+
+```json
+{
+  "token": "…",
+  "expiresIn": 600
+}
+```
+
+- **口径**：复用框架 JWT 签名配置签发 `ownerToken`——`sub` 为当前用户标识、`aud` 固定 `runner`、`claim.type=runner`、`claim.mode=desktop-hosted`、`jti` 为随机 UUID、`iat` 为当前时刻、`exp=iat+600s`；不携带业务权限。凭据经桌面壳的受控通道注入子进程，不落配置文件、不进命令行参数、不写日志；重连时须重新签发。用户登出时按 `owner_id` 撤销尚未消费的令牌，握手时 `jti` 一次性消费（4.1）。本接口不登记实例，仅签发凭据；实例注册仍由 `/ws/runner` 完成。
+
 ## 4. 业务逻辑设计
 
 ### 4.1 通道服务（服务端侧）
 
 - **独立通道**：新增 `RunnerWebSocketConfigurer` / `RunnerHandler` / `RunnerHandshakeInterceptor` / `RunnerConnectionRegistry`，端点 `/ws/runner`；**不复用**现有文档协作 WS 的 `/ws/documents` 配置、用户 JWT 认证拦截器、单 `MiGooWebSocketHandler` 与按用户路由（`DistributedWebSocketSessionManager`）。连接注册表按 `runner_id` 路由；V1 明确单节点部署并在多节点配置下启动失败（保护性校验），多节点粘性路由 / 跨节点转发列为升级项。
 - **握手鉴权**：Runner 在 WS 握手阶段经 `Authorization` 头提交 `ownerToken` 或 `sharedKey`。服务端建连前验证凭据并确定允许模式（ownerToken ↔ `desktop-hosted`、sharedKey ↔ `cli`），凭据校验失败直接拒绝握手；首帧声明的 `mode` 不匹配时立即关闭连接，不登记实例、不回 `register.ack`。
-  - `ownerToken`：桌面版登录会话签发，`aud=runner`、TTL 10 分钟、单次握手（`jti` 一次性消费）、可撤销；载荷仅含用户标识与实例模式，不承载业务权限。
+  - `ownerToken`：桌面版经 3.13 的签发端点按当前登录会话换取，`aud=runner`、TTL 10 分钟、单次握手（`jti` 一次性消费）、可按用户 / jti 撤销；载荷仅含用户标识与实例模式，不承载业务权限。
   - `sharedKey`：≥256 bit 随机密钥，仅用于实例注册、不授予业务权限，90 天轮换、泄露可即时吊销；共享实例**单独准入**、仅对接同一运维信任域内目标系统，须叠加 mTLS 或网络层准入并按最小权限配置网络出口与账号（部署选项，见 Runner 分册 3.1）。
 - **共享实例单独准入**：先做隔离试点。共享（`cli`）实例只承载 `ai_runner_admission` 中登记、同一信任域、已验收只读账号的环境；服务端分派前按 `(runner_id, environment_id, credential_alias)` 校验准入行有效（`enabled=true`、`read_only_verified=true`、`expires_at` 未过期）并要求会话 `execParams.readOnly=true`，凭据只授予已验收账号。没有适配准入行时该共享实例不参与分派，回退本人专属实例；可写用例使用专属执行端及隔离副本。`readOnly` 下强制关闭 `evaluate`（Runner 详设 3.1、4.1、4.7）。
 - `register`：首帧仅声明 `mode` / `protocolVersion`（可选 `runnerId` 用于重连），按 `runner_id` upsert 执行端实例（2.3）并回 `register.ack`；注册为部署级行为，不校验工作空间上下文，帧内不承载凭据。
@@ -718,7 +732,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 ### 6.3 错误码与契约
 
 - `ErrorCodeConstants` 登记 1000011031–1000011051（3.11），号段 1000011031–1000011060 已同步 `docs/04-detailed-design/02-project-module.md` 6.3 号段表。
-- OpenAPI：新接口（3.1–3.8、3.10、3.12）与改造接口（3.9）均补注解与模型，`pnpm run contract:gen` 重新生成基线；前端类型由基线生成。
+- OpenAPI：新接口（3.1–3.8、3.10、3.12–3.13）与改造接口（3.9）均补注解与模型，`pnpm run contract:gen` 重新生成基线；前端类型由基线生成。
 - 任务类型 `ui_execution` 与两提示词场景登记 AI 底座详设（单一事实源联动）；场景由处理器在模型调用时传入，执行行 `promptScene` 沿用任务类型；本类型判定不生成提案，失败 / 终止只写 `abort_meta` 过程补充记录，任务详情不展示提案区。
 
 ### 6.4 依赖与组件
@@ -726,7 +740,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 - 服务端无新增依赖（复用 Spring AI 门面、任务引擎、文件域）。
 - 新增独立组件 `runner/`（Playwright），见 `docs/04-detailed-design/09-runner/02-runner-core.md` 6.1；M1 过会项。
 - 前端无新依赖（表单化步骤编辑器用 Element Plus 组件拼装）。
-- **桌面版**：Electron 壳包裹现有 `web/` 构建产物，一套代码双形态；新增顶层目录 `desktop/`（壳工程、打包配置与 Runner 子进程托管），引入 `electron` / `electron-builder` 依赖——过会项；形态判别与渲染差异见 5.3。**桌面版托管 Runner 子进程**（`desktop-hosted` 模式，随登录注册为本人专属实例、共享实例缺失时兜底分派，见 4.1；生命周期与注册协议见 Runner 分册 5）；桌面版与 Runner 之间**只经服务端 WSS 通道交互，渲染进程不直连 Runner**，决策面仍在服务端。
+- **桌面版**：Electron 壳包裹现有 `web/` 构建产物，一套代码双形态；新增顶层目录 `desktop/`（壳工程、打包配置与 Runner 子进程托管），引入 `electron` / `electron-builder` 依赖——过会项；形态判别与渲染差异见 5.3。**桌面版托管 Runner 子进程**（`desktop-hosted` 模式，随登录注册为本人专属实例、共享实例缺失时兜底分派，见 4.1；生命周期与注册协议见 Runner 分册 5）：渲染进程调用 3.13 换取短时 `ownerToken`，经窄 IPC 桥交给壳进程，由壳以受控通道注入子进程（不落配置、不进命令行、不写日志）；桌面版与 Runner 之间**只经服务端 WSS 通道交互，渲染进程不直连 Runner**，决策面仍在服务端。
 
 ### 6.5 开发批次建议
 
@@ -756,3 +770,4 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 | V1.0 | 2026-11-29 | 明确预置动作逐步留痕与 `select` 的选项值校验（4.2、4.4、5.2）。 |
 | V1.0 | 2026-11-29 | 明确批次预置轨迹归属及组级凭据授权（4.1、4.2）。 |
 | V1.0 | 2026-11-30 | 补齐截图对象 key 的签名访问端点与归属校验，新增错误码 1000011052（3.10、3.11）。 |
+| V1.0 | 2026-11-30 | 补齐桌面版注册凭据签发端点与受控注入口径：短时 `ownerToken` 由登录态换取、经壳进程注入子进程，重连重签、登出撤销（3.13、4.1、6.3–6.4）。 |
