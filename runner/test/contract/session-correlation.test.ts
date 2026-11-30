@@ -59,7 +59,7 @@ async function sleep(ms: number): Promise<void> {
 }
 
 describe('批次会话关联隔离（详设 3.2，本地回环）', () => {
-  it('v2 仅导出常量；CLI 与会话控制器注册仍声明 v1，不宣称可派发', () => {
+  it('协议版本常量保持 v1/v2 分离，独立控制器缺省仍注册 v1', () => {
     assert.equal(PROTOCOL_VERSION, 'v1');
     assert.equal(PROTOCOL_VERSION_V2, 'v2');
     const { channel, controller } = makeController(new StubExecutor());
@@ -232,7 +232,7 @@ describe('批次会话关联隔离（详设 3.2，本地回环）', () => {
     assert.equal(channel.sent().length, 0);
   });
 
-  it('控制面 CLI 仍只注册与心跳，不消费批次帧', async () => {
+  it('控制面未挂接会话控制器时不自行处理批次帧', async () => {
     const key = 'shared-secret-12345678901234567890';
     let server: MockRunnerServer | undefined;
     let client: RunnerControlClient | undefined;

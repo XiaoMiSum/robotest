@@ -10,8 +10,12 @@ export class SessionState {
 
   constructor(
     readonly mode: RunnerMode,
-    readonly runnerId: string,
+    private readonly runnerIdProvider: () => string | undefined,
   ) {}
+
+  get runnerId(): string {
+    return this.runnerIdProvider() ?? '';
+  }
 
   get active(): boolean {
     return this.value !== null;

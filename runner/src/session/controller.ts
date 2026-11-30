@@ -26,11 +26,14 @@ type FramePayload<T extends RunnerFrame['type']> = Extract<RunnerFrame, { type: 
 
 export interface ControllerOptions {
   mode: RunnerMode;
-  runnerId: string;
+  /** runnerId 由注册确认分配，重连复用；故按需读取而非构造时固化。 */
+  runnerId: () => string | undefined;
   /** 当前已认证连接；重连换 nonce 后旧令牌与旧会话状态即作废。 */
   connection: () => ConnectionIdentity | null;
   tokenVerifier: BatchTokenVerifier;
   uploader: ScreenshotUploader;
+  /** 独立控制器自行注册；托管在控制面上的 CLI 由控制面统一注册。缺省自行注册。 */
+  register?: boolean;
   now?: () => number;
 }
 
@@ -62,10 +65,12 @@ export class SessionController {
     this.unsubscribe = this.channel.onFrame((frame) => {
       void this.handle(frame).catch(() => this.sendError('BROWSER_CRASHED', 'frame handler failed'));
     });
-    this.send('register', {
-      mode: this.state.mode,
-      protocolVersion: PROTOCOL_VERSION,
-    });
+    if (this.options.register !== false) {
+      this.send('register', {
+        mode: this.state.mode,
+        protocolVersion: PROTOCOL_VERSION,
+      });
+    }
   }
 
   stop(): void {
@@ -90,13 +95,17 @@ export class SessionController {
     });
   }
 
-  heartbeat(progress: Partial<Pick<HeartbeatPayload, 'caseIdx' | 'stepIdx' | 'actionSeq'>> = {}): void {
+  /** 控制面托管的心跳定时器读取此状态；忙时带 sessionId 供租约续期与进度归属。 */
+  heartbeatState(): { status: 'idle' | 'busy'; sessionId?: string } {
     const busy = this.state.active && !this.blocked;
     const sessionId = busy ? this.state.sessionId : null;
+    return { status: busy ? 'busy' : 'idle', ...(sessionId === null ? {} : { sessionId }) };
+  }
+
+  heartbeat(progress: Partial<Pick<HeartbeatPayload, 'caseIdx' | 'stepIdx' | 'actionSeq'>> = {}): void {
     this.send('heartbeat', {
       runnerId: this.state.runnerId,
-      status: busy ? 'busy' : 'idle',
-      ...(sessionId === null ? {} : { sessionId }),
+      ...this.heartbeatState(),
       ...progress,
     });
   }

@@ -53,7 +53,7 @@ export function createTestController<T extends ActionExecutor = StubExecutor>(
   const uploader = options.uploader ?? new RecordingUploader();
   const controller = new SessionController(channel, executor, {
     mode,
-    runnerId: RUNNER_ID,
+    runnerId: () => RUNNER_ID,
     connection: () => binding.current,
     tokenVerifier: options.verifier ?? new AcceptingTokenVerifier(),
     uploader,

@@ -1,7 +1,8 @@
 import { redactForLog } from '../cli/redaction.js';
+import type { RunnerChannel } from './channel.js';
 import type { ConnectionIdentity } from '../protocol/connection.js';
 import type { RunnerFrame, ServerFrame } from '../protocol/frames.js';
-import { PROTOCOL_VERSION } from '../protocol/version.js';
+import { PROTOCOL_VERSION, type ProtocolVersion } from '../protocol/version.js';
 import { WsRunnerChannel, isAuthRejectedHandshake, type WsChannelOptions } from './ws-channel.js';
 
 export interface ControlClientOptions {
@@ -9,6 +10,10 @@ export interface ControlClientOptions {
   mode: 'cli' | 'desktop-hosted';
   runnerId?: string;
   sharedKey?: string;
+  /** 注册协商版本；批次执行须显式传 v2，缺省 v1 仅注册与心跳。 */
+  protocolVersion?: ProtocolVersion;
+  /** 心跳状态由会话控制器提供，忙时带批次归属；缺省为空闲。 */
+  heartbeatState?: () => { status: 'idle' | 'busy'; sessionId?: string };
   /** 仅测试内部回环 fixture 注入；正式 CLI 不得传入。 */
   allowInsecureLocal?: boolean;
   heartbeatIntervalMs?: number;
@@ -51,8 +56,8 @@ function sanitizeCloseReason(reason: unknown): string {
   return redactForLog(reason.slice(0, 120));
 }
 
-/** WP-3.1 注册控制面：握手 Authorization、register/ack、15s idle 心跳、可中止退避重连。 */
-export class RunnerControlClient {
+/** WP-3.1 注册控制面：握手 Authorization、register/ack、15s 心跳、可中止退避重连；同时作为 v2 批次帧通道。 */
+export class RunnerControlClient implements RunnerChannel {
   private readonly logger: Pick<Console, 'info' | 'warn' | 'error'>;
   private readonly now: () => number;
   private readonly sleep: (ms: number, signal: AbortSignal) => Promise<void>;
@@ -66,6 +71,8 @@ export class RunnerControlClient {
   private backoffMs: number;
   private stopped = false;
   private unrecoverable: string | null = null;
+  private readonly frameHandlers = new Set<(frame: ServerFrame) => void | Promise<void>>();
+  private readonly closeHandlers = new Set<(code: number) => void>();
 
   constructor(private readonly options: ControlClientOptions) {
     this.logger = options.logger ?? console;
@@ -86,6 +93,27 @@ export class RunnerControlClient {
 
   get currentState(): State {
     return this.state;
+  }
+
+  /** RunnerChannel：批次回执与控制帧共用同一条已认证连接。 */
+  send(frame: RunnerFrame): void {
+    const channel = this.channel;
+    if (channel === null || !channel.isOpen()) throw new Error('runner control channel not connected');
+    channel.send(frame);
+  }
+
+  onFrame(handler: (frame: ServerFrame) => void | Promise<void>): () => void {
+    this.frameHandlers.add(handler);
+    return () => { this.frameHandlers.delete(handler); };
+  }
+
+  onClose(handler: (code: number) => void): () => void {
+    this.closeHandlers.add(handler);
+    return () => { this.closeHandlers.delete(handler); };
+  }
+
+  close(): void {
+    this.stop();
   }
 
   async start(): Promise<void> {
@@ -158,6 +186,7 @@ export class RunnerControlClient {
       this.clearHeartbeat();
       this.clearRegisterTimer();
       this.channel = null;
+      for (const handler of [...this.closeHandlers]) handler(code);
       resolveDisconnect?.();
     });
 
@@ -184,7 +213,7 @@ export class RunnerControlClient {
       ts: new Date(this.now()).toISOString(),
       payload: {
         mode: this.options.mode,
-        protocolVersion: PROTOCOL_VERSION,
+        protocolVersion: this.options.protocolVersion ?? PROTOCOL_VERSION,
         ...(this.runnerId ? { runnerId: this.runnerId } : {}),
       },
     };
@@ -233,7 +262,12 @@ export class RunnerControlClient {
       }
       return;
     }
-    // WP-3.1 控制面不处理会话帧；忽略而不记录原始帧。
+    // 注册 / 错误已在上面消费；其余批次帧交由会话控制器，不记录原始帧。
+    for (const handler of [...this.frameHandlers]) {
+      void Promise.resolve(handler(frame)).catch((err) => {
+        this.logger.warn(`[runner] batch frame handler failed: ${redactForLog(err instanceof Error ? err.message : 'unknown')}`);
+      });
+    }
   }
 
   private startHeartbeat(channel: WsRunnerChannel): void {
@@ -242,10 +276,14 @@ export class RunnerControlClient {
     this.heartbeatTimer = setInterval(() => {
       if (this.stopped || this.unrecoverable) return;
       if (!channel.isOpen() || !this.runnerId) return;
+      const state = this.options.heartbeatState?.() ?? { status: 'idle' };
       const frame: RunnerFrame = {
         type: 'heartbeat',
         ts: new Date(this.now()).toISOString(),
-        payload: { runnerId: this.runnerId, status: 'idle' },
+        payload: {
+          runnerId: this.runnerId,
+          ...state,
+        },
       };
       try {
         channel.send(frame);
