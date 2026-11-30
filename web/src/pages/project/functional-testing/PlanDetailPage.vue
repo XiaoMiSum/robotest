@@ -1,13 +1,17 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { usePlanDetail } from '@/composables/project/functional-testing/plan/usePlanDetail'
 import { usePlanOrderAssist } from '@/composables/project/ai/usePlanOrderAssist'
 import PlanOrderPanel from '@/components/project/ai/PlanOrderPanel.vue'
+import AiExecutionLaunchDialog from '@/components/project/functional-testing/plan/AiExecutionLaunchDialog.vue'
+import AiExecutionBatchBar from '@/components/project/functional-testing/plan/AiExecutionBatchBar.vue'
 import { planStatusMeta, planStatusLabel } from '@/components/project/functional-testing/plan/planListPresentation'
 import aiIcon from '@/assets/icon/ai.svg'
 
 const route = useRoute()
+const router = useRouter()
 const planId = route.params.planId as string
 
 const {
@@ -76,6 +80,24 @@ const orderEmptyReason = computed(() =>
 
 /** closed 任务只读回看：隐藏应用建议，仅保留重新执行与关闭（交互 2.6） */
 const orderReadOnly = computed(() => orderTaskStatus.value === 'closed')
+
+// ---------- AI 执行批次（交互 07 §2.3–2.4） ----------
+const launchDialogRef = ref<InstanceType<typeof AiExecutionLaunchDialog> | null>(null)
+const batchBarRef = ref<InstanceType<typeof AiExecutionBatchBar> | null>(null)
+
+function openAiExecution(relaunch = false): void {
+  launchDialogRef.value?.open(relaunch)
+}
+
+/** 发起成功后立即接管批次条，不等待下一次自动加载 */
+async function onAiLaunched(taskId: string): Promise<void> {
+  ElMessage.success('AI 执行已开始')
+  await batchBarRef.value?.adoptTask(taskId)
+}
+
+function onViewRunning(taskId: string): void {
+  void router.push(`/workspace/projects/ai/tasks/${taskId}`)
+}
 </script>
 
 <template>
@@ -163,6 +185,22 @@ const orderReadOnly = computed(() => orderTaskStatus.value === 'closed')
               </el-button>
             </span>
           </el-tooltip>
+          <el-tooltip
+            v-if="canOperateActive"
+            content="由 AI 按计划用例执行 UI 测试（Web / 桌面版一致）"
+            placement="top"
+          >
+            <el-button
+              size="small"
+              plain
+              title="AI 执行"
+              aria-label="AI 执行"
+              @click="openAiExecution()"
+            >
+              <img :src="aiIcon" alt="" class="ai-icon" />
+              AI 执行
+            </el-button>
+          </el-tooltip>
           <el-button v-if="canOperateActive" size="small" plain @click="handleSync">
             <el-icon><Refresh /></el-icon>同步用例
           </el-button>
@@ -191,6 +229,13 @@ const orderReadOnly = computed(() => orderTaskStatus.value === 'closed')
         </div>
       </div>
     </div>
+
+    <!-- AI 执行批次条：页头下方通栏；2 秒轮询进度，终态保留结果（交互 07 §2.4） -->
+    <AiExecutionBatchBar
+      ref="batchBarRef"
+      :plan-id="planId"
+      @relaunch="openAiExecution(true)"
+    />
 
     <!-- 计划详情工作区（交互设计 5.1） -->
     <div class="plan-detail__workspace">
@@ -284,6 +329,13 @@ const orderReadOnly = computed(() => orderTaskStatus.value === 'closed')
         @close="onOrderPanelClose"
       />
     </el-dialog>
+
+    <AiExecutionLaunchDialog
+      ref="launchDialogRef"
+      :plan-id="planId"
+      @launched="onAiLaunched"
+      @view-running="onViewRunning"
+    />
   </div>
 </template>
 
