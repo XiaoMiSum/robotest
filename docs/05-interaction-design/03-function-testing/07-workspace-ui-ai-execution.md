@@ -151,7 +151,7 @@
 
 | 要素 | 行为 |
 | ---- | ---- |
-| 模型 | 下拉取 `precheck.models`，默认项为 `isDefault`；`models[].imageInput` 标注模型是否支持单图输入（映射底座 `capabilities.vision`），默认模型不支持时按可纠正阻断引导改选；所选模型提交为 `modelId`，服务端校验能力后作为本批次实际执行模型 |
+| 模型 | 下拉取 `precheck.models`，默认项为 `isDefault`；任何启用可用模型均可发起，判定基于结构化观察文本、截图仅留证不送入模型；`models[].imageInput` 为兼容字段，前端不据此限制选项或提示改选；所选模型提交为 `modelId`，服务端校验可用性后作为本批次实际执行模型 |
 | 用例范围 | 显式二选一：`scope=all`（全部，提交**不附** `caseIds`）/ `scope=selected`（仅勾选用例，`caseIds` 非空，按文档分组树形勾选取 `precheck.cases`），默认 `all`。**停批后重发**默认 `scope=selected`，预勾选 `lastResult` 为未执行 / `block` 且 `actionOutcomeUnknown=false` 的用例；默认候选为零时 [开始执行] 禁用，手动勾选其他用例后可提交；`actionOutcomeUnknown=true` 时须先核实目标状态再手动勾选 |
 | 快照版本 | `precheck` 返回 `snapshotRevision`，提交原样携带；提交期服务端比对计划当前快照版本，过期则拒绝并提示「计划已更新，请重新确认用例范围」，弹窗保留表单并重拉 `precheck` |
 | 执行端提示 | 按 `precheck.runner.preferred` 显示一行灰字（`cli` →「将由共享执行端执行」/ `desktop-hosted` →「将在本机执行（桌面版）」）；`runner.available=false`（`blockReason=no_runner`）时红色提示条「无可用执行端（共享与本机均未在线）」+ [重试] 重新 precheck（运维部署共享实例或桌面版拉起本机实例后可消除），[开始执行] 禁用；`runner.busy=true`（`blockReason=runner_busy`）时黄色提示条「执行端忙，请稍后重试」+ [重试]，[开始执行] 禁用 |
@@ -168,7 +168,6 @@
 | `plan_not_allowed`（硬） | [AI 执行] 入口不出现（前置状态校验后隐藏） |
 | `duplicate_running`（硬） | 弹窗内黄色提示条「该计划已有进行中的批次」+ [查看进行中批次] 跳转执行详情，[开始执行] 禁用；绕开预检提交由服务端拒绝（1000011043） |
 | `no_plan_cases`（硬） | 弹窗内提示「当前计划没有关联用例，请先同步用例」+ [去同步用例] 跳转计划详情，[开始执行] 禁用 |
-| `image_capability_required`（无图像模型为硬 / 默认模型不支持为可纠正） | 无任何可用图像模型时提示「请先在 AI 配置中心启用支持图像输入的模型」并禁用发起；已有图像模型但当前所选不支持时按 `correctableActions` 高亮模型下拉并提示「所选模型不支持图像输入，请改选」（1000011051），改选后重检即可消除 |
 | `no_runner`（可纠正） | 弹窗内红色提示条「无可用执行端（共享与本机均未在线）」+ [重试] 重新 precheck；[开始执行] 禁用（见执行端提示行） |
 | `ui_execution_unavailable`（硬阻断） | 提示「批次执行暂不可用」；[开始执行] 禁用，仅提供关闭，不提示启动 Runner |
 | `runner_busy`（可纠正） | 弹窗内黄色提示条「执行端忙，请稍后重试」+ [重试] 重新 precheck；[开始执行] 禁用；绕开预检提交由服务端拒绝（1000011045） |
@@ -179,7 +178,7 @@
 | precheck 请求失败 | Toast 错误消息，弹窗不打开 |
 | 提交失败 | Toast 错误消息，弹窗保持展开、表单值保留 |
 
-**阻断分级口径**：`precheck.blockType` 取值 `hard` / `correctable` / `null`（`runnable=true`）。`hard` 表示弹窗内不可纠正——禁用 [开始执行]，仅给跳转 / 关闭动作（`plan_not_allowed`、`duplicate_running`、`no_plan_cases`，以及无任何可用图像模型时的 `image_capability_required`）；`correctable` 表示保留弹窗并按 `precheck.correctableActions` 引导修正后自动重检（`no_runner`、`runner_busy`、`environment_required`、`no_candidate`，以及存在图像模型但当前默认模型不支持时的 `image_capability_required`）。前端以 `blockType` 决定弹窗是否保留、以 `correctableActions` 决定引导动作，不靠 `blockReason` 文案推断；服务端提交期对绕开预检的请求独立复核（1000011043 / 1000011045 / 1000011050 / 1000011051 等）。
+**阻断分级口径**：`precheck.blockType` 取值 `hard` / `correctable` / `null`（`runnable=true`）。`hard` 表示弹窗内不可纠正——禁用 [开始执行]，仅给跳转 / 关闭动作（`plan_not_allowed`、`duplicate_running`、`no_plan_cases`）；`correctable` 表示保留弹窗并按 `precheck.correctableActions` 引导修正后自动重检（`no_runner`、`runner_busy`、`environment_required`、`no_candidate`）。前端以 `blockType` 决定弹窗是否保留、以 `correctableActions` 决定引导动作，不靠 `blockReason` 文案推断；服务端提交期对绕开预检的请求独立复核（1000011043 / 1000011045 / 1000011050 等），不再产生 `image_capability_required`，也不按 `imageInput` 引导改选。
 
 > 共享执行端为**另行准入**的部署能力，仅在同一运维信任域内部署与承载；准入与信任域未登记时 `cli` 实例不参与分派，前端执行端提示列不展示可用共享实例。
 
@@ -390,6 +389,7 @@ flowchart TD
 | V1.0 | 2026-11-27 | 收敛安全与状态口径：预置动作改为三态（继承 / 覆盖 / 禁用）；发起弹窗补批次上限、模型即执行模型、`runner_busy` 与 `environment_required` 分支、模型不可用提示；批次条补「已终止」态与 [重新发起]（默认仅重跑未执行与阻塞用例）；原因码补 `allowlist_violation` / `allow_evaluate_disabled` / `readonly_violation` / `budget_seq_mismatch` 与兜底文案；1.4 补需求引用 |
 | V1.0 | 2026-11-28 | 收口确认方案：用例范围显式 `scope=all`（不附 caseIds）/ `selected`（非空），precheck 返回并在提交携带 `snapshotRevision`、过期重确认；重发默认未执行 / 阻塞且排除 `actionOutcomeUnknown`、零候选禁发可手选、未知先核实目标状态；取消有界等待 / 暂停派发 / 迟到不改终态；多项 `expected` 独立取证、预置失败终止不生成用例判定、人工改判保留历史；批次动作 1–500 默认 500、只读禁 `evaluate`、目标账号只读或隔离副本、共享另行准入限同运维信任域；旧环境值以 `legacyEnvironmentText` 展示待绑定且新 `environment_id` 不自动匹配（见 2.1、2.3–2.6、3.1、5） |
 | V1.0 | 2026-11-28 | 补齐发起弹窗阻断分级：`blockType=hard/correctable` 决定弹窗是否保留、按 `correctableActions` 引导修正，补 `no_plan_cases` / `no_candidate` 与图像能力两种情形（2.3）；模型下拉 `imageInput` 映射底座 `capabilities.vision`（2.3）；本机执行端面板状态查询落 `GET /api/ai/runner-instances/mine` 并明确响应字段（2.7） |
+| V1.0 | 2026-11-30 | 发起弹窗移除图像能力阻断与视觉模型改选引导：模型下拉按启用可用性选择，`imageInput` 不再渲染或阻断；判定为纯文本、截图留证不入模（2.3）。 |
 | V1.0 | 2026-11-28 | 首次发布 V1.0 交互设计基线；计划列表、计划详情、AI 任务中心和详情四页原型（adc47a97）已获用户确认。环境管理、预置动作编辑、桌面执行端面板及取消与重发的原型对齐仍按独立门禁验收。 |
 | V1.0 | 2026-11-28 | 确认环境管理与预置动作编辑器原型（73341c10）；明确项目级与环境级编辑器的引用选项数据来源（2.2）。 |
 | V1.0 | 2026-11-29 | 补充批次执行暂不可用的硬阻断提示（2.3）。 |

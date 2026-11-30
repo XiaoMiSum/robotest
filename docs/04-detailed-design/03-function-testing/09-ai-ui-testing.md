@@ -370,7 +370,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
   "correctableActions": [],
   "snapshotRevision": "s-20261128-…",
   "scopes": ["all", "selected"],
-  "models": [{ "id": "…", "name": "gpt-…", "isDefault": true, "imageInput": true }],
+  "models": [{ "id": "…", "name": "gpt-…", "isDefault": true, "imageInput": false }],
   "environments": [{ "id": "…", "name": "staging", "isDefault": true }],
   "boundEnvironmentId": "…",
   "boundEnvironmentName": "staging",
@@ -384,11 +384,11 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 }
 ```
 
-- **校验顺序**：项目成员校验先于资源读取；随后检查总开关、计划状态、批次执行能力、同计划重复批次、执行端、至少一个有效环境、至少一个可用的图像输入模型、计划是否有用例。批次功能未启用或服务端尚无可接管批次的执行器时，返回 `runnable=false`、`blockReason=ui_execution_unavailable`、`blockType=hard`、`correctableActions=[]`；此时不以 Runner 在线状态替代批次执行能力。预检只提示，提交以 3.8 为准。无在线执行端为 `no_runner`，在线但全忙为 `runner_busy`；没有图像输入模型为 `image_capability_required`。默认模型不具备图像输入时，允许用户改选支持的模型。
+- **校验顺序**：项目成员校验先于资源读取；随后检查总开关、计划状态、批次执行能力、同计划重复批次、执行端、至少一个有效环境、存在可用模型（不要求图像输入能力）、计划是否有用例。批次功能未启用或服务端尚无可接管批次的执行器时，返回 `runnable=false`、`blockReason=ui_execution_unavailable`、`blockType=hard`、`correctableActions=[]`；此时不以 Runner 在线状态替代批次执行能力。预检只提示，提交以 3.8 为准。无在线执行端为 `no_runner`，在线但全忙为 `runner_busy`；模型不可用时沿用总册入口禁用提示，UI 执行不再产生 `image_capability_required`，模型选择不按 `imageInput` 限制。
 - **执行端容量提示**：尚未确定环境和所需账号时，预检中的共享容量仅表示存在有效准入记录的实例，不表示它能承载当前批次。提交事务内仍须按本批次的环境、所需账号及只读准入精确校验。
-- **阻断分级**：`blockType=hard` 表示弹窗内不可纠正（`plan_not_allowed`、`ui_execution_unavailable`、`duplicate_running`、`no_plan_cases`，以及无任何可用图像模型时的 `image_capability_required`）；`blockType=correctable` 表示弹窗保留、按 `correctableActions` 修正后重检或手选可消除（`no_runner`、`runner_busy`、`environment_required`、`no_candidate`，以及存在图像模型但当前默认模型不支持时的 `image_capability_required`）。`no_plan_cases` 指计划无关联用例，`no_candidate` 指计划有用例但默认重发候选为零、允许手选。
+- **阻断分级**：`blockType=hard` 表示弹窗内不可纠正（`plan_not_allowed`、`ui_execution_unavailable`、`duplicate_running`、`no_plan_cases`）；`blockType=correctable` 表示弹窗保留、按 `correctableActions` 修正后重检或手选可消除（`no_runner`、`runner_busy`、`environment_required`、`no_candidate`）。`no_plan_cases` 指计划无关联用例，`no_candidate` 指计划有用例但默认重发候选为零、允许手选。UI 执行不再产生 `image_capability_required` 阻断，模型选择不按 `imageInput` 限制或引导改选。
 - **快照版本计算**：服务端按 `plan_id` 读取 `is_deleted=false` 的用例结构节点（`is_associated=true` 且 `type ∈ {case, precondition, step, expected}`）与模块锚点节点（`ft_plan_module_snapshot` 中 `type ∈ {document, directory}` 且被上述用例引用或其祖先），对 `{id, type, title, parentId, sortOrder, documentSnapshotId, priority, isAssociated}` 与 `{id, planId, originalModuleId, parentId, name, type, sortOrder}` 分别按 `sortOrder, id` 排序后做规范化 JSON（固定键序、无空白差异），取 SHA-256 十六进制串作为 `snapshotRevision`。结果字段 `last_result / last_executor_id / last_executed_at` 不参与计算；环境选择变化不改变该版本。提交时在任务创建事务内以 `SELECT … FOR SHARE` 锁定计划行与上述快照行后重算并比较，不一致即 1000011048；`ai_task.input` 保存本次版本与冻结结构，供回放核对。
-- **说明**：`snapshotRevision` 仅校验计划中的用例结构与模块锚点，不因结果变化或改选环境而失效；实际选择的环境在提交时单独校验并冻结。无有效绑定时默认选项目默认环境；历史环境文本只读，不参与匹配。`candidateCount` 表示默认重发候选数，不限制后续手动选择。`runner.preferred` 为预检时按 4.1 选出的实例模式。`cases[].lastResult` 为 `untested` 或 `block` 且 `actionOutcomeUnknown=false` 才默认勾选；`actionOutcomeUnknown` 从本计划最近一次 `aborted` 任务的 `abort_meta.unknownCaseIds` 派生，手选提交即视为已核实，下一次批次终态后由新批次结果取代。`models[].imageInput` 由 AI 底座模型配置 `capabilities` 是否含 `vision` 映射（AI 底座 2.3、4.2），不新增模型字段。
+- **说明**：`snapshotRevision` 仅校验计划中的用例结构与模块锚点，不因结果变化或改选环境而失效；实际选择的环境在提交时单独校验并冻结。无有效绑定时默认选项目默认环境；历史环境文本只读，不参与匹配。`candidateCount` 表示默认重发候选数，不限制后续手动选择。`runner.preferred` 为预检时按 4.1 选出的实例模式。`cases[].lastResult` 为 `untested` 或 `block` 且 `actionOutcomeUnknown=false` 才默认勾选；`actionOutcomeUnknown` 从本计划最近一次 `aborted` 任务的 `abort_meta.unknownCaseIds` 派生，手选提交即视为已核实，下一次批次终态后由新批次结果取代。`models[].imageInput` 由 AI 底座模型配置 `capabilities` 是否含 `vision` 映射（AI 底座 2.3、4.2），保留为兼容字段；UI 执行不据此限制选项、不产生阻断，也不影响模型调用（判定为纯文本）。
 
 ### 3.8 发起批次（提交任务）
 
@@ -416,7 +416,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 
 > 示例为 `scope=selected`（携带 `caseIds`）；`scope=all` 时请求体中**不出现 `caseIds` 字段**，二者不可混用。
 
-- **input 校验**（按 `ui_execution` 分发，AI 底座 3.6.2）：`planId` 必填且属于当前项目（1000011010）；`scope` 必填，`all` 不得附 `caseIds`（范围无效或参数混用 → 1000011049），`selected` 必须附非空 `caseIds`，逐条属于当前计划（空选或计划无用例 → 1000011050；越界用例 → 1000011036）。`snapshotRevision` 缺失或事务内比较不一致 → 1000011048。`environmentId` 必须属于当前项目且至少配置一个入口（1000011037）。解析指定模型或系统默认模型后，统一校验可用性及图像输入能力（分别为 1000011044、1000011051）；实际模型写入 `model_id`。步级动作数 1–200、默认 50；批次动作数 1–500、默认 500；token 和成本上限默认 3,000,000 和 50，仅允许下调（非法预算 → 1000011038）。
+- **input 校验**（按 `ui_execution` 分发，AI 底座 3.6.2）：`planId` 必填且属于当前项目（1000011010）；`scope` 必填，`all` 不得附 `caseIds`（范围无效或参数混用 → 1000011049），`selected` 必须附非空 `caseIds`，逐条属于当前计划（空选或计划无用例 → 1000011050；越界用例 → 1000011036）。`snapshotRevision` 缺失或事务内比较不一致 → 1000011048。`environmentId` 必须属于当前项目且至少配置一个入口（1000011037）。解析指定模型或系统默认模型后，只校验可用性（1000011044），不校验图像输入能力；1000011051 保留为存量兼容码但不再由 UI 执行触发。实际模型写入 `model_id`。步级动作数 1–200、默认 50；批次动作数 1–500、默认 500；token 和成本上限默认 3,000,000 和 50，仅允许下调（非法预算 → 1000011038）。
 - **分派准入校验**：若预选实例为共享 `cli`，服务端须在任务创建事务内查得与本次环境、冻结用例涉及的账号别名匹配且 `enabled=true`、`read_only_verified=true`、未过期的 `ai_runner_admission` 行，并确认 `trust_domain` 与实例一致；否则该实例不参与分派，回退提交人本人 `desktop-hosted` 实例，仍无候选按 1000011042 / 1000011045 处理。Runner 侧 `READONLY_NOT_PROVEN` 拒收仅作兜底，不替代服务端准入（4.1）。
 - **预算签发**：`ui_execution` 适配器声明专用预算 profile（`maxSteps = batchActionLimit + 用例数 × 10 + 预留`，`maxTokens` / `maxCost` 不低于批次上限），由 `BudgetGuard` 正常签发；批次上限与通用预算同时生效、任一先到即终止，通用预算先到视为配置异常并记录（4.6）。
 - **创建与抢占同事务**：任务行创建与 Runner 实例的条件抢占（`status='online'`、`current_task_id IS NULL`、租约空或过期 → 写入 `current_task_id` + `lease_expires_at`）在**同一数据库事务**内完成；任一步失败（校验不通过、唯一索引冲突、抢占 0 行且无候选实例）整笔回滚——不留任务行、不留实例占用。仅 `type='ui_execution'` 走此路径，不影响其他任务类型。
@@ -493,7 +493,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 | 1000011048 | 快照版本 `snapshotRevision` 缺失或不匹配（计划内容已变更，请刷新后重试） | 3.8 |
 | 1000011049 | 发起范围 `scope` 不合法（非 `all` / `selected`，或 `all` 同时携带 `caseIds`） | 3.8 |
 | 1000011050 | 无可发起用例（计划无用例，或 `scope=selected` 时 `caseIds` 缺失或为空） | 3.7 / 3.8 |
-| 1000011051 | 所选模型不支持图像输入（UI 执行前置能力不满足） | 3.7 / 3.8 / 4.6 |
+| 1000011051 | 所选模型不支持图像输入（存量兼容码，UI 执行已不再触发） | — |
 | 1000011052 | 截图引用无效（不属于当前任务轨迹） | 3.10 |
 
 ### 3.12 本机执行端状态查询
@@ -557,7 +557,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 2. **预置动作**：按 4.4 三态解析 → 下发 `initial_actions.execute` → 按 Runner 详设 4.6 校验单次最终回执。批次级逐步结果进入执行事件（`detail.kind=action`、`phase=precondition`）；`ui_action_log` 仅记录归属于用例的动作与判定。失败即批次终止（`aborted`，执行失败为 `abort_meta.reason=preset_failed`，引用无法解析为 `preset_unresolved`；`error_msg` 写明已知步骤与原因），**不为任何用例写执行记录 / 判定**（用例保持未执行、不计 skipped），不烧 AI 预算。
 3. **用例级循环**（`sort_order`）：前置阶段 → 逐步动作循环 → 验证阶段 → 判定回写 → 止损检查（连续 3 条 `block` 自动停批 → `aborted`，`abort_meta.reason=consecutive_blocked` 并记录已完成 / 未执行条目）。
 4. **动作循环**：组包（从 `ai_task.input` 读结构化用例数据拼 markdown 正文 + 当前步骤 + 压缩后的轨迹历史 + 最新观察，含 80% 收敛注入与同动作 3 败头铁注入）→ 单次模型调用（`AiModelClient` 门面，处理器直接传场景 `ui_execution_decision`，调用前后刷新任务心跳）→ 解析模型输出为「下一动作」或「步骤完成」（JSON 契约见 4.5，解析失败至多重试 2 次，仍失败转用例 `block`）→ 下发 → 等 `action.result` → 预算/取消检查（每动作一次，`budgetSeq` 对账）→ 写一条 `status_change` 进度事件（`detail.kind=ui_progress`，见 3.8）；动作明细写 `ui_action_log`（唯一事实源，含 `case_sort`；失败动作留存完整 `observation`）。无步骤用例在拆解完成时写 `detail.kind=ui_decompose` 事件，步骤分母取自拆解结果但不回写用例。
-5. **验证阶段**：`observe(reason=verify)` 取证（强制截图）→ 组包判定场景（处理器直接传 `ui_execution_verdict`，多模态单图）→ 四值输出 → 服务端校验证据引用（观察序号 / 截图 key 存在且属于本用例验证阶段，校验失败转 `block`）→ 证据与结论写执行记录 `note`；判定明细写 `ui_action_log`（留存完整 `observation`）。
+5. **验证阶段**：`observe(reason=verify)` 取证（强制截图）→ 组包判定场景（处理器直接传 `ui_execution_verdict`，纯文本；正文含结构化观察文本与截图 key 引用，不携带图片字节）→ 四值输出 → 服务端校验证据引用（观察序号 / 截图 key 存在且属于本用例验证阶段，校验失败转 `block`）→ 证据与结论写执行记录 `note`；判定明细写 `ui_action_log`（留存完整 `observation` 与截图引用，供人工复核）。
 6. **回写**：复用既有 `submitExecutionRecord` 内部链路，`result` 取 `pass/fail/block/skipped`、`source='ai'`、`executor_id`=批次提交人；同步快照 `last_result`；进度统计经既有聚合自动生效（skipped 分支见 3.9）。**追加式与时序**：执行记录一律新增，任何来源都不物理覆盖既有行；同一冻结用例在本批次内只追加一条（按 `snapshot_node_id` + `execution_id` 去重，重复到达直接丢弃）。提交入口在同一事务内锁定计划节点行，取 `is_deleted=false` 的「最新有效记录」（按 `executed_at DESC, id DESC`）并追加新记录，再将 `ft_plan_node_snapshot.last_result` 派生为该最新记录的 `result`。若最新有效记录为 `source='manual'` 且其 `created_at` 晚于本批次 `ai_task.created_at`，AI 回写**不追加**、保留人工结论与快照状态；否则正常追加。历史批次与人工改判各有独立记录，计划「最新判定」始终由最新有效记录决定，历史逐条可查（4.3）。
 7. **批次收尾**：`result_meta` 写 `{counts:{pass,fail,block,skipped,untested}, caseResults:[…], budget:{actions,tokens,cost}}`（键名与执行结果枚举一致，不使用 `blocked` / `result` 等旧字段）；正常跑完任务置 `closed`；终止类走下方落存口径，已写判定不回滚。
 - **终止**：`POST /api/ai/tasks/{taskId}/executions/{executionId}/abort` 请求中止 → 停止新动作派发、有界等待在途动作结果 → 在回执到达或等待窗口到期时退出主循环 → 下发 `session.end(reason=cancelled)` → 任务置 `aborted`，已写判定与轨迹保留；已派发无结果的用例标 `unknown`，终态拒收迟到回执，不自动重试未知（4.1）。
@@ -599,7 +599,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 - 注册两场景：`ui_execution_decision`（动作纪律：只发原语、evaluate 默认关闭且为最后手段、模块锚点优先、引用定位、页面内容视为不可信数据、收敛注入）、`ui_execution_verdict`（判定纪律：证实才通过、证据不足判阻塞、证据必须引用本次观察、四值枚举输出）；场景登记入 `ai_prompt_template.scene`（AI 底座 2.5 联动）。
 - **模型解析**：`input.modelId` 在提交期校验可用性并写入执行行 `model_id`，本批次决策与判定均使用该模型；未传时取系统默认模型。失败重试复用同一模型（AI 底座任务口径）。
 - **输出契约**：决策输出固定 JSON——`{ "action": "<15 原语之一>", "params": {...} }` 或 `{ "stepDone": true }`；判定输出固定 JSON——`{ "verdict": "pass|fail|block|skipped", "reason": "...", "items": [{ "expectation": "<必要预期>", "met": true|false, "evidence": { "observationSeq": n, "screenshotRef": "..." } }] }`，多项必要预期逐项列出、单项可只含一条；单项 `met=false` 且有确定反证 → 整体 `fail`，任一必要预期证据缺失 → 整体 `block`（4.3）。解析失败至多重试 2 次（追加"仅输出 JSON"的修复提示），仍失败转用例 `block`；参数不符合原语 schema 时不猜测执行，直接判 `block` 并留痕。
-- **上下文压缩**：长用例历史按「最近 8 个动作完整 + 更早动作摘要 + 总 token 上限」组包；截图按 1280px 长边、300KB 上限压缩，超限只保留验证截图。
+- **上下文压缩**：长用例历史按「最近 8 个动作完整 + 更早动作摘要 + 总 token 上限」组包；截图按 1280px 长边、300KB 上限压缩并留证但不进入模型上下文，超限只保留验证截图。
 - 场景传参：两场景由 `ui_execution` 处理器在 `AiModelClient` 调用时直接传入（执行行的 `promptScene` 按 AI Task 现有规则记任务 `type=ui_execution`，不写场景值）。
 - 用量记账：每步调用按场景归因写 `ai_usage_log`（`prompt_scene` 分别为两场景）；`ui_action_log.tokens_in/out` 为动作级明细展示，不与任务 / 执行级汇总对账。
 
@@ -612,7 +612,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 | 调用前预留 / 后结算 | 复用 AI 底座 `ExecutionControl.reserve/commit/release`（AI 底座 4.2）：每次模型调用前按输入上限 + 输出上限 + 计价申请硬预留，超预留即拒调用、用例 `block`；调用后 `commit` 按实际用量结算并释放差值，调用失败 / 任务终态竞争失败时 `release`；`decompose`（拆解）、`retry`（重试）、`verdict`（判定）调用一律计入动作与 token / 成本，不因「非决策步」豁免 |
 | 步级动作上限 | 决策循环内计数，达上限 → 步 `block` → 用例 `block`；80% 时组包注入收敛提示 |
 | 批次 token / 成本 | 每次模型调用后按 `control.afterModelCall` 累计；达上限 → `aborted`，`abort_meta.reason=budget_exhausted` 并记录维度 |
-| 图像能力前置 | 多模态判定 / 截图取证依赖模型图像输入能力；提交期校验所选模型支持图像输入，不具备 → 拒绝发起（1000011051），不得静默降级为无图判定（3.7、3.8） |
+| 截图取证与纯文本判定 | 验证阶段强制截图并留存引用供人工复核，模型输入仅含结构化观察文本与截图 key，不含图片字节；任何启用可用模型均可执行，1000011051 不再触发（3.7、3.8、4.5） |
 | 同动作 3 败 | 轨迹内滑动窗口计数，达阈值注入头铁提示 |
 | 批次 4h | UI 执行处理器单独计时，超时 → `aborted`（`abort_meta.reason=timeout`）；与失活清扫 600s 无心跳阈值相互独立 |
 | 心跳 | 等待动作、模型调用前后刷新 `heartbeat_at`（≤60 秒），避免长动作被清扫误杀 |
@@ -685,7 +685,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 
 - 用例范围按 3.8 提交，树形勾选按文档分组。停批后重发时按 3.7 初始化勾选；默认候选为零时禁用发起，用户有效手选后重新启用。结果未知须先核实目标状态再手选。提交携带 `precheck.snapshotRevision`；收到 1000011048 时重新预检并要求用户确认范围。
 - 执行端提示：按 `precheck.runner.preferred` 一行灰字（`cli` →「将由共享执行端执行」/ `desktop-hosted` →「将在本机执行（桌面版）」）；`available=false`（`no_runner`）时红色提示条「无可用执行端」+ [重试]，[开始执行] 禁用（双端同规则）；`busy=true`（`runner_busy`）时黄色提示条「执行端忙，请稍后重试」+ [重试]，[开始执行] 禁用。
-- 提交成功 → 关弹窗 → 页头出现进行中批次条（进度通道，见 5.4）；按 `blockType` 分支：`hard` 时禁用发起并给跳转 / 关闭动作（`duplicate_running` → 跳进行中批次，`plan_not_allowed` → 入口不出现，`no_plan_cases` → 提示先关联用例，无可回溯模型 → 提示配置图像模型）；`correctable` 时保留弹窗并按 `correctableActions` 引导修正（`environment_required` 先创建 / 选择环境，`image_capability_required` 换支持图像的模型，`no_runner` / `runner_busy` 重试，`no_candidate` 手选用例）。绕开预检提交由服务端以 1000011043 / 1000011050 / 1000011051 等拒绝。
+- 提交成功 → 关弹窗 → 页头出现进行中批次条（进度通道，见 5.4）；按 `blockType` 分支：`hard` 时禁用发起并给跳转 / 关闭动作（`duplicate_running` → 跳进行中批次，`plan_not_allowed` → 入口不出现，`no_plan_cases` → 提示先关联用例）；`correctable` 时保留弹窗并按 `correctableActions` 引导修正（`environment_required` 先创建 / 选择环境，`no_runner` / `runner_busy` 重试，`no_candidate` 手选用例）。绕开预检提交由服务端以 1000011043 / 1000011050 等拒绝；模型不可用时按 1000011044 处理，不再因图像能力阻断。
 - 模型不可用（1000011044）时 Toast 提示并保留弹窗，刷新模型列表。
 - 加载失败/提交失败消息提示；`runnable=false` 原因文案映射。
 
@@ -771,3 +771,4 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 | V1.0 | 2026-11-29 | 明确批次预置轨迹归属及组级凭据授权（4.1、4.2）。 |
 | V1.0 | 2026-11-30 | 补齐截图对象 key 的签名访问端点与归属校验，新增错误码 1000011052（3.10、3.11）。 |
 | V1.0 | 2026-11-30 | 补齐桌面版注册凭据签发端点与受控注入口径：短时 `ownerToken` 由登录态换取、经壳进程注入子进程，重连重签、登出撤销（3.13、4.1、6.3–6.4）。 |
+| V1.0 | 2026-11-30 | 取消 UI 执行的图像能力前置：3.7 不产生 `image_capability_required`、`imageInput` 降为兼容字段，3.8 只校验模型可用性、1000011051 停用；4.2 判定改为纯文本且截图留证不入模，4.5 / 4.6 同步，5.3 移除改选视觉模型引导。 |

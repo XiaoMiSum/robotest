@@ -748,7 +748,7 @@ CREATE INDEX idx_ai_vector_index_embedding ON ai_vector_index USING hnsw (embedd
 | mindmap_case_generation | 辅助 | `documentId`、`requirementId` | `mindmap_case_suggestion` | 脑图面板采纳（后端只记录状态） |
 | plan_order | 辅助 | `planId`、`round?` | `order_suggestion` | 计划排序采纳 |
 | review_case_review | 辅助 | `reviewId` | `review_suggestion` | 评审标记写回采纳服务 |
-| ui_execution | 功能测试（AI 执行） | `planId`、`scope`、`snapshotRevision`、`environmentId` 必填；`caseIds` 仅在 `scope=selected` 时必填且非空；`modelId?`、`stepActionLimit?`、`batchActionLimit?`、`batchTokenLimit?`、`batchCostLimit?`（冻结的结构化用例数据写入 `ai_task.input`）；必需模型能力 `vision` | 无（判定结果不属生成物 / 提案；判定写执行记录，动作明细写 `ui_action_log`，终止原因写 `abort_meta`） | AI 执行服务（功能测试分册 09） |
+| ui_execution | 功能测试（AI 执行） | `planId`、`scope`、`snapshotRevision`、`environmentId` 必填；`caseIds` 仅在 `scope=selected` 时必填且非空；`modelId?`、`stepActionLimit?`、`batchActionLimit?`、`batchTokenLimit?`、`batchCostLimit?`（冻结的结构化用例数据写入 `ai_task.input`）；不要求模型能力（纯文本判定） | 无（判定结果不属生成物 / 提案；判定写执行记录，动作明细写 `ui_action_log`，终止原因写 `abort_meta`） | AI 执行服务（功能测试分册 09） |
 | bug_draft_suggest | 缺陷 | `title`、`steps?`、`moduleId?` | `bug_draft_suggestion` | 只读建议提案并默认采纳：按提交人写采纳记录，前端覆盖回填新建缺陷表单，不写缺陷业务数据、不调用人工提案确认 |
 | assistant_parse | 助手 | `messageId`（对话式工具调用循环，不走 Agent 循环，见分册 04 §4.1） | `intent_preview / answer` | 助手执行接口（分册 04） |
 | vector_reindex | 底座（系统） | `scope?`（`entityTypes` 数组：`requirement / testcase / bug`，缺省全量） | 无 | 向量索引重建 |
@@ -952,7 +952,7 @@ AI 能力域（配置、任务、助手、缺陷分析、辅助功能）全部�
 - **调用层（技术口径）**：模型 chat、向量 embedding 与连通性测试调用统一经 Spring AI 2.0.x 执行（传输、序列化、响应解析与内建重试）；平台代码不自实现 HTTP 调用，仅保留门面——按行配置解析、密钥解密、逐次用量记账与 10 位错误码映射。chat 类调用（任务执行核、助手、缺陷建议）经 Spring AI `stream()` 流式读取并聚合响应，平台仅在响应流上编排首 token 超时与空闲超时（首 token 600s、空闲 30s，内置常量、不开放配置；超时按 1000018117 终止），不接管传输层；向量 embedding 与模型连通性测试仍走阻塞式 `call()`。流式调用沿用心跳超时清扫口径（4.2），不改变其判定。
 - **JSON 对象模式**：终态产出必须是 JSON 对象的任务由类型适配器声明启用（首版仅 `requirement_import`），执行核在每次模型调用的请求上透传该标记（含输出修复重试）；平台经 Spring AI `OpenAiChatOptions.responseFormat(JSON_OBJECT)` 下传 `response_format`，由模型侧保证正文为合法 JSON，禁止解释文字与 Markdown 代码围栏。工具声明与多模态媒体随同一请求正常携带，不因该模式改变工具循环与用量记账；其他任务类型保持默认文本模式。模型不支持该模式时按 4.5 记录真实失败原因，输出校验与固定 2 次修复重试口径不变（见「输出修复重试」）。
 - **原文引用回填（`requirement_import`）**：长文档不得要求模型回显正文，否则 JSON 输出会被截断。类型适配器在 `prepare()` 阶段按 Markdown 标题行把原文切成带编号的块（`[Bn]`，仅为寻址、不是需求边界；各块按序拼接严格等于原文），提示词只注入标记版；模型产出几条需求及每条覆盖哪些块均由模型判断，`description` 只输出 `@full` 或 `@blocks:B2,B5` 引用。解析器在提案落库前一次性查表替换为逐字原文：未被任何建议认领的块按原文顺序作为公共前言拼接到每条描述前；非法 / 缺失引用回退整篇原文，保证零数据丢失；图片来源（无文本）保留模型正文。该替换是确定性查表，不做语义解析，不改变提案 / 采纳结构与前端 Markdown 只读渲染口径。
-- **模型选型（能力 + 优先级）**：执行启动期按「任务必需能力」解析模型并回写执行行 `model_id`（维持启动时解析、执行不漂移），执行期以执行行 `model_id` 按同一规则复验；必需能力由类型适配器从任务输入派生——`requirement_import` 图片文件、`assistant_parse` 消息附图、`ui_execution` 判定阶段单图输入为 `vision`，其余为空。业务端 `imageInput=true` 与模型配置 `capabilities` 含 `vision` 等价，不新增独立能力字段。解析规则：任务指定模型（启用且满足能力）→ 默认模型（启用且满足能力）→ 必需 `vision` 时在启用且含 `vision` 的模型中按 `priority` 升序取首 → 无候选 1000018124；纯文本调用无候选仍为 1000018118。`ui_execution` 适配器把 `vision` 无候选映射为业务错误码 1000011051（功能测试分册 09 3.7/3.8），其余任务保持 1000018124。再次执行（3.6.4）不将上次执行 `model_id` 作为指定模型，按同一规则从当前默认模型重新解析；单次执行内的自动短重试（同 `model_id`，见「失败与自动重试」）不受影响。
+- **模型选型（能力 + 优先级）**：执行启动期按「任务必需能力」解析模型并回写执行行 `model_id`（维持启动时解析、执行不漂移），执行期以执行行 `model_id` 按同一规则复验；必需能力由类型适配器从任务输入派生——`requirement_import` 图片文件、`assistant_parse` 消息附图为 `vision`，`ui_execution` 不派生必需能力，按启用模型可用性选型，判定输入为结构化观察文本、截图仅留证不随行。业务端 `imageInput=true` 与模型配置 `capabilities` 含 `vision` 等价，不新增独立能力字段。解析规则：任务指定模型（启用且满足能力）→ 默认模型（启用且满足能力）→ 必需 `vision` 时在启用且含 `vision` 的模型中按 `priority` 升序取首 → 无候选 1000018124；纯文本调用无候选仍为 1000018118。`ui_execution` 不再把无 `vision` 映射为 1000011051，该码保留为存量兼容、不再由 UI 执行触发。再次执行（3.6.4）不将上次执行 `model_id` 作为指定模型，按同一规则从当前默认模型重新解析；单次执行内的自动短重试（同 `model_id`，见「失败与自动重试」）不受影响。
 - **类型适配**：`type → 类型适配器`（每个适配器注册：input 校验器、工具白名单与预算默认值、提案结构定义、落库承接器）；通用执行核是 Agent 循环——AI 自主规划步骤（`plan` 事件入轨迹）、在白名单内选择并调用工具（参数校验 → 作用域鉴权 → [确认型工具触发人工闸门] → 执行 → 结果回喂）、失败自行决定重试 / 改道 / 终止；应用层不在循环内预设业务流程。**`ui_execution` 为例外：注册独立步进式执行策略（每动作一次模型调用、步骤由冻结上下文锚定），不复用通用 Agent tool-loop，仅共享状态机、预算护栏、轨迹、取消与失活清扫**。执行在平台既有异步执行能力上运行，不引入新的外部中间件依赖。
 - **预算护栏**：执行启动时按「类型默认值 + 请求下调」签发预算快照（2.6.2）；步数 / token / 成本任一超限即终止执行与任务（`terminate_code = 1000018127`）；预算不可在执行中调高。`ExecutionControl` 在调用后累计基础上提供 `reserve(maxTokens, maxCost) → reservationId`、`commit(reservationId, actualTokens, actualCost)`、`release(reservationId)`：预留不足时拒绝发起调用，调用成功后按实际用量结算，失败 / 终态竞争失败时释放；预留仍受同一预算硬闸约束，不产生第二条预算账。普通任务沿用调用后累计，`ui_execution` 按功能测试分册 09 4.6 在每次模型调用前使用预留。
 - **生命周期**：执行 `running →（waiting_confirmation）→ succeeded / aborted`；任务 `running → proposals_ready → closed`，用户中止 / 预算耗尽 / 执行错误 / 总开关关闭时任务置 `aborted`；默认采纳型只读产出（缺陷建议）执行完成即按提交人写采纳记录并 `closed`，轨迹记录「建议已默认采纳」；其余无待采纳提案的只读产出执行完成即 `closed`；心跳超时清扫器按 `task_timeout_seconds` 扫描 `status + heartbeat_at` 索引（2.6.2），超时置 `aborted`（`terminate_code = 1000018117`）。
@@ -966,7 +966,7 @@ AI 能力域（配置、任务、助手、缺陷分析、辅助功能）全部�
 
 ### 4.3 用量记录
 
-- 每次模型 / 向量调用（成功与失败）写一条 `ai_usage_log`：延迟为调用端到端耗时，token 以响应账单为准（缺省按字符估算并标记）；执行级汇总累加到 `ai_task_execution.tokens_in / tokens_out / cost` 并同步累加任务级汇总，明细经 `task_id / execution_id` 归因（2.8）；带图（媒体随行）的模型调用记 `call_type = vision`（2.8）。
+- 每次模型 / 向量调用（成功与失败）写一条 `ai_usage_log`：延迟为调用端到端耗时，token 以响应账单为准（缺省按字符估算并标记）；执行级汇总累加到 `ai_task_execution.tokens_in / tokens_out / cost` 并同步累加任务级汇总，明细经 `task_id / execution_id` 归因（2.8）；带图（媒体随行）的模型调用记 `call_type = vision`（2.8）；`ui_execution` 的截图仅留证、不随模型请求发送，其决策与判定调用记 `call_type = chat`。
 - 成本 `cost` 按调用模型的当时单价计：`prompt_tokens / 1e6 × input_price + completion_tokens / 1e6 × output_price`，连通性测试等无任务调用同样计价；单价未配置（0）时 `cost = 0`。
 - 任务的多次调用（解析、生成、后处理）各记一条明细并共享 `task_id`；助手交互调用 `task_id = NULL`、`prompt_scene` 归因到助手场景——单条消息的工具调用循环每跳各记一条，判别与查询跳归因 `assistant_parse`、末跳回答生成归因 `assistant_answer`。
 - 统计查询按 UTC 日期分组；失败率 = `failed / total`；空区间补 0（前端图表不出现断点）。
@@ -985,7 +985,7 @@ AI 能力域（配置、任务、助手、缺陷分析、辅助功能）全部�
   - **脱敏**：`Authorization` / `Bearer` / `api_key` / `token` / `sk-` 等凭据及密钥值替换为占位符；不记录原始异常对象、堆栈或完整请求 / 响应体（遵循 `docs/00-spec/40-security/01-security.md` 6.4）。
   - **截断**：按落点既有长度上限截断——`terminate_msg` 500 字符、`last_test_result.msg` 300 字符，超出保留前缀；SSE `error.msg` 沿用助手事件载荷上限。
   - **日志**：服务端日志记录异常类型与脱敏后的原因，不打印密钥、令牌与原始堆栈；同一失败在日志与用户可见落点使用同一份脱敏原因。
-- 图片（vision）调用在提交期无可用视觉模型 → 快速失败（`1000018124`），不静默丢图；执行期已回写模型失效时按选型规则复验（4.2），无候选同码失败。
+- 图片（vision）调用在提交期无可用视觉模型 → 快速失败（`1000018124`），不静默丢图；执行期已回写模型失效时按选型规则复验（4.2），无候选同码失败。该分支适用于 `requirement_import` / `assistant_parse` 等图片随行任务，不适用于 `ui_execution` 的纯文本判定。
 - 向量 API 未配置或未启用 → `embeddingReady = false`，RAG 问答、相似检测等依赖检索的能力入口不可用并说明原因。
 - 总开关关闭 → `available = false`，业务端 AI 入口隐藏；既有数据（提案、采纳记录）全部保留可查。
 
@@ -1195,3 +1195,4 @@ ALTER TABLE ai_usage_log ADD COLUMN cost numeric(14,6) NOT NULL DEFAULT 0;
 | V1.0 | 2026-11-27 | `ui_execution` 输入补批次上限、环境改为必填、`modelId` 生效；权限口径改为仅项目成员并登记已接受风险（3.6.1、3.8）；预算改专用 profile + 多维度先到者终止（3.6.1）；3.6.4 登记 `GET /api/ai/tasks/{taskId}/action-logs` 路径与职责 |
 | V1.0 | 2026-11-28 | 登记 UI 执行显式范围与快照版本必填契约。 |
 | V1.0 | 2026-11-28 | 补齐 `ui_execution` 与底座的映射：2.3 明确 `capabilities.vision` 与业务端 `imageInput` 等价，4.2 将 `ui_execution` 纳入必需 `vision` 选型并把无候选映射为 1000011051；`ExecutionControl` 增 `reserve/commit/release` 支撑调用前硬预留，普通任务仍按调用后累计（2.3、3.6.1、3.6.2、4.2）。 |
+| V1.0 | 2026-11-30 | `ui_execution` 取消必需 `vision` 能力：3.6.1 不要求图像能力、4.2 改为纯文本选型且不再映射 1000011051、4.3 记 `call_type=chat`、4.5 明确图片无候选分支不适用于 UI 执行；`imageInput` 保留为兼容字段。 |
