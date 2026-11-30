@@ -12,6 +12,8 @@ const FORBIDDEN_SPECIFIERS = new Set(['child_process', 'node:child_process', 'vm
 const ELECTRON_SPECIFIERS = new Set(['electron', 'electron/renderer', 'electron/common']);
 const ELECTRON_IMPORTERS = new Set(['src/main/index.mjs', 'src/preload/generated.cjs']);
 const FORBIDDEN_CALLS = /\b(?:exec|execFile|spawn|fork)\s*\(|\bnew Function\s*\(/;
+const RUNNER_HOST_FILE = 'src/host/runner-host.mjs';
+const RUNNER_SPAWN_CALL = /\bspawn\s*\(\s*process\.execPath\s*,/;
 const DANGEROUS_CHANNEL = /(?:exec|spawn|shell|command|script|eval)/i;
 
 function collectSources(dir, found = []) {
@@ -50,11 +52,22 @@ for (const file of sourceFiles) {
     const specifier = match[2];
     if (ELECTRON_SPECIFIERS.has(specifier)) {
       if (!ELECTRON_IMPORTERS.has(rel)) failures.push(`${rel}: 仅主进程与生成的 preload 可引入 ${specifier}`);
+    } else if (specifier === 'node:child_process') {
+      if (rel !== RUNNER_HOST_FILE) failures.push(`${rel}: 仅执行端托管模块可引入 node:child_process`);
     } else if (FORBIDDEN_SPECIFIERS.has(specifier) || (!specifier.startsWith('node:') && !specifier.startsWith('.'))) {
       failures.push(`${rel}: 禁止依赖 ${specifier}`);
     }
   }
-  if (FORBIDDEN_CALLS.test(source)) failures.push(`${rel}: 禁止通用命令或脚本执行调用`);
+  const isRunnerHost = rel === RUNNER_HOST_FILE;
+  const callSource = isRunnerHost ? source.replace(RUNNER_SPAWN_CALL, '') : source;
+  if (FORBIDDEN_CALLS.test(callSource)) failures.push(`${rel}: 禁止通用命令或脚本执行调用`);
+  if (isRunnerHost) {
+    if (!RUNNER_SPAWN_CALL.test(source)) failures.push('执行端托管必须以 process.execPath 受控拉起 Runner');
+    if (/\bshell\s*:\s*true/.test(source)) failures.push('执行端托管禁止 shell 执行');
+    if (!/stdio\s*:\s*\[\s*'pipe'\s*,\s*'pipe'\s*,\s*'pipe'\s*\]/.test(source)) {
+      failures.push('执行端托管必须使用受控 stdio');
+    }
+  }
 }
 
 for (const channel of Object.values(IPC_CHANNELS)) {

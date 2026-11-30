@@ -38,24 +38,25 @@ test('状态查询返回离线快照，日志尾部返回空数组', async () =>
   assert.equal(state.status, 'offline');
   assert.equal(state.mode, 'desktop-hosted');
   assert.equal(handlers.getState(), state);
-  assert.deepEqual(ipcMain.registered.get(IPC_CHANNELS.GET_LOG_TAIL)(trustedEvent()), []);
+  assert.deepEqual(ipcMain.registered.get(IPC_CHANNELS.GET_LOG_TAIL)(trustedEvent(), { lines: 20 }), []);
 });
 
-test('启动在未接入托管前以统一错误拒绝', () => {
+test('缺少部署配置时启动以统一错误拒绝并进入失败态', async () => {
   const ipcMain = fakeIpcMain();
-  createIpcHandlers(ipcMain, () => {}, TRUSTED);
-  assert.throws(
-    () => ipcMain.registered.get(IPC_CHANNELS.START)(trustedEvent()),
+  const handlers = createIpcHandlers(ipcMain, () => {}, TRUSTED);
+  await assert.rejects(
+    ipcMain.registered.get(IPC_CHANNELS.START)(trustedEvent(), { ownerToken: 'one-time' }),
     (error) => error.message === DESKTOP_ERRORS.HOST_FAILURE,
   );
+  assert.equal(handlers.getState().status, 'failed');
 });
 
-test('停止重置状态并广播变更', () => {
+test('停止重置状态并广播变更', async () => {
   const ipcMain = fakeIpcMain();
   const events = [];
   const handlers = createIpcHandlers(ipcMain, (state) => events.push(state), TRUSTED);
 
-  ipcMain.registered.get(IPC_CHANNELS.STOP)(trustedEvent());
+  await ipcMain.registered.get(IPC_CHANNELS.STOP)(trustedEvent());
   assert.equal(events.length, 1);
   assert.equal(events[0].status, 'offline');
   assert.deepEqual(handlers.getState(), events[0]);

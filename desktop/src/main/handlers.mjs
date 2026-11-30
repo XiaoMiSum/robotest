@@ -1,6 +1,6 @@
 import { CONFIG_METHOD, DESKTOP_ERRORS, INVOKE_METHODS, IPC_CHANNELS } from '../shared/ipc-contract.mjs';
 import { matchesOrigin } from '../shared/origins.mjs';
-import { initialRunnerState } from '../host/runner-lifecycle.mjs';
+import { createRunnerHost } from '../host/runner-host.mjs';
 
 export function assertTrustedFrame(event, allowedOrigins) {
   const frame = event !== null && typeof event === 'object' ? event.senderFrame : null;
@@ -12,7 +12,7 @@ export function assertTrustedFrame(event, allowedOrigins) {
   }
 }
 
-export function createIpcHandlers(ipcMain, notifyStateChanged = () => {}, allowedOrigins = []) {
+export function createIpcHandlers(ipcMain, notifyStateChanged = () => {}, allowedOrigins = [], runnerHost = undefined) {
   if (ipcMain === null || typeof ipcMain !== 'object' || typeof ipcMain.handle !== 'function') {
     throw new TypeError('ipcMain 必须提供 handle');
   }
@@ -20,18 +20,12 @@ export function createIpcHandlers(ipcMain, notifyStateChanged = () => {}, allowe
     throw new TypeError('必须提供可信渲染来源白名单');
   }
 
-  let state = initialRunnerState();
+  const host = runnerHost ?? createRunnerHost({ onChange: notifyStateChanged });
   const handlers = Object.freeze({
-    [IPC_CHANNELS.GET_STATE]: () => state,
-    [IPC_CHANNELS.START]: () => {
-      throw new Error(DESKTOP_ERRORS.HOST_FAILURE);
-    },
-    [IPC_CHANNELS.STOP]: () => {
-      state = initialRunnerState();
-      notifyStateChanged(state);
-      return state;
-    },
-    [IPC_CHANNELS.GET_LOG_TAIL]: () => [],
+    [IPC_CHANNELS.GET_STATE]: () => host.getState(),
+    [IPC_CHANNELS.START]: (payload) => host.start(payload.ownerToken),
+    [IPC_CHANNELS.STOP]: () => host.stop(),
+    [IPC_CHANNELS.GET_LOG_TAIL]: (payload) => host.getLogTail(payload.lines),
   });
 
   for (const spec of Object.values(INVOKE_METHODS)) {
@@ -42,7 +36,7 @@ export function createIpcHandlers(ipcMain, notifyStateChanged = () => {}, allowe
   }
 
   return Object.freeze({
-    getState: () => state,
+    getState: () => host.getState(),
     channels: Object.freeze(Object.keys(handlers)),
     configMethod: CONFIG_METHOD,
   });

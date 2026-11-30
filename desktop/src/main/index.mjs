@@ -8,12 +8,16 @@ import { installAppProtocol, registerAppScheme } from './app-protocol.mjs';
 import { NAVIGATION, classifyNavigation, safeDownloadFilename } from './navigation.mjs';
 import { isolateSessionForService } from './session-isolation.mjs';
 import { createIpcHandlers } from './handlers.mjs';
+import { createRunnerHost, resolveRunnerHostConfig } from '../host/runner-host.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const PRELOAD = path.join(ROOT, 'src/preload/generated.cjs');
 const SMOKE_ENTRY = path.join(ROOT, 'test-entry/index.html');
 const CORS_ENTRY = path.join(ROOT, 'test-entry/cors-probe.html');
 const WEB_DIST = app.isPackaged ? path.join(process.resourcesPath, 'web-dist') : path.join(ROOT, '../web/dist');
+const RUNNER_ENTRY = app.isPackaged
+  ? path.join(process.resourcesPath, 'runner', 'dist', 'src', 'cli', 'bin.js')
+  : path.join(ROOT, '../runner/dist/src/cli/bin.js');
 
 const DEBUG = process.env.ROBOTEST_DESKTOP_DEBUG === '1';
 const debug = (message) => {
@@ -141,6 +145,8 @@ function createWindow(appSession) {
 
 debug(`startup packaged=${app.isPackaged} args=${JSON.stringify(ARGS)}`);
 
+let runnerHost = null;
+
 app.whenReady().then(async () => {
   debug('ready');
   const appSession = session.fromPartition('persist:robotest');
@@ -156,7 +162,16 @@ app.whenReady().then(async () => {
   await isolateSessionForService(appSession, app.getPath('userData'), CONFIG?.serverOrigin ?? null);
   debug('session isolated');
   applyDownloadPolicy(appSession);
-  createIpcHandlers(ipcMain, notifyStateChanged, TRUSTED_ORIGINS);
+  runnerHost = createRunnerHost({
+    config: resolveRunnerHostConfig({
+      runtimeConfig: CONFIG,
+      env: process.env,
+      configDir: app.getPath('userData'),
+      runnerEntry: RUNNER_ENTRY,
+    }),
+    onChange: notifyStateChanged,
+  });
+  createIpcHandlers(ipcMain, notifyStateChanged, TRUSTED_ORIGINS, runnerHost);
   debug('ipc registered');
   createWindow(appSession);
   debug('window created');
@@ -167,6 +182,14 @@ app.whenReady().then(async () => {
 
 app.on('activate', () => {
   if (BrowserWindow.getAllWindows().length === 0) createWindow(session.fromPartition('persist:robotest'));
+});
+
+let quitting = false;
+app.on('before-quit', (event) => {
+  if (quitting) return;
+  event.preventDefault();
+  quitting = true;
+  void runnerHost?.stop().finally(() => app.quit());
 });
 
 app.on('window-all-closed', () => app.quit());

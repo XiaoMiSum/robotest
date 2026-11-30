@@ -47,12 +47,12 @@ test('无参调用映射到固定通道', async () => {
   const bridge = createNarrowBridge(host);
 
   assert.deepEqual(await bridge.getRunnerState(), { ok: true, value: { runnerId: 'runner-1' } });
-  await bridge.startRunner();
+  await bridge.startRunner({ ownerToken: 'token-1' });
   await bridge.stopRunner();
 
   assert.deepEqual(host.calls, [
     { channel: IPC_CHANNELS.GET_STATE, payload: undefined },
-    { channel: IPC_CHANNELS.START, payload: undefined },
+    { channel: IPC_CHANNELS.START, payload: { ownerToken: 'token-1' } },
     { channel: IPC_CHANNELS.STOP, payload: undefined },
   ]);
 });
