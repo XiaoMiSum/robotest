@@ -4,7 +4,7 @@ export interface RuntimeConfig {
   readonly publicOrigin: string
 }
 
-interface BridgeLike {
+export interface ElectronBridgeLike {
   readonly getRuntimeConfig?: () => RuntimeConfig | null
 }
 
@@ -12,11 +12,11 @@ const configCache = new WeakMap<object, RuntimeConfig | null>()
 const HTTP_PROTOCOLS = new Set(['http:', 'https:'])
 const WS_PROTOCOLS = new Set(['ws:', 'wss:'])
 
-function readBridge(): BridgeLike | null {
+export function readBridge(): ElectronBridgeLike | null {
   if (typeof window === 'undefined') return null
   const bridge: unknown = (window as Window & { electronBridge?: unknown }).electronBridge
   if (bridge === null || typeof bridge !== 'object') return null
-  return bridge as BridgeLike
+  return bridge as ElectronBridgeLike
 }
 
 function normalizeOrigin(value: unknown): string | null {
