@@ -8,7 +8,6 @@ import { uiExecBlockText, UI_EXEC_ACTION_FIELDS } from './uiExecutionPresentatio
 /** 发起失败码（详设 09 §3.7 / ErrorCodeConstants）：前端只做引导，服务端仍独立复核 */
 const SNAPSHOT_MISMATCH = 1000011048
 const MODEL_UNAVAILABLE = 1000011044
-const MODEL_NO_VISION = 1000011051
 const DUPLICATE_RUNNING = 1000011043
 const RUNNER_BUSY = 1000011045
 const NO_CASE = 1000011050
@@ -19,7 +18,7 @@ export interface UseAiExecutionLaunchOptions {
   onViewRunning?: (taskId: string) => void
 }
 
-type CorrectableField = 'runner' | 'environment' | 'model' | 'cases'
+type CorrectableField = 'runner' | 'environment' | 'cases'
 
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback
@@ -178,7 +177,7 @@ export function useAiExecutionLaunch(options: UseAiExecutionLaunchOptions) {
       if (code === SNAPSHOT_MISMATCH) {
         submitError.value = '计划已更新，请重新确认用例范围'
         await loadPrecheck(true, true)
-      } else if (code === MODEL_UNAVAILABLE || code === MODEL_NO_VISION) {
+      } else if (code === MODEL_UNAVAILABLE) {
         submitError.value = message
         await loadPrecheck(true, true)
       } else if (code === DUPLICATE_RUNNING) {

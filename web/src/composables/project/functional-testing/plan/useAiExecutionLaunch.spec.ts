@@ -116,7 +116,36 @@ describe('useAiExecutionLaunch', () => {
     await launch.open()
 
     expect(launch.correctableFields.value.has('runner')).toBe(true)
-    expect(launch.correctableFields.value.has('model')).toBe(false)
+    expect(launch.correctableFields.value.has('cases')).toBe(false)
+  })
+
+  it('纯文本模型可选中并正常提交', async () => {
+    mocks.fetchAiExecPrecheck.mockResolvedValue(makePrecheck({
+      models: [{ id: 'm2', name: '文本模型', isDefault: true, imageInput: false }],
+    }))
+    mocks.submitAiTask.mockResolvedValue({ taskId: 'task-text' })
+    const launch = create()
+
+    await launch.open()
+
+    expect(launch.modelId.value).toBe('m2')
+    expect(launch.canSubmit.value).toBe(true)
+    await launch.submit()
+    expect(mocks.submitAiTask).toHaveBeenCalledTimes(1)
+  })
+
+  it('模型不可用仍按模型错误重拉预检', async () => {
+    mocks.fetchAiExecPrecheck
+      .mockResolvedValueOnce(makePrecheck())
+      .mockResolvedValueOnce(makePrecheck({ snapshotRevision: 'r2' }))
+    mocks.submitAiTask.mockRejectedValueOnce(codedError(1000011044, '所选模型不可用'))
+    const launch = create()
+
+    await launch.open()
+    await launch.submit()
+
+    expect(launch.submitError.value).toBe('所选模型不可用')
+    expect(mocks.fetchAiExecPrecheck).toHaveBeenCalledTimes(2)
   })
 
   it('重发默认仅勾选未执行与阻塞且状态已知用例', async () => {

@@ -28,8 +28,8 @@ describe('UI 执行展示口径', () => {
   it('可修正动作映射到具体控件', () => {
     expect(UI_EXEC_ACTION_FIELDS.start_runner).toBe('runner')
     expect(UI_EXEC_ACTION_FIELDS.bind_environment).toBe('environment')
-    expect(UI_EXEC_ACTION_FIELDS.select_vision_model).toBe('model')
     expect(UI_EXEC_ACTION_FIELDS.select_cases).toBe('cases')
+    expect(UI_EXEC_ACTION_FIELDS.select_vision_model).toBeUndefined()
   })
 
   it('四值判定本地化', () => {

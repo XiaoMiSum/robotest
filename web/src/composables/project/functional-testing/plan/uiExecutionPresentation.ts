@@ -36,7 +36,6 @@ const BLOCK_TEXT: Record<UiExecBlockReason, string> = {
   runner_busy: '执行端忙，请稍后重试',
   environment_required: '请先选择已配置入口 URL 的执行环境',
   no_candidate: '当前没有默认重发候选，请手动勾选用例',
-  image_capability_required: '请先在 AI 配置中心启用支持图像输入的模型',
   no_plan_cases: '当前计划没有关联用例，请先同步用例',
 }
 
@@ -45,11 +44,10 @@ export function uiExecBlockText(reason: UiExecBlockReason | null): string {
 }
 
 /** 可修正动作落到具体表单控件，供高亮与引导使用 */
-export const UI_EXEC_ACTION_FIELDS: Record<string, 'runner' | 'environment' | 'model' | 'cases'> = {
+export const UI_EXEC_ACTION_FIELDS: Record<string, 'runner' | 'environment' | 'cases'> = {
   start_runner: 'runner',
   wait_runner: 'runner',
   bind_environment: 'environment',
-  select_vision_model: 'model',
   select_cases: 'cases',
 }
 

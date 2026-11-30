@@ -120,12 +120,11 @@ defineExpose({ open })
             <el-select
               v-model="modelId"
               placeholder="请选择模型"
-              :class="{ 'ai-exec-field--alert': correctableFields.has('model') }"
             >
               <el-option
                 v-for="model in models"
                 :key="model.id"
-                :label="model.imageInput ? `${model.name}（支持图像）` : model.name"
+                :label="model.name"
                 :value="model.id"
               />
             </el-select>

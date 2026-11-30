@@ -374,14 +374,13 @@ export type UiExecBlockReason =
   | 'runner_busy'
   | 'environment_required'
   | 'no_candidate'
-  | 'image_capability_required'
   | 'no_plan_cases'
 
 export interface UiExecModelOption {
   id: string
   name: string
   isDefault: boolean
-  /** 由底座 capabilities.vision 映射，决定图像输入能力提示 */
+  /** 由底座 capabilities.vision 映射；兼容信息字段，不影响发起与模型调用 */
   imageInput: boolean
 }
 
