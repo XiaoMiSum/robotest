@@ -62,6 +62,8 @@ bash scripts/deploy-merged.sh
 | 文档  | `bash scripts/validate-docs.sh` | `node scripts/validate.mjs --docs` |
 | 前端  | `bash scripts/validate-web.sh`  | `node scripts/validate.mjs --frontend` |
 | 后端  | `bash scripts/validate-backend.sh` | `node scripts/validate.mjs --backend` |
+| 执行端 | `bash scripts/validate-runner.sh` | `node scripts/validate.mjs --runner` |
+| 桌面壳 | `bash scripts/validate-desktop.sh` | `node scripts/validate.mjs --desktop` |
 | 全量  | `bash scripts/validate.sh --all` | `node scripts/validate.mjs --all` |
 
 > 实现为 `scripts/validate.mjs`（Node 单一实现，跨平台），`scripts/validate-*.sh` 为 POSIX 薄封装，两端命令行为一致。
@@ -200,7 +202,9 @@ bash scripts/deploy-merged.sh
   - 文档：`bash scripts/validate-docs.sh` — C7 提交格式 + 文档检查（`scripts/check-docs.mjs`）
   - 前端：`bash scripts/validate-web.sh` — C7 + lint + typecheck + 测试/覆盖率（C8）+ any 检查（C1）+ 契约一致性
   - 后端：`bash scripts/validate-backend.sh` — C7 + `mvn test`
-  - 全量编排（人工 / CI）：`bash scripts/validate.sh --all`，亦可 `--docs` / `--frontend` / `--backend` 转发单端
+  - 执行端：`bash scripts/validate-runner.sh` — C7 + typecheck + build + test + test:browser（浏览器缺失显式失败）
+  - 桌面壳：`bash scripts/validate-desktop.sh` — C7 + check（静态与窄桥构建门禁）+ test（覆盖率 C8）
+  - 全量编排（人工 / CI）：`bash scripts/validate.sh --all`，亦可 `--docs` / `--frontend` / `--backend` / `--runner` / `--desktop` 转发单端
   - 实现：`scripts/validate.mjs`（Node 单一实现），`validate-*.sh` 为其 POSIX 薄封装
 
 ### 6.4 禁止行为
@@ -215,7 +219,7 @@ bash scripts/deploy-merged.sh
 - ❌ 验证失败后不修复直接交付
 - ❌ 一个提交混合多个不相关变更
 - ❌ 不提交就声称完成
-- ❌ 不运行本端验证脚本（`scripts/validate-docs.sh` / `scripts/validate-web.sh` / `scripts/validate-backend.sh`）就提交
+- ❌ 不运行本端验证脚本（`scripts/validate-docs.sh` / `scripts/validate-web.sh` / `scripts/validate-backend.sh` / `scripts/validate-runner.sh` / `scripts/validate-desktop.sh`）就提交
 - ❌ 非必要不打开浏览器
 
 ---

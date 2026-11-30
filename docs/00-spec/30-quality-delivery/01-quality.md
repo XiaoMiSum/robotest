@@ -129,6 +129,8 @@ bash scripts/validate.sh --all
 bash scripts/validate-docs.sh
 bash scripts/validate-web.sh
 bash scripts/validate-backend.sh
+bash scripts/validate-runner.sh
+bash scripts/validate-desktop.sh
 ```
 
 Windows 无 bash 时改用等价命令（同一实现 `scripts/validate.mjs`）：
@@ -138,7 +140,12 @@ node scripts/validate.mjs --all
 node scripts/validate.mjs --docs
 node scripts/validate.mjs --frontend
 node scripts/validate.mjs --backend
+node scripts/validate.mjs --runner
+node scripts/validate.mjs --desktop
 ```
+
+`runner/` 门禁执行 `typecheck`、`build`、`test` 与 `test:browser`（浏览器缺失时显式失败，不跳过）；
+`desktop/` 门禁执行 `check`（静态与窄桥构建门禁）与 `test`（覆盖率 C8）。
 
 脚本实际行为以 `scripts/validate.mjs` 为准，`scripts/validate-*.sh` 与编排器 `scripts/validate.sh` 是其 POSIX 薄封装，两端命令行为一致。若脚本尚未覆盖覆盖率、静态分析或安全扫描，应补充实现或降低文档中的门禁表述。
 
@@ -177,6 +184,7 @@ node scripts/validate.mjs --backend
 | --- | --- | --- |
 | V1.0 | 2026-11-18 | 补建修改记录；明确组件测试的「权限不足」状态覆盖不适用于免 RBAC 权限码校验的 5 个业务模块 |
 | V1.0 | 2026-11-24 | 前端测试要求补充 UI 原型闸门：样式/布局/交互/视觉状态/响应式/动效变更先改 `prototype/` 并经确认后编码 |
+| V1.0 | 2026-11-30 | 统一编排新增 `--runner` / `--desktop` 及对应 POSIX 薄封装，登记执行端与桌面壳的门禁命令 |
 
 ---
 

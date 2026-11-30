@@ -24,6 +24,6 @@
 
 ## 验证与边界
 
-- 本端命令：`pnpm run typecheck` + `pnpm run test`，浏览器用例另跑 `pnpm run test:browser`（须先 `pnpm exec playwright install chromium`）；浏览器缺失时该用例显式失败，不跳过、不冒充通过；
+- 本端命令：`bash scripts/validate-runner.sh`（Windows 无 bash 时 `node scripts/validate.mjs --runner`），依次执行 C7 + `pnpm run typecheck` + `pnpm run build` + `pnpm run test` + `pnpm run test:browser`；浏览器用例须先 `pnpm exec playwright install chromium`，缺失时显式失败，不跳过、不冒充通过；
 - 只改 `runner/`；其他端目录与服务端 P3 契约由各自负责方推进；
 - 提交按 C7，一个提交一件事，不 push。

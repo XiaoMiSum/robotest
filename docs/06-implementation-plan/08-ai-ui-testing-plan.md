@@ -268,3 +268,4 @@ flowchart TD
 | V1.0 | 2026-11-28 | 同步实现级契约共册：数据迁移补第五张表 `ai_runner_admission`（共享只读准入单一事实源）与 `ai_task.abort_meta`；`snapshotRevision` 落 SHA-256 规范序列并在提交事务内锁定重算、`actionOutcomeUnknown` 由 `abort_meta.unknownCaseIds` 派生且手选即核实；执行记录追加式、最新有效记录派生 `last_result`；precheck 分硬阻断 / 可纠正阻断并带回 `correctableActions`；`imageInput` 映射模型配置 `capabilities.vision`；新增本机执行端查询接口；模型调用前预留复用底座 `ExecutionControl.reserve/commit/release`；截图按 verdict 30 天 / 其他 7 天保留并清扫孤儿；错误码 1000011038 覆盖四类上限（见 2.4.1、2.4.5–2.4.7、WP-1.1） |
 | V1.0 | 2026-11-28 | 首次发布 V1.0 实施计划；开发计划已确认，Web、Server、Desktop、Runner 并行推进，各工作包仍遵守依赖与原型门禁。迁移演练、判定评测及共享执行端准入待独立验收。 |
 | V1.0 | 2026-11-30 | WP-8.1 验收项由「模型单图能力」改为「纯文本判定与截图留证」：不要求视觉模型，截图仍强制采集留证但不送入模型；UI 变更先更新并确认原型后再编码。 |
+| V1.0 | 2026-11-30 | WP-8.3 质量门禁登记落地：`scripts/validate.mjs` 新增 `--runner` / `--desktop` 模式并纳入 `--all` 编排，执行端门禁覆盖 typecheck / build / test / test:browser，桌面壳覆盖 check / test；新增两端 POSIX 薄封装并同步总则与质量规范命令表。 |
