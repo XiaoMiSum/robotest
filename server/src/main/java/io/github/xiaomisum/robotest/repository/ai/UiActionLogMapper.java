@@ -36,4 +36,12 @@ public interface UiActionLogMapper extends BaseMapperX<UiActionLog> {
                 .eqIfPresent(UiActionLog::getSnapshotNodeId, snapshotNodeId)
                 .orderByAsc(UiActionLog::getCaseSort, UiActionLog::getSeq));
     }
+
+    /** 截图换签前置：ref 必须属于本任务轨迹，禁止跨任务 / 跨项目探测任意对象 key（3.10） */
+    default boolean existsByTaskAndRef(UUID projectId, UUID taskId, String ref) {
+        return selectCount(new LambdaQueryWrapperX<UiActionLog>()
+                .eq(UiActionLog::getProjectId, projectId)
+                .eq(UiActionLog::getTaskId, taskId)
+                .eq(UiActionLog::getScreenshotRef, ref)) > 0;
+    }
 }

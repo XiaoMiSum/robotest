@@ -64,6 +64,9 @@ class AiUiOpenApiTest {
                 .andExpect(jsonPath("$.paths['/api/project/plans/{id}/ai-exec/precheck'].get.responses['200']").exists())
                 .andExpect(jsonPath("$.paths['/api/ai/tasks/{taskId}/action-logs'].get.parameters[*].name",
                         hasItems("executionId", "snapshotNodeId", "pageNo", "pageSize")))
+                .andExpect(jsonPath("$.paths['/api/ai/tasks/{taskId}/screenshots/access-url'].get.parameters[*].name",
+                        hasItems("taskId", "ref")))
+                .andExpect(jsonPath("$.components.schemas.FileAccessUrlRespDTO.properties.url").exists())
                 .andExpect(jsonPath("$.components.schemas.AiActionLogRespDTO.properties.observationDigest").exists())
                 .andExpect(jsonPath("$.components.schemas.AiExecPrecheckRespDTO.properties.blockReason.enum",
                         hasItems("ui_execution_unavailable", "no_runner")))

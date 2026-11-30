@@ -11,7 +11,9 @@ import io.github.xiaomisum.robotest.model.dto.response.ai.AiTaskCountRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiTaskEventsRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiTaskProposalRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiTaskRespDTO;
+import io.github.xiaomisum.robotest.model.dto.response.file.FileAccessUrlRespDTO;
 import io.github.xiaomisum.robotest.service.ai.task.AiTaskService;
+import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
@@ -112,6 +114,14 @@ public class AiTaskController {
             @RequestParam(value = "pageSize", required = false) Integer pageSize) {
         return Result.ok(aiTaskService.getActionLogs(taskId, executionId, snapshotNodeId, pageNo, pageSize,
                 loginUser));
+    }
+
+    /** 3.10 截图对象 key 换签（ref 必须命中本任务轨迹，未命中 1000011052） */
+    @Operation(summary = "UI 执行截图换签", description = "按 action-logs 返回的 screenshotRef 换取临时访问 URL；仅 ui_execution 任务，URL 不持久化。")
+    @GetMapping("/{taskId}/screenshots/access-url")
+    public Result<FileAccessUrlRespDTO> screenshotAccessUrl(@AuthenticationPrincipal LoginUser loginUser,
+            @PathVariable UUID taskId, @RequestParam String ref) {
+        return Result.ok(aiTaskService.screenshotAccessUrl(taskId, ref, loginUser));
     }
 
     /** 3.6.4 终止执行（执行与任务置 aborted，终止原因「用户中止」） */

@@ -20,6 +20,7 @@ import io.github.xiaomisum.robotest.model.dto.response.ai.AiTaskRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiTaskSplitSummaryRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiTaskTraceEventRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiTerminateReasonRespDTO;
+import io.github.xiaomisum.robotest.model.dto.response.file.FileAccessUrlRespDTO;
 import io.github.xiaomisum.robotest.model.entity.ai.AiModelConfig;
 import io.github.xiaomisum.robotest.model.entity.ai.AiRunnerInstance;
 import io.github.xiaomisum.robotest.model.entity.ai.AiTask;
@@ -46,6 +47,7 @@ import io.github.xiaomisum.robotest.service.ai.ui.PlanSnapshotLock;
 import io.github.xiaomisum.robotest.service.ai.ui.UiExecutionAvailability;
 import io.github.xiaomisum.robotest.service.ai.ui.UiExecutionSessionStarter;
 import io.github.xiaomisum.robotest.service.ai.ui.UiExecutionSupport;
+import io.github.xiaomisum.robotest.service.domain.file.S3StorageService;
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerBatchSessions;
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerInstanceService;
 import jakarta.annotation.Resource;
@@ -159,6 +161,8 @@ public class AiTaskServiceImpl implements AiTaskService {
     private UiExecutionSessionStarter uiExecutionSessionStarter;
     @Resource
     private RunnerBatchSessions runnerBatchSessions;
+    @Resource
+    private S3StorageService storageService;
 
     // ---------- 3.6.2 提交（创建即启动） ----------
 
@@ -522,6 +526,21 @@ public class AiTaskServiceImpl implements AiTaskService {
         dto.setTokensIn(row.getTokensIn());
         dto.setTokensOut(row.getTokensOut());
         dto.setCreatedAt(row.getCreatedAt());
+        return dto;
+    }
+
+    @Override
+    public FileAccessUrlRespDTO screenshotAccessUrl(UUID taskId, String ref, LoginUser loginUser) {
+        AiTask task = requireVisible(taskId, loginUser);
+        projectAccessGuard.requireProjectMember(task.getProjectId(), loginUser.getId());
+        if (!Constants.AiTaskType.UI_EXECUTION.equals(task.getType())
+                || ref == null || ref.isBlank()
+                || !uiActionLogMapper.existsByTaskAndRef(task.getProjectId(), task.getId(), ref)) {
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.UI_SCREENSHOT_REF_INVALID);
+        }
+        FileAccessUrlRespDTO dto = new FileAccessUrlRespDTO();
+        dto.setUrl(storageService.presign(ref));
+        dto.setExpiresIn(storageService.getPresignTtlSeconds());
         return dto;
     }
 

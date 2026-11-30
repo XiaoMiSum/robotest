@@ -12,6 +12,7 @@ import io.github.xiaomisum.robotest.model.dto.response.ai.AiTaskEventsRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiTaskProposalRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiTaskRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiTaskSplitSummaryRespDTO;
+import io.github.xiaomisum.robotest.model.dto.response.file.FileAccessUrlRespDTO;
 import xyz.migoo.framework.common.pojo.PageResult;
 
 import java.util.Collection;
@@ -76,6 +77,9 @@ public interface AiTaskService {
     /** 3.10 UI 执行动作明细分页：仅 ui_execution 任务消费，executionId 缺省为最新执行 */
     PageResult<AiActionLogRespDTO> getActionLogs(UUID taskId, UUID executionId, UUID snapshotNodeId,
             Integer pageNo, Integer pageSize, LoginUser loginUser);
+
+    /** 3.10 截图对象 key 换签：ref 必须命中本任务轨迹，URL 不持久化 */
+    FileAccessUrlRespDTO screenshotAccessUrl(UUID taskId, String ref, LoginUser loginUser);
 
     /** 3.6.4 终止：仅 running / waiting_confirmation 的执行可终止（否则 1000018127），任务置 aborted */
     AiTaskRespDTO abort(UUID taskId, UUID executionId, LoginUser loginUser);
