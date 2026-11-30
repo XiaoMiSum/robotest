@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 // scripts/validate.mjs — 质量验证编排器（Node 单一实现，跨平台）
-// 用法: node scripts/validate.mjs [--docs|--frontend|--backend|--all]（默认 --all）
+// 用法: node scripts/validate.mjs [--docs|--frontend|--backend|--runner|--desktop|--all]（默认 --all）
 // scripts/validate.sh 与 scripts/validate-*.sh 是本文件的 POSIX 薄封装，两端行为一致：
 //   文档: C7 提交格式 + 文档检查（check-docs.mjs）
 //   前端: C7 + lint + typecheck + 测试/覆盖率（C8）+ any 检查（C1）+ 契约一致性
 //   后端: C7 + mvn test
+//   执行端: C7 + typecheck + build + test + test:browser（浏览器缺失显式失败）
+//   桌面壳: C7 + check（静态与窄桥构建门禁）+ test（覆盖率 C8）
 // 环境变量 VALIDATE_SKIP_COMMIT_CHECK=1 跳过单端模式的 C7 检查；--all 恒定只查一次。
 // 缺依赖（node/pnpm/mvn/依赖目录）一律计为失败，不得静默跳过（QA-004）。
 
@@ -181,6 +183,50 @@ function checkBackend() {
   }
 }
 
+// ─── Node 子包验证（runner / desktop） ───────────────────────────
+function checkNodePackage(dir, steps) {
+  console.log('');
+  console.log(`=== ${dir} 验证 ===`);
+
+  if (!exists(dir)) {
+    fail(`${dir}/ 目录不存在，无法运行验证`);
+    return;
+  }
+  if (!exists(`${dir}/node_modules`)) {
+    fail(`${dir}/node_modules 不存在（缺少依赖），请先执行 pnpm install`);
+    return;
+  }
+  if (!hasCommand('pnpm')) {
+    fail('pnpm 未安装（缺少依赖）');
+    return;
+  }
+
+  for (const [label, script] of steps) {
+    console.log(`--- ${label} ---`);
+    if (run('pnpm', ['run', script], { cwd: dir, shell: true })) {
+      pass(`${label} 通过`);
+    } else {
+      fail(`${label} 失败`);
+    }
+  }
+}
+
+function checkRunner() {
+  checkNodePackage('runner', [
+    ['typecheck', 'typecheck'],
+    ['build', 'build'],
+    ['test', 'test'],
+    ['browser tests', 'test:browser'],
+  ]);
+}
+
+function checkDesktop() {
+  checkNodePackage('desktop', [
+    ['check', 'check'],
+    ['test', 'test'],
+  ]);
+}
+
 const CHECKS = {
   docs: { title: 'RoboTest 质量验证 — 文档端', run: checkDocs },
   frontend: {
@@ -193,6 +239,8 @@ const CHECKS = {
     },
   },
   backend: { title: 'RoboTest 质量验证 — 后端（server）', run: checkBackend },
+  runner: { title: 'RoboTest 质量验证 — 执行端（runner）', run: checkRunner },
+  desktop: { title: 'RoboTest 质量验证 — 桌面壳（desktop）', run: checkDesktop },
 };
 
 // 运行单项检查并返回是否通过（按执行前后的失败计数差判定）
@@ -219,13 +267,17 @@ const MODES = {
   '-f': 'frontend',
   '--backend': 'backend',
   '-b': 'backend',
+  '--runner': 'runner',
+  '-r': 'runner',
+  '--desktop': 'desktop',
+  '-d': 'desktop',
   '--all': 'all',
   '-a': 'all',
 };
 
 const mode = process.argv[2] ?? '--all';
 if (!MODES[mode]) {
-  console.log('用法: node scripts/validate.mjs [--docs|--frontend|--backend|--all]');
+  console.log('用法: node scripts/validate.mjs [--docs|--frontend|--backend|--runner|--desktop|--all]');
   process.exit(1);
 }
 
@@ -238,7 +290,7 @@ if (MODES[mode] === 'all') {
   const commitFailures = state.failures;
 
   let subFailures = 0;
-  for (const key of ['docs', 'frontend', 'backend']) {
+  for (const key of ['docs', 'frontend', 'backend', 'runner', 'desktop']) {
     // 与 POSIX 编排一致：每个端子脚本各自打印标题头
     banner(`  ${CHECKS[key].title}`);
     if (!runCheck(CHECKS[key])) subFailures += 1;
