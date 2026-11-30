@@ -77,6 +77,8 @@ const pwdDialogVisible = ref(false)
 function handleUserCommand(cmd: string) {
   if (cmd === 'logout') {
     handleLogout()
+  } else if (cmd === 'settings') {
+    router.push({ name: 'PersonalSettings' })
   } else if (cmd === 'change-password') {
     pwdDialogVisible.value = true
   }
@@ -156,6 +158,9 @@ function handleUserCommand(cmd: string) {
           </div>
           <template #dropdown>
             <el-dropdown-menu>
+              <el-dropdown-item command="settings">
+                <el-icon><Setting /></el-icon>个人设置
+              </el-dropdown-item>
               <el-dropdown-item command="change-password">
                 <el-icon><Lock /></el-icon>修改密码
               </el-dropdown-item>

@@ -1,9 +1,9 @@
 import type { AxiosResponse, InternalAxiosRequestConfig } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import api, { ACTIVE_PROJECT_STORAGE_KEY, ACTIVE_WORKSPACE_STORAGE_KEY } from '@/services'
-import { fetchAiActionLogs } from '@/services/ai'
+import { fetchAiActionLogs, fetchRunnerInstanceMine, issueRunnerOwnerToken } from '@/services/ai'
 import { fetchAiExecPrecheck } from '@/services/project/functional-testing/plan'
-import type { UiActionLogsResult, UiExecPrecheck } from '@/types'
+import type { RunnerInstanceMine, RunnerOwnerToken, UiActionLogsResult, UiExecPrecheck } from '@/types'
 
 class MemoryStorage {
   private readonly store = new Map<string, string>()
@@ -86,6 +86,49 @@ describe('UI 执行服务契约', () => {
         pageSize: 100,
       },
       project: 'project-1',
+    })
+  })
+
+  it('执行端状态查询为 none 作用域，不泄漏上下文头', async () => {
+    const mine = { runnerId: 'rnt-1', status: 'online' } as RunnerInstanceMine
+    const received: { url?: string; method?: string; workspace?: string; project?: string; auth?: string } = {}
+    withAdapter((config) => {
+      received.url = config.url
+      received.method = config.method
+      received.workspace = config.headers['X-Active-Workspace'] as string | undefined
+      received.project = config.headers['X-Active-Project'] as string | undefined
+      received.auth = config.headers.Authorization as string | undefined
+      return okResponse(config, { code: 200, data: mine, msg: 'ok' })
+    })
+
+    storage.setItem('robotest_access_token', 'access-1')
+    await expect(fetchRunnerInstanceMine()).resolves.toEqual(mine)
+    expect(received).toEqual({
+      url: '/ai/runner-instances/mine',
+      method: 'get',
+      workspace: undefined,
+      project: undefined,
+      auth: 'Bearer access-1',
+    })
+  })
+
+  it('ownerToken 走签发端点且不携带上下文头', async () => {
+    const credential = { token: 'short-lived', expiresIn: 600 } as RunnerOwnerToken
+    const received: { url?: string; method?: string; workspace?: string; project?: string } = {}
+    withAdapter((config) => {
+      received.url = config.url
+      received.method = config.method
+      received.workspace = config.headers['X-Active-Workspace'] as string | undefined
+      received.project = config.headers['X-Active-Project'] as string | undefined
+      return okResponse(config, { code: 200, data: credential, msg: 'ok' })
+    })
+
+    await expect(issueRunnerOwnerToken()).resolves.toEqual(credential)
+    expect(received).toEqual({
+      url: '/ai/runner-instances/owner-token',
+      method: 'post',
+      workspace: undefined,
+      project: undefined,
     })
   })
 })

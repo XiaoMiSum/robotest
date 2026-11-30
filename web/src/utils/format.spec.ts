@@ -3,6 +3,7 @@ import {
   formatDate,
   formatDateTime,
   formatDateTimeSeconds,
+  formatHeartbeatAge,
   parseDateTime,
   formatLocalDateTime,
   formatRelativeTime,
@@ -181,6 +182,23 @@ describe('formatRelativeTime 相对时间', () => {
     expect(formatRelativeTime(null, now)).toBe('-')
     expect(formatRelativeTime(undefined, now)).toBe('-')
     expect(formatRelativeTime('not-a-date', now)).toBe('-')
+  })
+})
+
+describe('formatHeartbeatAge 执行端心跳', () => {
+  const now = new Date('2026-11-30T12:00:00Z')
+
+  it('一分钟内按秒展示', () => {
+    expect(formatHeartbeatAge('2026-11-30T11:59:57Z', now)).toBe('3 秒前')
+  })
+
+  it('超过一分钟复用通用相对时间', () => {
+    expect(formatHeartbeatAge('2026-11-30T11:43:00Z', now)).toBe('17 分钟前')
+  })
+
+  it('未来与非法值回落既有口径', () => {
+    expect(formatHeartbeatAge('2026-11-30T13:00:00Z', now)).toBe(formatDateTime('2026-11-30T13:00:00Z'))
+    expect(formatHeartbeatAge('not-a-date', now)).toBe('-')
   })
 })
 

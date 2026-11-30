@@ -521,3 +521,21 @@ export interface UiScreenshotAccess {
   url: string
   expiresIn: number
 }
+
+/** 本机执行端状态（详设 09 §3.12）：仅当前用户的 desktop-hosted 实例 */
+export interface RunnerInstanceMine {
+  runnerId: string
+  mode: string
+  /** online / offline */
+  status: string
+  protocolVersion: string | null
+  lastHeartbeatAt: string | null
+  /** 非空表示当前批次占用 */
+  currentTaskId: string | null
+}
+
+/** 桌面壳拉起子进程前的短时一次性注册凭据（详设 09 §3.13），只经窄 IPC 传递 */
+export interface RunnerOwnerToken {
+  token: string
+  expiresIn: number
+}

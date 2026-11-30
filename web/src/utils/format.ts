@@ -97,6 +97,17 @@ function diffParts(ms: number): { days: number; hours: number; minutes: number }
  * 相对时间展示：同一入口按与当前时刻的差值分档，禁止页面自行拼接。
  * 超过 7 天或时间在未来（时钟偏移/脏数据）时回落绝对时间，避免产生误导性"前"文案。
  */
+/** 执行端心跳按秒级刷新，单独提供秒/分钟分档，避免复用分钟级通用文案。 */
+export function formatHeartbeatAge(value?: string | null, now: Date = new Date()): string {
+  if (!value) return '-'
+  const date = parseUtc(value)
+  if (Number.isNaN(date.getTime())) return '-'
+  const diff = now.getTime() - date.getTime()
+  if (diff < 0 || diff >= 7 * 86_400_000) return formatDateTime(value)
+  if (diff < 60_000) return `${Math.floor(diff / 1000)} 秒前`
+  return formatRelativeTime(value, now)
+}
+
 export function formatRelativeTime(
   value?: string | null,
   now: Date = new Date(),

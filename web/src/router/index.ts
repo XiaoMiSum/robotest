@@ -189,6 +189,13 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/pages/workspace/WorkspaceListPage.vue'),
         meta: { title: '我的空间', mode: 'none' },
       },
+      {
+        // 个人设置壳层：不携带工作空间/项目上下文，执行端页签由桌面桥存在性控制（交互 07 §2.7）
+        path: 'settings',
+        name: 'PersonalSettings',
+        component: () => import('@/pages/settings/PersonalSettingsPage.vue'),
+        meta: { title: '个人设置', mode: 'none' },
+      },
       // Workspace context
       {
         path: 'workspace/:workspaceId',

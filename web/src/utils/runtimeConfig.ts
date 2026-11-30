@@ -4,8 +4,32 @@ export interface RuntimeConfig {
   readonly publicOrigin: string
 }
 
+export type BridgeResult<T> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly error: string }
+
+/** 桌面壳执行端生命周期状态；只用于界面呈现，不参与请求参数 */
+export interface RunnerBridgeState {
+  readonly status: 'offline' | 'registering' | 'online' | 'failed'
+  readonly mode: string
+  readonly runnerId: string | null
+  readonly lastHeartbeatAt: string | null
+  readonly failureSummary: string | null
+}
+
+export interface RunnerLogLine {
+  readonly time: string
+  readonly level: string
+  readonly message: string
+}
+
 export interface ElectronBridgeLike {
   readonly getRuntimeConfig?: () => RuntimeConfig | null
+  readonly getRunnerState?: () => Promise<BridgeResult<RunnerBridgeState>>
+  readonly startRunner?: (payload: { readonly ownerToken: string }) => Promise<BridgeResult<RunnerBridgeState>>
+  readonly stopRunner?: () => Promise<BridgeResult<RunnerBridgeState>>
+  readonly getRunnerLogTail?: (payload: { readonly lines: number }) => Promise<BridgeResult<RunnerLogLine[]>>
+  readonly subscribeRunnerState?: (listener: (state: RunnerBridgeState) => void) => () => void
 }
 
 const configCache = new WeakMap<object, RuntimeConfig | null>()
