@@ -9,19 +9,18 @@ import org.springframework.stereotype.Component;
 @Component
 public class UiExecutionAvailability {
 
-    /**
-     * V1 没有可接管批次的执行器（CLI 不消费、WP-5.2 主循环未接线）。
-     * 编译期常量确保配置或反射都无法在生产路径打开；接线后改为读取消费者注册状态。
-     */
-    private static final boolean BATCH_CONSUMER_READY = false;
-
     @Value("${robotest.ai.ui-execution.enabled:false}")
     private boolean enabledByConfig;
 
+    /** 批次主循环与 Runner v2 批次协议已接线；由部署方在 Runner 准入与注册凭据就绪后显式打开。 */
+    @Value("${robotest.ai.ui-execution.batch-consumer-ready:false}")
+    private boolean batchConsumerReady;
+
     /**
-     * 当前是否允许发起 UI 批次；当前无消费者时恒为 false，预检不把 Runner 在线当作替代。
+     * 当前是否允许发起 UI 批次；消费者未就绪时配置打开也不得建任务或占租约，
+     * 且不以 Runner 在线状态替代批次执行能力。
      */
     public boolean available() {
-        return enabledByConfig && BATCH_CONSUMER_READY;
+        return enabledByConfig && batchConsumerReady;
     }
 }

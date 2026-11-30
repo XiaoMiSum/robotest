@@ -186,7 +186,7 @@ public class AiTaskServiceImpl implements AiTaskService {
 
     /**
      * UI 批次专用提交（详设 3.8）：纯校验 + 冻结 + 抢占同事务；不启动通用 Agent 执行循环。
-     * 默认关闭：CLI 不消费批次且 WP-5.2 主循环未落地，禁止留下无执行者的 running 批次。
+     * 默认关闭：批次消费者就绪开关需部署方显式打开，禁止留下无执行者的 running 批次。
      */
     private AiTaskRespDTO submitUiExecution(Map<String, Object> rawInput, UUID userId, UUID projectId,
                                             UUID workspaceId, LoginUser loginUser) {
@@ -194,8 +194,8 @@ public class AiTaskServiceImpl implements AiTaskService {
             throw ServiceExceptionUtil.get(ErrorCodeConstants.CONTEXT_HEADER_MISSING);
         }
         projectAccessGuard.requireProjectMember(projectId, workspaceId, userId);
-        // 与预检共用批次执行能力判定：缺消费者时配置打开也不得建任务或占租约；
-        // 下方事务逻辑仅为后续接线保留，当前生产路径不可达。
+        // 与预检共用批次执行能力判定：消费者未就绪时配置打开也不得建任务或占租约；
+        // 就绪后由事务 afterCommit 启动批次主循环。
         if (!uiExecutionAvailability.available()) {
             throw ServiceExceptionUtil.get(ErrorCodeConstants.RUNNER_NOT_AVAILABLE);
         }

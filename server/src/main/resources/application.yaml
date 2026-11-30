@@ -91,6 +91,12 @@ robotest:
       execution-timeout-minutes: ${TASK_EXECUTION_TIMEOUT_MINUTES:30}
       # 执行状态轮询间隔（毫秒）
       poll-interval-ms: ${TASK_POLL_INTERVAL_MS:5000}
+  ai:
+    ui-execution:
+      # AI UI 执行批次总开关（详设 3.7 / 3.8）；默认关闭
+      enabled: ${AI_UI_EXECUTION_ENABLED:false}
+      # 批次消费者就绪开关：主循环与 Runner v2 批次协议已接线；须在 Runner 准入与注册凭据就绪后显式打开
+      batch-consumer-ready: ${AI_UI_BATCH_CONSUMER_READY:false}
   runner:
     # Runner 注册控制面（AI UI 详设 4.1）：凭据只走握手 Authorization 头，不进 URL 或帧载荷
     # CLI 共享实例部署级注册密钥；留空拒绝所有 cli 握手（≥256 bit 随机，90 天轮换）

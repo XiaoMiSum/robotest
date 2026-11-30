@@ -91,7 +91,7 @@ class AiTaskServiceImplUiExecutionTest {
 
     @Test
     void configEnabled_withoutConsumer_neverCreatesTaskOrClaimsLease() {
-        // 只模拟运维打开配置；消费者硬闸是编译期常量，反射无法打开，也不代表集成
+        // 只模拟运维打开总开关；消费者就绪未打开，配置不得放行也不代表集成
         ReflectionTestUtils.setField(availability, "enabledByConfig", true);
         ServiceException error = assertThrows(ServiceException.class, () -> submit());
 
