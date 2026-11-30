@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -42,7 +43,8 @@ class AiExecPrecheckSpringDocTest {
         assertNotNull(reason);
         assertTrue(reason.getEnum().containsAll(List.of("ai_disabled", "plan_not_allowed",
                 "ui_execution_unavailable", "duplicate_running", "no_runner", "runner_busy",
-                "environment_required", "no_candidate", "image_capability_required", "no_plan_cases")));
+                "environment_required", "no_candidate", "no_plan_cases")));
+        assertFalse(reason.getEnum().contains("image_capability_required"));
         assertTrue(reason.getDescription().contains("ui_execution_unavailable"));
 
         Schema<?> type = (Schema<?>) schema.getProperties().get("blockType");

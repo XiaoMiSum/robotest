@@ -7,12 +7,10 @@ import io.github.xiaomisum.robotest.model.entity.ai.AiTask;
 import io.github.xiaomisum.robotest.model.entity.ai.AiTaskExecution;
 import io.github.xiaomisum.robotest.repository.ai.AiModelConfigMapper;
 import io.github.xiaomisum.robotest.repository.ai.AiTaskExecutionMapper;
-import io.github.xiaomisum.robotest.service.ai.config.AiChatMedia;
 import io.github.xiaomisum.robotest.service.ai.task.core.BudgetGuard;
 import io.github.xiaomisum.robotest.service.ai.task.core.ExecutionControl;
 import io.github.xiaomisum.robotest.service.ai.task.core.ExecutionLifecycle;
 import io.github.xiaomisum.robotest.service.ai.task.core.TraceRecorder;
-import io.github.xiaomisum.robotest.service.domain.file.S3StorageService;
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerActionResult;
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerBatchSessions;
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerInstanceService;
@@ -21,7 +19,6 @@ import jakarta.annotation.Resource;
 import org.springframework.stereotype.Component;
 import xyz.migoo.framework.common.util.JsonUtils;
 
-import java.io.InputStream;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
@@ -69,8 +66,6 @@ public class UiExecutionLoop {
     private UiVerdictWritebackService writeback;
     @Resource
     private UiActionLogRecorder actionLogs;
-    @Resource
-    private S3StorageService storage;
     @Resource
     private BudgetGuard budgetGuard;
 
@@ -305,7 +300,6 @@ public class UiExecutionLoop {
         String evidenceText = "观察序号：" + (observationSeq == null ? 0 : observationSeq)
                 + "；截图：" + (observe.screenshotRef() == null ? "无" : observe.screenshotRef())
                 + "；观察：" + renderObservation(observe.observation());
-        List<AiChatMedia> media = loadScreenshot(observe.screenshotRef());
         String previous = null;
         UiVerdictValidator.ModelVerdict parsed = null;
         for (int attempt = 0; attempt <= RETRIES; attempt++) {
@@ -313,7 +307,7 @@ public class UiExecutionLoop {
                     "必要预期：" + String.join(" | ", expectations));
             String output = decisions.call(task, execution, model, UiStepDecisionClient.VERDICT_SCENE, variables,
                     "逐项比对必要预期与本次证据，只输出 JSON。",
-                    attempt == 0 ? null : VERDICT_REPAIR_HINT, previous, media, control);
+                    attempt == 0 ? null : VERDICT_REPAIR_HINT, previous, control);
             try {
                 parsed = UiModelVerdict.parse(output);
                 break;
@@ -330,17 +324,6 @@ public class UiExecutionLoop {
         List<UiVerdictValidator.RecordedObservation> recorded = evidence == null ? List.of()
                 : List.of(new UiVerdictValidator.RecordedObservation(scope, UiVerdictValidator.Phase.VERIFY, evidence));
         return UiVerdictValidator.validate(scope, expectations, parsed, recorded, null);
-    }
-
-    private List<AiChatMedia> loadScreenshot(String ref) {
-        if (ref == null || ref.isBlank()) {
-            return List.of();
-        }
-        try (InputStream in = storage.get(ref)) {
-            return List.of(new AiChatMedia("image/png", in.readNBytes(307_200 + 1)));
-        } catch (Exception e) {
-            return List.of();
-        }
     }
 
     private Integer appendAction(AiTask task, AiTaskExecution execution, UUID planId, UUID nodeId, int caseSort,

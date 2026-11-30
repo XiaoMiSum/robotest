@@ -16,10 +16,9 @@ public class AiExecPrecheckRespDTO {
     @Schema(description = "当前是否可发起；false 时按 blockType 区分硬阻断与可修正阻断")
     private boolean runnable;
 
-    @Schema(description = "阻断原因码：ai_disabled / plan_not_allowed / ui_execution_unavailable / duplicate_running / no_runner / runner_busy / environment_required / no_candidate / image_capability_required / no_plan_cases",
+    @Schema(description = "阻断原因码：ai_disabled / plan_not_allowed / ui_execution_unavailable / duplicate_running / no_runner / runner_busy / environment_required / no_candidate / no_plan_cases",
             allowableValues = {"ai_disabled", "plan_not_allowed", "ui_execution_unavailable", "duplicate_running",
-                    "no_runner", "runner_busy", "environment_required", "no_candidate", "image_capability_required",
-                    "no_plan_cases"})
+                    "no_runner", "runner_busy", "environment_required", "no_candidate", "no_plan_cases"})
     private String blockReason;
 
     @Schema(description = "hard 为弹窗内不可纠正，correctable 为可修正后重检",
@@ -59,7 +58,7 @@ public class AiExecPrecheckRespDTO {
     private Progress progress;
 
     @Data
-    @Schema(description = "可选模型；imageInput 由 capabilities.vision 映射")
+    @Schema(description = "可选模型；imageInput 由 capabilities.vision 映射，仅作兼容信息字段，不影响发起与模型调用")
     public static class ModelOption {
         private UUID id;
         private String name;

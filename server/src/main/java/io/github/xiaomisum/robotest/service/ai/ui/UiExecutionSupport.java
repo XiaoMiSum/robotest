@@ -28,7 +28,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
- * UI 批次只读校验与冻结：计划归属 / 状态、scope 与用例归属、环境、模型能力、快照版本。
+ * UI 批次只读校验与冻结：计划归属 / 状态、scope 与用例归属、环境、模型可用性、快照版本。
  * <p>本组件不写业务数据、不侵占 Runner；提交事务内的版本复核由调用方加锁后复用同一计算器。</p>
  */
 @Component
@@ -210,19 +210,15 @@ public class UiExecutionSupport {
 
     private AiModelConfig resolveModel(UiExecutionInput input) {
         if (input.modelId() == null) {
-            AiModelConfig model = settingsReader.resolveModel(null, AiSettingsReader.CAPABILITY_VISION);
+            AiModelConfig model = settingsReader.resolveModel(null);
             if (model == null) {
-                throw ServiceExceptionUtil.get(ErrorCodeConstants.FT_MODEL_NO_VISION);
+                throw ServiceExceptionUtil.get(ErrorCodeConstants.FT_MODEL_UNAVAILABLE);
             }
             return model;
         }
         AiModelConfig model = modelMapper.selectById(input.modelId());
         if (model == null || !Boolean.TRUE.equals(model.getEnabled())) {
             throw ServiceExceptionUtil.get(ErrorCodeConstants.FT_MODEL_UNAVAILABLE);
-        }
-        if (model.getCapabilities() == null
-                || !model.getCapabilities().contains(AiSettingsReader.CAPABILITY_VISION)) {
-            throw ServiceExceptionUtil.get(ErrorCodeConstants.FT_MODEL_NO_VISION);
         }
         return model;
     }

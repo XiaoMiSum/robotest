@@ -99,6 +99,7 @@ public class ErrorCodeConstants {
     public static final ErrorCode FT_SNAPSHOT_REVISION_MISMATCH = ErrorCode.of(1000011048, "快照版本不匹配（计划内容已变更，请刷新后重试）");
     public static final ErrorCode FT_SCOPE_INVALID = ErrorCode.of(1000011049, "发起范围 scope 不合法");
     public static final ErrorCode FT_NO_CASE_TO_EXECUTE = ErrorCode.of(1000011050, "无可发起用例");
+    /** 存量兼容码：UI 执行已取消图像能力前置，不再触发。 */
     public static final ErrorCode FT_MODEL_NO_VISION = ErrorCode.of(1000011051, "所选模型不支持图像输入");
     public static final ErrorCode UI_SCREENSHOT_REF_INVALID = ErrorCode.of(1000011052, "截图引用无效");
 

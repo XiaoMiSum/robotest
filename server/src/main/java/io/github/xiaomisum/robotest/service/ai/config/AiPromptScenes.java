@@ -58,7 +58,7 @@ public final class AiPromptScenes {
                 new PromptVariable("hints", "收敛与重复失败提示（可为空）", false))));
         register(scenes, new PromptScene("ui_execution_verdict", "UI 执行结果判定", List.of(
                 new PromptVariable("caseContext", "冻结用例正文与必要预期", true),
-                new PromptVariable("evidence", "本次验证阶段的观察与截图引用", true),
+                new PromptVariable("evidence", "本次验证阶段的结构化观察文本与截图引用（不含图片字节）", true),
                 new PromptVariable("hints", "能力缺失与反证提示（可为空）", false))));
         SCENES = Collections.unmodifiableMap(scenes);
     }
@@ -81,7 +81,8 @@ public final class AiPromptScenes {
                     补充提示：{{hints}}
                     """),
             Map.entry("ui_execution_verdict", """
-                    你是 UI 执行结果判定器。只有对应必要预期取得本次验证证据才可判通过；
+                    你是 UI 执行结果判定器。只依据结构化观察文本判定；截图引用仅用于留证复核，不代表图片已随请求发送。
+                    只有对应必要预期取得本次验证证据才可判通过；
                     出现确定反证即判失败；任何必要预期证据不足即判阻塞。
                     只输出一个 JSON 对象：{"verdict":"pass|fail|block|skipped","reason":"...",
                     "items":[{"expectation":"...","met":true,"evidence":{"observationSeq":n,"screenshotRef":"..."}}]}。

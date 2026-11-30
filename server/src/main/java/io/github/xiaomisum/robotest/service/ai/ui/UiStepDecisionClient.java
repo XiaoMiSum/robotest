@@ -3,7 +3,6 @@ package io.github.xiaomisum.robotest.service.ai.ui;
 import io.github.xiaomisum.robotest.model.entity.ai.AiModelConfig;
 import io.github.xiaomisum.robotest.model.entity.ai.AiTask;
 import io.github.xiaomisum.robotest.model.entity.ai.AiTaskExecution;
-import io.github.xiaomisum.robotest.service.ai.config.AiChatMedia;
 import io.github.xiaomisum.robotest.service.ai.config.AiChatReply;
 import io.github.xiaomisum.robotest.service.ai.config.AiChatRequest;
 import io.github.xiaomisum.robotest.service.ai.config.AiModelClient;
@@ -32,17 +31,10 @@ public class UiStepDecisionClient {
     @Resource
     private AiPromptService promptService;
 
+    /** 决策与判定均不携带图片：截图留证但不进入模型上下文。 */
     public String call(AiTask task, AiTaskExecution execution, AiModelConfig model, String scene,
                        Map<String, String> variables, String userPrompt, String repairHint,
                        String previousOutput, ExecutionControl control) {
-        return call(task, execution, model, scene, variables, userPrompt, repairHint, previousOutput,
-                List.of(), control);
-    }
-
-    /** 判定场景携带本次验证截图（单图），决策场景传空媒体列表。 */
-    public String call(AiTask task, AiTaskExecution execution, AiModelConfig model, String scene,
-                       Map<String, String> variables, String userPrompt, String repairHint,
-                       String previousOutput, List<AiChatMedia> media, ExecutionControl control) {
         UUID reservation = control.reserve(RESERVE_TOKENS, RESERVE_COST);
         try {
             StringBuilder prompt = new StringBuilder(userPrompt);
@@ -55,7 +47,7 @@ public class UiStepDecisionClient {
             AiChatRequest request = new AiChatRequest(task.getId(), execution.getId(), task.getProjectId(),
                     task.getSubmittedBy(), scene, model,
                     promptService.render(scene, AiPromptScenes.builtin(scene), variables), prompt.toString(),
-                    media, control::heartbeatDuringStream, true);
+                    List.of(), control::heartbeatDuringStream, true);
             AiChatReply reply = modelClient.chatWithToolDeclarations(request, List.of(), List.of(), false);
             control.commit(reservation, reply.tokensIn(), reply.tokensOut(),
                     AiModelClient.calculateCost(model, reply.tokensIn(), reply.tokensOut()));

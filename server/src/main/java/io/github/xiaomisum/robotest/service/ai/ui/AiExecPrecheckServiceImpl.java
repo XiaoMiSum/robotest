@@ -116,17 +116,6 @@ public class AiExecPrecheckServiceImpl implements AiExecPrecheckService {
         resp.setModels(enabledModels.stream()
                 .map(model -> modelOption(model, defaultModelId))
                 .toList());
-        boolean anyVision = resp.getModels().stream().anyMatch(AiExecPrecheckRespDTO.ModelOption::isImageInput);
-        if (!anyVision) {
-            return block(resp, "image_capability_required", "hard", List.of());
-        }
-        AiExecPrecheckRespDTO.ModelOption defaultOption = resp.getModels().stream()
-                .filter(AiExecPrecheckRespDTO.ModelOption::isDefault)
-                .findFirst().orElse(null);
-        if (defaultOption != null && !defaultOption.isImageInput()) {
-            return block(resp, "image_capability_required", "correctable", List.of("select_vision_model"));
-        }
-
         List<TestPlanNodeSnapshot> cases = nodeSnapshotMapper.listCaseSnapshotsByPlanId(planId);
         resp.setTotalAssociated(cases.size());
         Set<UUID> unknownCaseIds = unknownCaseIds(taskMapper.findLatestAbortedUiByPlanId(projectId, planId));

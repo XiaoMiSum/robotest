@@ -11,7 +11,6 @@ import io.github.xiaomisum.robotest.service.ai.task.core.BudgetGuard;
 import io.github.xiaomisum.robotest.service.ai.task.core.ExecutionControl;
 import io.github.xiaomisum.robotest.service.ai.task.core.ExecutionLifecycle;
 import io.github.xiaomisum.robotest.service.ai.task.core.TraceRecorder;
-import io.github.xiaomisum.robotest.service.domain.file.S3StorageService;
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerBatchSessions;
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerInstanceService;
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerObserveResult;
@@ -24,7 +23,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
-import java.io.ByteArrayInputStream;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -49,7 +47,6 @@ class UiExecutionLoopTest {
     @Mock private UiStepDecisionClient decisions;
     @Mock private UiVerdictWritebackService writeback;
     @Mock private UiActionLogRecorder actionLogs;
-    @Mock private S3StorageService storage;
     @Mock private BudgetGuard budgetGuard;
     @InjectMocks private UiExecutionLoop loop;
 
@@ -93,7 +90,6 @@ class UiExecutionLoopTest {
         when(lifecycle.terminateWithAbortMeta(any(), any(), anyInt(), anyString(), anyMap())).thenReturn(true);
         when(executionMapper.heartbeat(any(), anyInt(), anyInt(), anyInt(), any())).thenReturn(true);
         when(actionLogs.append(any())).thenReturn(1);
-        when(storage.get(anyString())).thenReturn(new ByteArrayInputStream(new byte[0]));
     }
 
     @Test
@@ -101,8 +97,14 @@ class UiExecutionLoopTest {
         when(decisions.call(eq(task), eq(execution), eq(model), eq(UiStepDecisionClient.DECISION_SCENE),
                 anyMap(), anyString(), isNull(), isNull(), any(ExecutionControl.class)))
                 .thenReturn("{\"stepDone\":true}");
+        when(decisions.verdictVariables(anyString(), anyString(), anyString()))
+                .thenAnswer(invocation -> Map.of("caseContext", invocation.getArgument(0),
+                        "evidence", invocation.getArgument(1), "hints", invocation.getArgument(2)));
         when(decisions.call(eq(task), eq(execution), eq(model), eq(UiStepDecisionClient.VERDICT_SCENE),
-                anyMap(), anyString(), isNull(), isNull(), anyList(), any(ExecutionControl.class)))
+                argThat(variables -> variables.get("evidence") != null
+                        && variables.get("evidence").contains("观察序号：1")
+                        && variables.get("evidence").contains("ai-ui/a/b.png")),
+                anyString(), isNull(), isNull(), any(ExecutionControl.class)))
                 .thenReturn("""
                         {"verdict":"pass","items":[{"expectation":"提示已发送","met":true,
                         "evidence":{"observationSeq":1,"screenshotRef":"ai-ui/a/b.png"}}]}

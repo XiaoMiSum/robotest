@@ -34,6 +34,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -216,6 +217,30 @@ class AiExecPrecheckServiceImplTest {
         assertEquals("staging", resp.getBoundEnvironmentName());
     }
 
+    @Test
+    void textOnlyModel_doesNotBlockPrecheck() {
+        stubMemberAndPlan();
+        RunnerPrecheckSnapshotDTO runner = new RunnerPrecheckSnapshotDTO();
+        runner.setAvailable(true);
+        when(runnerInstanceService.precheck(USER_ID)).thenReturn(runner);
+        FtEnvironment env = new FtEnvironment();
+        env.setId(ENV_ID);
+        env.setName("staging");
+        env.setIsDefault(true);
+        when(environmentMapper.listByProject(PROJECT_ID)).thenReturn(List.of(env));
+        when(modelMapper.selectList(any(LambdaQueryWrapperX.class))).thenReturn(List.of(textModel()));
+        when(nodeSnapshotMapper.listCaseSnapshotsByPlanId(PLAN_ID))
+                .thenReturn(List.of(caseNode(UUID.randomUUID(), "untested", 1)));
+
+        AiExecPrecheckRespDTO resp = service.precheck(PROJECT_ID, WORKSPACE_ID, PLAN_ID, USER_ID);
+
+        assertTrue(resp.isRunnable());
+        assertEquals(1, resp.getModels().size());
+        assertFalse(resp.getModels().get(0).isImageInput());
+        assertEquals(MODEL_ID, resp.getModels().get(0).getId());
+        assertNull(resp.getBlockReason());
+    }
+
     private void stubMemberAndPlan() {
         when(settingsReader.settings()).thenReturn(
                 new AiSettingsReader.AiSettings(true, MODEL_ID, 600, 2));
@@ -237,6 +262,14 @@ class AiExecPrecheckServiceImplTest {
         model.setId(MODEL_ID);
         model.setName("vision-model");
         model.setCapabilities(List.of(AiSettingsReader.CAPABILITY_VISION));
+        return model;
+    }
+
+    private static AiModelConfig textModel() {
+        AiModelConfig model = new AiModelConfig();
+        model.setId(MODEL_ID);
+        model.setName("text-model");
+        model.setCapabilities(List.of("chat"));
         return model;
     }
 
