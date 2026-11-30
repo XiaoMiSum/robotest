@@ -12,6 +12,8 @@ import type {
   AiTaskPageQuery,
   AiTaskProposalPayload,
   AiTaskType,
+  UiActionLogsQuery,
+  UiActionLogsResult,
 } from '@/types'
 import type { PageResult } from '@/types'
 
@@ -69,6 +71,14 @@ export function fetchAiTaskEvents(
   params: AiTaskEventsQuery = {},
 ): Promise<AiTaskEventsResult> {
   return get(`/ai/tasks/${taskId}/executions/${executionId}/events`, { ...params })
+}
+
+/** UI 执行动作明细分页（详设 09 §3.10）：按 seq 升序，observation 仅失败与判定行展开 */
+export function fetchAiActionLogs(
+  taskId: string,
+  params: UiActionLogsQuery = {},
+): Promise<UiActionLogsResult> {
+  return get(`/ai/tasks/${taskId}/action-logs`, { ...params })
 }
 
 /** 终止执行（详设 3.6.4）：仅 running / waiting_confirmation 可终止，否则 1000018127 */

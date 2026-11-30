@@ -42,6 +42,7 @@ export type AiTaskType =
   | 'vector_reindex'
   | 'review_case_review'
   | 'bug_draft_suggest'
+  | 'ui_execution'
 
 /** 终止原因（terminate_code / terminate_msg 响应投影，10 位错误码） */
 export interface AiTaskTerminateReason {
@@ -356,3 +357,158 @@ export type AiAssistSuggestion =
   | AiCaseGenerationSuggestion
   | AiPlanOrderSuggestion
   | AiReviewSuggestion
+
+// ==================== UI 执行批次（详设 09 §3.7–3.10 / 交互 07 §2.3–2.5） ====================
+
+/** 阻断分级由服务端 blockType 决定，前端不靠文案推断（交互 07 §2.3） */
+export type UiExecBlockType = 'hard' | 'correctable'
+
+export type UiExecBlockReason =
+  | 'ai_disabled'
+  | 'plan_not_allowed'
+  | 'ui_execution_unavailable'
+  | 'duplicate_running'
+  | 'no_runner'
+  | 'runner_busy'
+  | 'environment_required'
+  | 'no_candidate'
+  | 'image_capability_required'
+  | 'no_plan_cases'
+
+export interface UiExecModelOption {
+  id: string
+  name: string
+  isDefault: boolean
+  /** 由底座 capabilities.vision 映射，决定图像输入能力提示 */
+  imageInput: boolean
+}
+
+export interface UiExecEnvironmentOption {
+  id: string
+  name: string
+  isDefault: boolean
+}
+
+export interface UiExecCaseItem {
+  id: string
+  title: string
+  priority: string
+  documentId: string
+  lastResult: string
+  /** 目标状态未知时不得默认勾选，须先人工核实 */
+  actionOutcomeUnknown: boolean
+}
+
+export interface UiExecParams {
+  stepActionLimit: number
+  stepActionLimitMax: number
+  batchActionLimit: number
+  batchActionLimitMax: number
+  batchTokenLimit: number
+  batchCostLimit: number
+}
+
+export interface UiExecRunnerSnapshot {
+  available: boolean
+  busy: boolean
+  /** cli / desktop-hosted / null */
+  preferred: string | null
+  count: number
+  capacity: number
+  busyCount: number
+}
+
+export interface UiExecPrecheck {
+  runnable: boolean
+  blockReason: UiExecBlockReason | null
+  blockType: UiExecBlockType | null
+  correctableActions: string[]
+  snapshotRevision: string
+  scopes: string[]
+  models: UiExecModelOption[]
+  environments: UiExecEnvironmentOption[]
+  boundEnvironmentId: string | null
+  boundEnvironmentName: string | null
+  /** 历史自由文本只读回显，不参与环境实体匹配 */
+  legacyEnvironmentText: string | null
+  totalAssociated: number
+  candidateCount: number
+  cases: UiExecCaseItem[]
+  params: UiExecParams
+  runner: UiExecRunnerSnapshot
+  progress: { runningTaskId: string | null }
+}
+
+/** ui_execution 提交输入：all 不附 caseIds，selected 必须非空（详设 09 §3.8） */
+export interface UiExecSubmitInput {
+  planId: string
+  scope: 'all' | 'selected'
+  snapshotRevision: string
+  environmentId: string
+  modelId: string
+  stepActionLimit: number
+  batchActionLimit: number
+  batchTokenLimit: number
+  batchCostLimit: number
+  caseIds?: string[]
+}
+
+/** 批次进度事件（events detail.kind=ui_progress） */
+export interface UiProgressDetail {
+  kind: 'ui_progress'
+  status: string
+  nodeId: string
+  caseSort: number
+  step: number
+  stepTotal: number
+  actions: number
+  actionLimit: number
+  ok: boolean
+}
+
+/** 批次结果汇总（task.resultMeta / 终止 partialMeta） */
+export interface UiResultMeta {
+  counts: {
+    pass?: number
+    fail?: number
+    block?: number
+    skipped?: number
+    untested?: number
+    [key: string]: number | undefined
+  }
+  caseResults: Array<{ nodeId: string; title: string; result: string }>
+  budget: { actions: number; tokens: number; cost: number }
+}
+
+/** 动作明细行（ui_action_log，交互 07 §2.5；observation 仅失败与判定行展开） */
+export interface UiActionLog {
+  id: string
+  executionId: string
+  snapshotNodeId: string | null
+  caseSort: number | null
+  phase: string | null
+  seq: number | null
+  kind: string
+  action: string | null
+  targetRef: string | null
+  params: Record<string, unknown> | null
+  reasonCode: string | null
+  observationDigest: string | null
+  observation: Record<string, unknown> | null
+  screenshotRef: string | null
+  tokensIn: number | null
+  tokensOut: number | null
+  createdAt: string
+}
+
+export interface UiActionLogsQuery {
+  executionId?: string
+  snapshotNodeId?: string
+  pageNo?: number
+  pageSize?: number
+}
+
+export interface UiActionLogsResult {
+  list: UiActionLog[]
+  total: number
+}

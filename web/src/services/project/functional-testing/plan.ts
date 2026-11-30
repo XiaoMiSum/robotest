@@ -11,6 +11,7 @@ import type {
   TestPlanListItem,
   TestPlanProgress,
   TestPlanSnapshotNode,
+  UiExecPrecheck,
 } from '@/types'
 
 // ==================== 测试计划 ====================
@@ -86,4 +87,9 @@ export function deletePlan(id: string): Promise<void> {
 
 export function getPlanProgress(id: string): Promise<TestPlanProgress> {
   return get(`/project/plans/${id}/progress`)
+}
+
+/** AI 执行发起前只读预检（详设 09 §3.7）：不写库、不抢占执行端 */
+export function fetchAiExecPrecheck(planId: string): Promise<UiExecPrecheck> {
+  return get(`/project/plans/${encodeURIComponent(planId)}/ai-exec/precheck`)
 }
