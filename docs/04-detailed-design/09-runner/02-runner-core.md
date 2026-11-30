@@ -42,7 +42,7 @@ Runner **不使用数据库**（无 DB 实体，此为裁剪说明）；仅持�
 | ref 映射表 | 内存 | 每次观察重建，stale 时失效 |
 | 执行参数 | 内存 | 由 `session.start` 载荷下发（来源为所选环境 `exec_params`），Runner 不自行读库 |
 
-**配置文件**（`runner.config`，进程级、与批次无关）仅含：服务端通道地址、Runner 注册标识、`sharedKey`（仅 `cli` 模式，部署级注册密钥、非业务密钥）、日志级别、headless 开关、网络出口代理（可选）、本地缓存目录（截图临时文件，批次结束清理）。**不含任何业务数据、不含模型凭据、不含环境账号密码。** `desktop-hosted` 模式不读本文件的凭据项，`ownerToken` 由桌面版壳在拉起时以受控通道注入（不落配置文件）。
+**配置文件**（`runner.config`，进程级、与单个批次无关）仅含：服务端通道地址、Runner 注册标识、`sharedKey`（仅 `cli` 模式，部署级注册密钥、非业务密钥）、日志级别、headless 开关、网络出口代理（可选）、本地缓存目录（截图临时文件，批次结束清理），以及批次令牌验签配置 `batchTokenIssuer`（签发方）与 `batchTokenPublicKeys`（`kid → Ed25519 公钥 PEM` 信任表，见 3.3.1）。这些均为部署级配置，不绑定任何单个批次：**不含任何业务数据、不含模型凭据、不含环境账号密码。** `cli` 模式必须同时配置签发方与非空信任公钥表；`desktop-hosted` 模式不读本文件的注册凭据项，`ownerToken` 由桌面版壳在拉起时以受控通道注入（不落配置文件）。
 
 ## 3. 接口详细设计（通道协议，单一事实源）
 
@@ -145,8 +145,8 @@ Runner **不使用数据库**（无 DB 实体，此为裁剪说明）；仅持�
 
 #### 3.3.1 会话启动令牌
 
-- `batchToken` 是由服务端独立私钥签发的紧凑 JWS（`alg=EdDSA`，仅 Ed25519；`typ=robotest-runner-batch+jwt`）。头部 `kid` 只从 Runner 启动时为该 WSS 服务配置的信任公钥表中选键；拒绝未知 `kid`、其他算法、令牌内的公钥或远程取钥指示。私钥不下发，不复用 `ownerToken` 签名密钥或 `sharedKey`。轮换时先分发新公钥，再切换签发密钥，旧令牌过期后移除旧公钥。
-- 必填声明：`iss` 精确匹配 Runner 配置的签发方，`aud` 固定为 `robotest-runner-batch`，`iat`、`exp` 为整数 Unix 秒，且 `0 < exp - iat ≤ 30` 秒。Runner 允许 `iat` 最多超前本机 5 秒，达到 `exp` 即拒绝。签名和声明均有效才可使用；启动后令牌过期不替代会话租约与终止规则。
+- `batchToken` 是由服务端独立私钥签发的紧凑 JWS（`alg=EdDSA`，仅 Ed25519；`typ=robotest-runner-batch+jwt`）。头部 `kid` 只从 `runner.config.batchTokenPublicKeys` 这张启动时为该 WSS 服务配置的信任公钥表中选键；拒绝未知 `kid`、其他算法、令牌内的公钥或远程取钥指示。私钥不下发，不复用 `ownerToken` 签名密钥或 `sharedKey`。轮换时先分发新公钥，再切换签发密钥，旧令牌过期后移除旧公钥。
+- 必填声明：`iss` 精确匹配 `runner.config.batchTokenIssuer`，`aud` 固定为 `robotest-runner-batch`，`iat`、`exp` 为整数 Unix 秒，且 `0 < exp - iat ≤ 30` 秒。Runner 允许 `iat` 最多超前本机 5 秒，达到 `exp` 即拒绝。签名和声明均有效才可使用；启动后令牌过期不替代会话租约与终止规则。
 - 签名声明还包括 `runnerId`、`connectionNonce`、`sessionId`、`taskId`、`mode`、`ownerId`。Runner 对照当前已认证注册连接、启动帧和本地模式逐一校验；专属模式还要求 `ownerId` 等于注册确认中的本人 UUID，共享模式要求 `ownerId=null` 且执行配置为只读。令牌只用于启动，不授予文件、模型或业务接口权限。同一连接已消费的 `sessionId` 在令牌有效期内不得再次接受；断连丢弃注册绑定和启动状态，旧令牌因 `connectionNonce` 改变而失效。
 - 缺失、无效、过期或重放的令牌不创建会话、不回 `session.ready`，由服务端有界等待收尾。签名和其他会话绑定通过但用户归属错误时回 `OWNER_MISMATCH`，共享会话未满足只读时回 `READONLY_NOT_PROVEN`；均不回 `session.ready`。令牌、私钥和上传授权不写入任务、轨迹或日志。
 
@@ -309,6 +309,7 @@ X-Runner-Request-Id: 18dac53e-03ed-4bb3-84c5-451610c231bf
 | V1.0 | 2026-11-27 | 收敛安全与通道口径：`ownerToken` 补受众 / TTL / 一次性消费 / 撤销，`sharedKey` 明确为部署级注册密钥（可轮换可吊销）并消除“不持有长期密钥”歧义；`session.start` 移除用例正文与凭据、新增 `credential.grant` 按用例最小化授予；观察补 `tabs[]` 与密码值剔除、`screenshotRef` 统一为对象 key 并补上传授权；新增全帧导航 / 新标签 / 下载拦截与网络出口 allowlist（4.4）；`evaluate` 改为默认关闭、环境级显式开启；补租约与续期、只读模式原因码；预置动作改三态解析、失败口径改 `aborted` |
 | V1.0 | 2026-11-28 | 隔离试点：共享实例单独准入、同运维信任域 / 最小权限、须目标系统真实只读账号在 `readOnly=true` 下证明只读、写操作限隔离副本，不满足即 `error(READONLY_NOT_PROVEN)` 拒收会话（1.2、3.1、4.7）；`readOnly=true` 时 `evaluate` 强制关闭并先于 `allowEvaluate` 判定（3.2.1、3.2.4、4.1、4.7）；Runner 校验 `batchToken` 后尽快回 `session.ready`、服务端有界等待（3.1、3.2.2）；增量字段保持向后兼容、不破坏其他任务类型（6.2、6.3） |
 | V1.0 | 2026-11-29 | 定义批次协议版本与会话、观察、动作回执的关联规则（3.2、6.2）。 |
+| V1.0 | 2026-11-30 | 明确批次令牌验签配置的落点：`runner.config` 增列 `batchTokenIssuer` 与 `batchTokenPublicKeys`（2、3.3.1）。 |
 | V1.0 | 2026-11-28 | 准入事实源落到服务侧 `ai_runner_admission`（3.1、6.3），Runner 侧拒收只作兜底；截图生命周期细化为本地临时文件 `session.closed` 清理、对象按 `verdict` 30 天 / 其他 7 天保留与 24 小时孤儿清扫（4.7、6.3） |
 | V1.0 | 2026-11-28 | 首次发布 Runner 核心与通道协议 V1.0 详细设计基线。 |
 | V1.0 | 2026-11-28 | 明确握手凭据校验与首帧模式校验的时机及拒绝行为。 |

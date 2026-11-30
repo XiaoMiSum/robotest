@@ -10,6 +10,8 @@ const ALLOWED_KEYS = new Set([
   'headless',
   'proxy',
   'cacheDir',
+  'batchTokenIssuer',
+  'batchTokenPublicKeys',
 ]);
 const LOG_LEVELS = new Set(['debug', 'info', 'warn', 'error']);
 
@@ -22,6 +24,8 @@ export interface RunnerConfig {
   headless?: boolean;
   proxy?: string;
   cacheDir?: string;
+  batchTokenIssuer?: string;
+  batchTokenPublicKeys?: Record<string, string>;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -74,6 +78,25 @@ export function loadConfig(filePath: string): RunnerConfig {
   const headless = parsed['headless'];
   if (headless !== undefined && typeof headless !== 'boolean') throw new Error('headless 必须是布尔值');
 
+  const batchTokenIssuer = optionalString(parsed['batchTokenIssuer'], 'batchTokenIssuer');
+  const rawKeys = parsed['batchTokenPublicKeys'];
+  let batchTokenPublicKeys: Record<string, string> | undefined;
+  if (rawKeys !== undefined) {
+    if (!isRecord(rawKeys) || Object.keys(rawKeys).length === 0) {
+      throw new Error('batchTokenPublicKeys 必须是非空对象');
+    }
+    batchTokenPublicKeys = {};
+    for (const [kid, pem] of Object.entries(rawKeys)) {
+      if (kid.length === 0 || typeof pem !== 'string' || pem.length === 0) {
+        throw new Error('batchTokenPublicKeys 的 kid 与公钥必须是非空字符串');
+      }
+      batchTokenPublicKeys[kid] = pem;
+    }
+  }
+  if (mode === 'cli' && (batchTokenIssuer === undefined || batchTokenPublicKeys === undefined)) {
+    throw new Error('cli 模式必须配置 batchTokenIssuer 与 batchTokenPublicKeys');
+  }
+
   const config: RunnerConfig = {
     serverUrl,
     mode,
@@ -83,6 +106,8 @@ export function loadConfig(filePath: string): RunnerConfig {
     headless,
     proxy: optionalString(parsed['proxy'], 'proxy'),
     cacheDir: optionalString(parsed['cacheDir'], 'cacheDir'),
+    batchTokenIssuer,
+    batchTokenPublicKeys,
   };
   return config;
 }
