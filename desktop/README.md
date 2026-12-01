@@ -1,6 +1,6 @@
 # RoboTest Desktop（P0 安全壳与未签名测试打包）
 
-本目录交付桌面版应用壳：Electron 主进程、沙箱 preload、窄 IPC 桥、开发期本机 Vite 加载、生产期 `app://robotest` 受控协议与同一次构建的 `web/dist` 打包。已包含真实 Runner 子进程托管：`process.execPath` 受控拉起 Runner CLI，短时一次性 `ownerToken` 仅经 stdin 注入，不落配置文件、不进命令行、不写日志；桌面与 Runner 不直接交互，注册与心跳一律走服务端 WSS。
+本目录交付桌面版应用壳：Electron 主进程、沙箱 preload、窄 IPC 桥、开发期本机 Vite 加载、生产期 `app://robotest` 受控协议与同一次构建的 `web/dist` 打包。已包含真实 Runner 子进程托管：`process.execPath` 受控拉起 Runner CLI，登录态业务 `access token` 仅经 stdin 注入，不落配置文件、不进命令行、不写日志；桌面与 Runner 不直接交互，注册与心跳一律走服务端 WSS。
 
 ## 依赖决议与版本
 
@@ -29,7 +29,7 @@
 
 - 键名：`window.electronBridge`，冻结对象，由沙箱 preload 注入；只暴露以下六个方法。
 - `getRuntimeConfig()`：同步返回 `{ serverOrigin: string, publicOrigin: string }` 或 `null`（开发模式）。生产值在 preload 内 `Object.freeze` 且经过 HTTPS/origin 校验；`contextBridge` 会结构化克隆返回值，**渲染侧拿到的对象不再保持 `Object.isFrozen === true`**，请按只读值使用，不要依赖冻结标记跨 world 传递。建议按 `web/src/utils/runtimeConfig.ts` 的现状自行缓存并再次校验。
-- `getRunnerState()` / `stopRunner()` / `startRunner({ ownerToken })` / `getRunnerLogTail({ lines })`：异步返回 `{ ok, value | error }`。`startRunner` 只接受单字段非空 `ownerToken`（1–4096 字符、无控制字符），凭据只写入子进程 stdin；`getRunnerLogTail` 的 `lines` 限制 1–200，默认尾部 200 行，敏感字段显示 `***`，无导出通道。
+- `getRunnerState()` / `stopRunner()` / `startRunner({ accessToken })` / `getRunnerLogTail({ lines })`：异步返回 `{ ok, value | error }`。`startRunner` 只接受单字段非空 `accessToken`（1–4096 字符、无控制字符），凭据只写入子进程 stdin；`getRunnerLogTail` 的 `lines` 限制 1–200，默认尾部 200 行，敏感字段显示 `***`，无导出通道。
 - `subscribeRunnerState(listener)`：返回退订函数；仅 `runner:stateChanged` 通道，子进程状态经白名单事件映射后推送。
 - 未授权调用、iframe / 外页 sender、非白名单 origin、缺部署配置或启动失败分别由 `DESKTOP_FORBIDDEN_FRAME` / `DESKTOP_INVALID_PAYLOAD` / `DESKTOP_HOST_FAILURE` 拒绝，不回传内部细节。
 
@@ -42,7 +42,7 @@
 | `ROBOTEST_RUNNER_BATCH_PUBLIC_KEYS` | 批次令牌验签公钥 JSON 对象 | 键为 kid、值为 PEM 字符串；配置文件以 `0600` 写入临时目录并在退出时清理 |
 | `ROBOTEST_RUNNER_ENTRY` / 内置路径 | Runner CLI 入口 | 开发期指向 `../runner/dist/src/cli/bin.js`，打包期指向 `Resources/runner/dist/src/cli/bin.js` |
 
-`ownerToken` 由渲染进程从服务端短时端点取得后直接交给窄桥，桌面壳不持久化、不广播、不写入配置或日志；退出时先 `SIGTERM` 终止子进程，超时再 `SIGKILL`。
+业务 `access token` 由渲染进程复用当前登录态后直接交给窄桥，桌面壳不持久化、不广播、不写入配置或日志；退出时先 `SIGTERM` 终止子进程，超时再 `SIGKILL`。
 
 ## 本地命令
 
@@ -94,4 +94,4 @@ pnpm run package:test     # 未签名测试打包：--mac --arm64 --dir → dist
 - 桌面版职责与组件：`docs/04-detailed-design/03-function-testing/09-ai-ui-testing.md` §6.4
 - 本机执行端面板（原型已确认）：`docs/05-interaction-design/03-function-testing/07-workspace-ui-ai-execution.md` §2.7
 - 执行端托管协议：`docs/04-detailed-design/09-runner/02-runner-core.md` §5
-- ownerToken 签发与注入口径：`docs/04-detailed-design/03-function-testing/09-ai-ui-testing.md` §6.4
+- 业务 access token 注入口径：`docs/04-detailed-design/03-function-testing/09-ai-ui-testing.md` §6.4

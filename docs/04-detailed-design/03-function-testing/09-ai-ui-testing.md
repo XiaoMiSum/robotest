@@ -45,13 +45,13 @@
 | name | varchar(100) | NOT NULL | 环境名称，项目内非重复（忽略大小写） |
 | description | varchar(500) | NULL | 描述 |
 | is_default | boolean | NOT NULL, DEFAULT false | 项目内默认环境（发起弹窗回显优先级，项目内唯一） |
-| entry_urls | jsonb | NOT NULL, DEFAULT '[]' | `[{"name":"Web端","url":"https://..."}]`，构成 origin 白名单；`name` 环境内唯一 |
+| entry_urls | jsonb | NOT NULL, DEFAULT '[]' | `[{"name":"Web端","url":"https://..."}]`，作为导航入口与模块锚点先验；`name` 环境内唯一 |
 | accounts | jsonb | NOT NULL, DEFAULT '[]' | `[{"username":"","alias":"","password":"<密文>","role":"","note":""}]`；`alias` 环境内唯一 |
 | data_state | text | NULL | 已知数据状态说明 |
 | tips | text | NULL | 操作提示 / 已知问题 |
 | preset_mode | varchar(20) | NOT NULL, DEFAULT 'inherit' | `inherit` / `override` / `disabled`；三态预置动作 |
 | initial_actions | jsonb | NOT NULL, DEFAULT '[]' | 环境级预置动作序列；仅 `preset_mode='override'` 时生效 |
-| exec_params | jsonb | NOT NULL, DEFAULT '{}' | `{viewport:{width,height},actionTimeoutMs,allowEvaluate:false,readOnly:false}` |
+| exec_params | jsonb | NOT NULL, DEFAULT '{}' | `{viewport:{width,height},actionTimeoutMs,allowEvaluate:false,readOnly:false}`；`readOnly` 仅用于关闭 `evaluate`，不表达只读证明或破坏性动作拦截 |
 | created_at / updated_at / is_deleted | — | 公共字段 | C5 |
 
 **索引**（3 个，C9）：`idx_ft_environment_project (project_id)`（列表与隔离过滤）；`uk_ft_environment_project_name` UNIQUE `(project_id, lower(name)) WHERE is_deleted = FALSE`（名称去重由数据库兜底）；`uk_ft_environment_project_default` UNIQUE `(project_id) WHERE is_default AND is_deleted = FALSE`（项目内单默认，防并发穿透）。逻辑删除不阻塞重建。
@@ -81,7 +81,7 @@ COMMENT ON TABLE ft_environment IS '功能测试环境（AI 执行世界模型�
 COMMENT ON COLUMN ft_environment.accounts IS '账号列表，password 为密文，接口永不明文回显；alias 环境内唯一';
 COMMENT ON COLUMN ft_environment.preset_mode IS '预置动作三态：inherit 继承项目默认 / override 自定义覆盖 / disabled 禁用';
 COMMENT ON COLUMN ft_environment.initial_actions IS '环境级预置动作，仅 preset_mode=override 时生效';
-COMMENT ON COLUMN ft_environment.exec_params IS '执行参数；allowEvaluate 默认 false（环境级显式开启），readOnly 默认 false';
+COMMENT ON COLUMN ft_environment.exec_params IS '执行参数；allowEvaluate 默认 false（环境级显式开启），readOnly 默认 false（仅关闭 evaluate）';
 ```
 
 #### 2.1.2 项目级预置动作表（ft_preset_actions）
@@ -170,47 +170,15 @@ COMMENT ON COLUMN ui_action_log.screenshot_ref IS '文件域对象 key，非 fil
 COMMENT ON COLUMN ui_action_log.tokens_in IS '动作级用量明细，不参与 ai_task / ai_task_execution 汇总对账';
 ```
 
-#### 2.1.4 共享执行端只读准入表（ai_runner_admission）
+#### 2.1.4 执行端实例身份与归属
 
-| 字段 | 类型 | 约束 | 说明 |
-| ---- | ---- | ---- | ---- |
-| id | uuid | PK | 框架默认策略 |
-| runner_id | varchar(64) | NOT NULL | 共享执行端实例标识（逻辑外键 → `ai_runner_instance.runner_id`） |
-| environment_id | uuid | NOT NULL | 已验收的目标环境（逻辑外键 → `ft_environment.id`） |
-| credential_alias | varchar(100) | NOT NULL | 已验收的只读账号别名（对应 `ft_environment.accounts[].alias`） |
-| trust_domain | varchar(100) | NOT NULL | 运维信任域标识，服务端与执行端须一致 |
-| read_only_verified | boolean | NOT NULL, DEFAULT false | 运维已按目标端实际数据状态验收只读权限 |
-| verified_by | uuid | NOT NULL | 验收人 |
-| verified_at | timestamp | NOT NULL | 验收时间 |
-| expires_at | timestamp | NULL | 准入到期时间，空表示长期有效（仍受 `enabled` 控制） |
-| enabled | boolean | NOT NULL, DEFAULT true | 启停开关 |
-| created_at / updated_at / is_deleted | — | 公共字段 | C5 |
+执行端的公共 / 私有仅由 `ai_runner_instance.mode` 与 `owner_id` 表达（2.3），忙闲由 `status` / `current_task_id` / 租约派生；不设独立的准入表，也不按环境、账号或信任域限制实例可承接的批次。
 
-**索引**（2 个，C9）：`uk_ai_runner_admission_scope` UNIQUE `(runner_id, environment_id, credential_alias)` WHERE `is_deleted = FALSE`；`idx_ai_runner_admission_dispatch` `(enabled, trust_domain)` WHERE `enabled = TRUE AND is_deleted = FALSE`（分派扫描）。无物理外键，账号别名与环境变更的引用完整性由 Service 层校验。
+- `cli` 实例 `owner_id = NULL`：公共实例，进程启动即注册，**不带任何注册凭据**（免鉴权）。
+- `desktop-hosted` 实例 `owner_id = <userId>`：私有实例，桌面壳复用登录态业务 `access token` 经 stdin 注入 Runner，服务端握手验签并从 token 取 `userId` 归属（4.1）。
+- 注册身份只决定实例类型与归属，不构成任何环境 / 账号访问授权；批次可用的环境账号由提交人在批次载荷内下发（3.12）。
 
-```sql
-CREATE TABLE ai_runner_admission (
-    id                 uuid PRIMARY KEY,
-    runner_id          varchar(64) NOT NULL,
-    environment_id     uuid NOT NULL,
-    credential_alias   varchar(100) NOT NULL,
-    trust_domain       varchar(100) NOT NULL,
-    read_only_verified boolean NOT NULL DEFAULT FALSE,
-    verified_by        uuid NOT NULL,
-    verified_at        timestamp NOT NULL,
-    expires_at         timestamp NULL,
-    enabled            boolean NOT NULL DEFAULT TRUE,
-    created_at         timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at         timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    is_deleted         boolean NOT NULL DEFAULT FALSE
-);
-CREATE UNIQUE INDEX uk_ai_runner_admission_scope ON ai_runner_admission (runner_id, environment_id, credential_alias) WHERE is_deleted = FALSE;
-CREATE INDEX idx_ai_runner_admission_dispatch ON ai_runner_admission (enabled, trust_domain) WHERE enabled = TRUE AND is_deleted = FALSE;
-COMMENT ON TABLE ai_runner_admission IS '共享执行端只读准入登记（运维按环境 + 账号验收，服务端分派前校验）';
-COMMENT ON COLUMN ai_runner_admission.read_only_verified IS '以目标系统真实只读账号的数据状态验收，不从页面表现推断';
-```
-
-> 准入表是共享执行端可否分派的**唯一配置事实源**；`sharedKey` 只证明注册身份，不代表准入通过。组织内无适配准入行时该 `cli` 实例不参与分派，回退到提交人本人的 `desktop-hosted` 实例（4.1）。
+> 公共实例不限制可访问的环境与账号，也不强制只读；写操作与脚本执行的风险由目标账号自身权限与环境级 `allowEvaluate` / `readOnly` 开关承担（4.1）。这是全信任执行环境假设：执行端部署在可信网络、目标系统为测试副本属于部署前提，不是服务端准入约束。
 
 ### 2.2 既有表改造
 
@@ -233,7 +201,7 @@ COMMENT ON COLUMN ai_runner_admission.read_only_verified IS '以目标系统真�
 | id | uuid | PK | 框架默认策略 |
 | runner_id | varchar(64) | NOT NULL, UNIQUE | 实例标识（`register.ack` 下发，重连保持不变） |
 | mode | varchar(20) | NOT NULL | `desktop-hosted` / `cli` |
-| owner_id | uuid | NULL | 绑定用户；`cli` 为 NULL（共享） |
+| owner_id | uuid | NULL | 绑定用户；`cli` 公共实例为 NULL |
 | status | varchar(10) | NOT NULL, DEFAULT 'offline' | `online` / `offline`；忙闲由 `current_task_id` 与租约派生 |
 | current_task_id | uuid | NULL | 当前占用批次；空闲为 NULL |
 | lease_expires_at | timestamp | NULL | 批次租约到期时间；到期未续租由清扫回收 |
@@ -263,21 +231,21 @@ CREATE TABLE ai_runner_instance (
 CREATE UNIQUE INDEX uk_ai_runner_instance_runner ON ai_runner_instance (runner_id);
 CREATE INDEX idx_ai_runner_instance_owner ON ai_runner_instance (owner_id, status);
 CREATE INDEX idx_ai_runner_instance_lease ON ai_runner_instance (status, lease_expires_at);
-COMMENT ON TABLE ai_runner_instance IS 'AI 执行端实例注册表（cli 共享优先分派 / desktop-hosted 用户绑定兜底）';
-COMMENT ON COLUMN ai_runner_instance.owner_id IS 'desktop-hosted 绑定用户；cli 为 NULL（任意用户可用）';
+COMMENT ON TABLE ai_runner_instance IS 'AI 执行端实例注册表（cli 公共优先分派 / desktop-hosted 用户绑定兜底）';
+COMMENT ON COLUMN ai_runner_instance.owner_id IS 'desktop-hosted 绑定用户；cli 公共实例为 NULL（任意用户可用）';
 COMMENT ON COLUMN ai_runner_instance.current_task_id IS '当前占用批次；与 lease_expires_at 共同表达忙闲，空闲均为 NULL';
 COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，为后续多批次调度预留';
 ```
 
-同步更新 `server/src/main/resources/db/schema.sql` 全量基线（新增表至此共五张：`ft_environment`、`ft_preset_actions`、`ui_action_log`、`ai_runner_instance`、`ai_runner_admission`），并交付版本化迁移脚本（数据库规范 §5）：`server/src/main/resources/db/migration/V<yyyyMMddHHmmss>__ai_ui_testing.sql`，存量库按序执行、附回滚说明（6.2）。
+同步更新 `server/src/main/resources/db/schema.sql` 全量基线（新增表至此共四张：`ft_environment`、`ft_preset_actions`、`ui_action_log`、`ai_runner_instance`），并交付版本化迁移脚本（数据库规范 §5）：`server/src/main/resources/db/migration/V<yyyyMMddHHmmss>__ai_ui_testing.sql`，存量库按序执行、附回滚说明（6.2）。
 
-**归属口径**：`ai_runner_instance` 为**部署级注册表，不归属工作空间**（无 `workspace_id`、不附加数据隔离过滤）——执行端是运维侧资源，任意工作空间的批次均可分派到同一实例，可分派范围仅由 `owner_id` 决定（专属仅本人、共享任意用户）。注册时机：`desktop-hosted` 实例**用户登录成功即注册**（桌面版登录会话签发 `ownerToken`）；`cli` 实例进程启动即注册。**下线触发**（两类实例同规则）：进程主动退出（desktop-hosted 用户登出 / 关闭桌面版，cli 进程退出）→ 断连即置 `offline`；**超时未连接**（断连或 60s 心跳缺失）→ 心跳清扫置 `offline` 摘除出分派池。
+**归属口径**：`ai_runner_instance` 为**部署级注册表，不归属工作空间**（无 `workspace_id`、不附加数据隔离过滤）——执行端是运维侧资源，任意工作空间的批次均可分派到同一实例，实例类型与归属由 `mode` + `owner_id` 表达（`cli` 公共、`desktop-hosted` 私有）。注册时机：`desktop-hosted` 实例由桌面壳复用登录态业务 `access token` 注册；`cli` 实例进程启动即注册、不带注册凭据。**下线触发**（两类实例同规则）：进程主动退出（desktop-hosted 用户登出 / 关闭桌面版，cli 进程退出）→ 断连即置 `offline`；**超时未连接**（断连或 60s 心跳缺失）→ 心跳清扫置 `offline` 摘除出分派池。
 
 实例生命周期：`register` 校验通过 upsert（按 `runner_id`）并置 `online`；心跳刷新 `last_heartbeat_at`，会话中同时续租 `lease_expires_at`；断连或 60s 无心跳由心跳清扫置 `offline` 并释放租约（与批次失活落存口径同源，见 4.1）。**分派抢占**：以条件 UPDATE 原子占用——仅当 `status='online'`、`current_task_id IS NULL` 且租约为空或已过期时写入 `current_task_id` 与 `lease_expires_at`（默认 120s，心跳续租）；抢占影响 0 行视为忙。租约到期未续租：释放实例，占用批次转 `aborted` 并写 `abort_meta`，V1 不自动重派。
 
 ### 2.4 数据隔离与生命周期
 
-- 新增表中 `ft_environment`、`ft_preset_actions`、`ui_action_log` 经 `project_id` 归属项目 → 工作空间，查询层自动附加上下文过滤（沿用数据与接口设计分册 1.3）；`ai_runner_instance` 与 `ai_runner_admission` 为部署级注册表 / 准入表，不做工作空间过滤（归属口径见 2.3、2.1.4）；准入行虽引用 `environment_id`，仅作为服务端分派校验输入，环境本身的项目归属仍由批次任务上下文保证。
+- 新增表中 `ft_environment`、`ft_preset_actions`、`ui_action_log` 经 `project_id` 归属项目 → 工作空间，查询层自动附加上下文过滤（沿用数据与接口设计分册 1.3）；`ai_runner_instance` 为部署级注册表，不做工作空间过滤（归属口径见 2.3）；批次可用的环境账号由提交人在批次载荷内下发，环境本身的项目归属仍由批次任务上下文保证。
 - `ui_action_log` 为追加式，批次结束后只读；计划删除时级联删除轨迹（事务显式处理，无物理外键）。
 - 截图对象生命周期：服务端按 `docs/04-detailed-design/09-runner/02-runner-core.md` 3.3 验证独立上传授权，登记成功对象与会话、用例及待处理请求的绑定。Runner 在 `session.closed` 时清理本地临时文件；服务端在批次进入 `closed` / `aborted` 时写入清理任务，`verdict` 行引用的截图保留 30 天、其他动作截图保留 7 天，清理任务每日扫描并按保留期删除对象；失败删除重试 3 次（指数退避）后告警人工介入；无任何 `ui_action_log.screenshot_ref` 引用且创建超过 24 小时的对象按孤儿清理。计划删除时轨迹逻辑删除后仍按上述保留期回收，不立即删除证据对象。
 
@@ -385,7 +353,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 ```
 
 - **校验顺序**：项目成员校验先于资源读取；随后检查总开关、计划状态、批次执行能力、同计划重复批次、执行端、至少一个有效环境、存在可用模型（不要求图像输入能力）、计划是否有用例。批次功能未启用或服务端尚无可接管批次的执行器时，返回 `runnable=false`、`blockReason=ui_execution_unavailable`、`blockType=hard`、`correctableActions=[]`；此时不以 Runner 在线状态替代批次执行能力。预检只提示，提交以 3.8 为准。无在线执行端为 `no_runner`，在线但全忙为 `runner_busy`；模型不可用时沿用总册入口禁用提示，UI 执行不再产生 `image_capability_required`，模型选择不按 `imageInput` 限制。
-- **执行端容量提示**：尚未确定环境和所需账号时，预检中的共享容量仅表示存在有效准入记录的实例，不表示它能承载当前批次。提交事务内仍须按本批次的环境、所需账号及只读准入精确校验。
+- **执行端容量提示**：预检中的公共容量仅表示在线且空闲的 `cli` 实例数，不做环境 / 账号过滤；提交事务内按 4.1 的可用性判据抢占。
 - **阻断分级**：`blockType=hard` 表示弹窗内不可纠正（`plan_not_allowed`、`ui_execution_unavailable`、`duplicate_running`、`no_plan_cases`）；`blockType=correctable` 表示弹窗保留、按 `correctableActions` 修正后重检或手选可消除（`no_runner`、`runner_busy`、`environment_required`、`no_candidate`）。`no_plan_cases` 指计划无关联用例，`no_candidate` 指计划有用例但默认重发候选为零、允许手选。UI 执行不再产生 `image_capability_required` 阻断，模型选择不按 `imageInput` 限制或引导改选。
 - **快照版本计算**：服务端按 `plan_id` 读取 `is_deleted=false` 的用例结构节点（`is_associated=true` 且 `type ∈ {case, precondition, step, expected}`）与模块锚点节点（`ft_plan_module_snapshot` 中 `type ∈ {document, directory}` 且被上述用例引用或其祖先），对 `{id, type, title, parentId, sortOrder, documentSnapshotId, priority, isAssociated}` 与 `{id, planId, originalModuleId, parentId, name, type, sortOrder}` 分别按 `sortOrder, id` 排序后做规范化 JSON（固定键序、无空白差异），取 SHA-256 十六进制串作为 `snapshotRevision`。结果字段 `last_result / last_executor_id / last_executed_at` 不参与计算；环境选择变化不改变该版本。提交时在任务创建事务内以 `SELECT … FOR SHARE` 锁定计划行与上述快照行后重算并比较，不一致即 1000011048；`ai_task.input` 保存本次版本与冻结结构，供回放核对。
 - **说明**：`snapshotRevision` 仅校验计划中的用例结构与模块锚点，不因结果变化或改选环境而失效；实际选择的环境在提交时单独校验并冻结。无有效绑定时默认选项目默认环境；历史环境文本只读，不参与匹配。`candidateCount` 表示默认重发候选数，不限制后续手动选择。`runner.preferred` 为预检时按 4.1 选出的实例模式。`cases[].lastResult` 为 `untested` 或 `block` 且 `actionOutcomeUnknown=false` 才默认勾选；`actionOutcomeUnknown` 从本计划最近一次 `aborted` 任务的 `abort_meta.unknownCaseIds` 派生，手选提交即视为已核实，下一次批次终态后由新批次结果取代。`models[].imageInput` 由 AI 底座模型配置 `capabilities` 是否含 `vision` 映射（AI 底座 2.3、4.2），保留为兼容字段；UI 执行不据此限制选项、不产生阻断，也不影响模型调用（判定为纯文本）。
@@ -417,7 +385,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 > 示例为 `scope=selected`（携带 `caseIds`）；`scope=all` 时请求体中**不出现 `caseIds` 字段**，二者不可混用。
 
 - **input 校验**（按 `ui_execution` 分发，AI 底座 3.6.2）：`planId` 必填且属于当前项目（1000011010）；`scope` 必填，`all` 不得附 `caseIds`（范围无效或参数混用 → 1000011049），`selected` 必须附非空 `caseIds`，逐条属于当前计划（空选或计划无用例 → 1000011050；越界用例 → 1000011036）。`snapshotRevision` 缺失或事务内比较不一致 → 1000011048。`environmentId` 必须属于当前项目且至少配置一个入口（1000011037）。解析指定模型或系统默认模型后，只校验可用性（1000011044），不校验图像输入能力；1000011051 保留为存量兼容码但不再由 UI 执行触发。实际模型写入 `model_id`。步级动作数 1–200、默认 50；批次动作数 1–500、默认 500；token 和成本上限默认 3,000,000 和 50，仅允许下调（非法预算 → 1000011038）。
-- **分派准入校验**：若预选实例为共享 `cli`，服务端须在任务创建事务内查得与本次环境、冻结用例涉及的账号别名匹配且 `enabled=true`、`read_only_verified=true`、未过期的 `ai_runner_admission` 行，并确认 `trust_domain` 与实例一致；否则该实例不参与分派，回退提交人本人 `desktop-hosted` 实例，仍无候选按 1000011042 / 1000011045 处理。Runner 侧 `READONLY_NOT_PROVEN` 拒收仅作兜底，不替代服务端准入（4.1）。
+- **分派校验**：公共 `cli` 与私有 `desktop-hosted` 实例走同一套可用性判据——在线、有 batch 连接、空闲且租约可用，不做环境 / 账号 / 信任域 / 准入过滤（4.1）；无候选按 1000011042 / 1000011045 处理。公共实例可承接可写批次，写操作风险由目标账号权限承担；`evaluate` 随环境开关关闭。
 - **预算签发**：`ui_execution` 适配器声明专用预算 profile（`maxSteps = batchActionLimit + 用例数 × 10 + 预留`，`maxTokens` / `maxCost` 不低于批次上限），由 `BudgetGuard` 正常签发；批次上限与通用预算同时生效、任一先到即终止，通用预算先到视为配置异常并记录（4.6）。
 - **创建与抢占同事务**：任务行创建与 Runner 实例的条件抢占（`status='online'`、`current_task_id IS NULL`、租约空或过期 → 写入 `current_task_id` + `lease_expires_at`）在**同一数据库事务**内完成；任一步失败（校验不通过、唯一索引冲突、抢占 0 行且无候选实例）整笔回滚——不留任务行、不留实例占用。仅 `type='ui_execution'` 走此路径，不影响其他任务类型。
 - **重复发起**：提交时服务端按 `planId` 查同计划进行中批次，存在则直接拒绝（1000011043），不创建任务；数据库部分唯一索引 `uk_ai_task_ui_running_plan` 兜底并发提交（仅 `ui_execution`）。precheck 的 `progress.runningTaskId` 仅作前端提前呈现。
@@ -514,36 +482,20 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 
 - **口径**：无实例时返回 `data: null`；`status` 取自 `ai_runner_instance.status` 与心跳判定，`currentTaskId` 非空表示忙。前端轮询 5s 或由壳推送触发重查；面板不直连 Runner、不发起注册，注册由桌面版登录链路完成（4.1）。查询失败沿用交互分册的重试分支，不阻塞其他设置项。
 
-### 3.13 本机执行端注册凭据签发
-
-- **路径**：`POST /api/ai/runner-instances/owner-token`（桌面版拉起 `desktop-hosted` 子进程专用；用户身份取自登录态，不接收工作空间 / 项目上下文头，凭据不进 URL 与请求体）。
-- **响应**（只展示 `data`）：
-
-```json
-{
-  "token": "…",
-  "expiresIn": 600
-}
-```
-
-- **口径**：复用框架 JWT 签名配置签发 `ownerToken`——`sub` 为当前用户标识、`aud` 固定 `runner`、`claim.type=runner`、`claim.mode=desktop-hosted`、`jti` 为随机 UUID、`iat` 为当前时刻、`exp=iat+600s`；不携带业务权限。凭据经桌面壳的受控通道注入子进程，不落配置文件、不进命令行参数、不写日志；重连时须重新签发。用户登出时按 `owner_id` 撤销尚未消费的令牌，握手时 `jti` 一次性消费（4.1）。本接口不登记实例，仅签发凭据；实例注册仍由 `/ws/runner` 完成。
-
 ## 4. 业务逻辑设计
 
 ### 4.1 通道服务（服务端侧）
 
 - **独立通道**：新增 `RunnerWebSocketConfigurer` / `RunnerHandler` / `RunnerHandshakeInterceptor` / `RunnerConnectionRegistry`，端点 `/ws/runner`；**不复用**现有文档协作 WS 的 `/ws/documents` 配置、用户 JWT 认证拦截器、单 `MiGooWebSocketHandler` 与按用户路由（`DistributedWebSocketSessionManager`）。连接注册表按 `runner_id` 路由；V1 明确单节点部署并在多节点配置下启动失败（保护性校验），多节点粘性路由 / 跨节点转发列为升级项。
-- **握手鉴权**：Runner 在 WS 握手阶段经 `Authorization` 头提交 `ownerToken` 或 `sharedKey`。服务端建连前验证凭据并确定允许模式（ownerToken ↔ `desktop-hosted`、sharedKey ↔ `cli`），凭据校验失败直接拒绝握手；首帧声明的 `mode` 不匹配时立即关闭连接，不登记实例、不回 `register.ack`。
-  - `ownerToken`：桌面版经 3.13 的签发端点按当前登录会话换取，`aud=runner`、TTL 10 分钟、单次握手（`jti` 一次性消费）、可按用户 / jti 撤销；载荷仅含用户标识与实例模式，不承载业务权限。
-  - `sharedKey`：≥256 bit 随机密钥，仅用于实例注册、不授予业务权限，90 天轮换、泄露可即时吊销；共享实例**单独准入**、仅对接同一运维信任域内目标系统，须叠加 mTLS 或网络层准入并按最小权限配置网络出口与账号（部署选项，见 Runner 分册 3.1）。
-- **共享实例单独准入**：先做隔离试点。共享（`cli`）实例只承载 `ai_runner_admission` 中登记、同一信任域、已验收只读账号的环境；服务端分派前按 `(runner_id, environment_id, credential_alias)` 校验准入行有效（`enabled=true`、`read_only_verified=true`、`expires_at` 未过期）并要求会话 `execParams.readOnly=true`，凭据只授予已验收账号。没有适配准入行时该共享实例不参与分派，回退本人专属实例；可写用例使用专属执行端及隔离副本。`readOnly` 下强制关闭 `evaluate`（Runner 详设 3.1、4.1、4.7）。
+- **握手鉴权**：Runner 在 WS 握手阶段按模式决定是否携带凭据——`desktop-hosted` 经 `Authorization: Bearer <业务 access token>` 提交登录态 token；`cli` **不带任何凭据**（无 `Authorization` 头）即注册为公共实例。服务端建连前对带凭据者验签业务 token 并从 `sub` / `userId` 取 `ownerId`（不设 runner 专用 `aud` / `type` / TTL / `jti` 一次性约束），凭据无效直接拒绝握手；无凭据者按公共 CLI 放行。首帧声明的 `mode` 与凭据推导的允许模式不一致时立即关闭连接，不登记实例、不回 `register.ack`（带 token ↔ `desktop-hosted`，无 token ↔ `cli`）。凭据经桌面壳 stdin 注入 Runner，不落配置、不进命令行、不写日志。
+- **公共实例无准入限制**：`cli` 公共实例不限制可访问的环境与账号，也不强制只读；写操作与脚本执行的风险由目标账号权限及环境级 `allowEvaluate` / `readOnly` 开关承担（部署方须保证执行端在可信网络、目标系统为测试副本）。`readOnly` 开关仍强制关闭 `evaluate`（Runner 详设 3.1、4.1、4.7）。
 - `register`：首帧仅声明 `mode` / `protocolVersion`（可选 `runnerId` 用于重连），按 `runner_id` upsert 执行端实例（2.3）并回 `register.ack`；注册为部署级行为，不校验工作空间上下文，帧内不承载凭据。
-- **分派与原子抢占**：批次 `session.start` 前按序选择「在线且空闲」实例——① 任一在线 `cli` 共享实例（按 `last_heartbeat_at` 最新优先，须满足共享单独准入与只读证明，见上）；② 提交人本人的 `desktop-hosted` 在线实例；③ 皆无在线 → 1000011042；④ 有在线但均忙 → 1000011045，V1 不排队。选中后以条件 UPDATE 原子占用 `current_task_id` + `lease_expires_at`（默认 120s），影响 0 行则回到 ④。**抢占与任务行创建同事务**（3.8），失败整笔回滚；释放时按租约所有者条件更新（`WHERE id=:instanceId AND current_task_id=:taskId`），影响 0 行即跳过，避免误释他人租约。
-- **发起前置校验（后端强制，`POST /api/ai/tasks` 提交时）**：校验「存在在线且空闲、且通过共享单独准入的共享实例，或提交人本人的在线空闲专属实例」，否则拒绝（1000011042 / 1000011045）；Web 版与桌面版一视同仁。precheck（3.7）**只提示、不替代**本校验。
-- `session.start` 组装：确认当前 `v2` 注册连接和任务租约，按 `docs/04-detailed-design/09-runner/02-runner-core.md` 3.3 签发绑定任务、会话与连接的 `batchToken` 和独立的 `uploadGrant`；**不下发用例正文或账号凭据**；`originWhitelist` 为所选环境 `entry_urls` 的 origin 并集，`execParams` 取环境配置，附 `budgetSeq` 起始值。上传成功对象必须与当前观察或动作请求匹配后才可以引用。
-- **凭据下发（最小化）**：`session.start` 不携带凭据。用例通过 `credential.grant` 授权；批次预置通过 `initial_actions.execute.credentialGrant` 独立授权，仅向锁定的当前连接及租约授予本组引用账号，凭据在发送前从当前批次项目与环境读取，共享 Runner 逐别名复查只读准入。服务端记录授权、确认执行的引用步骤及授权范围关闭；缺少可信回执不能视为已执行。Runner 按 Runner 详设 4.6 清除组级映射。帧、凭据和异常堆栈不落日志。
+- **分派与原子抢占**：批次 `session.start` 前按序选择「在线且空闲」实例——① 任一在线 `cli` 公共实例（按 `last_heartbeat_at` 最新优先）；② 提交人本人的 `desktop-hosted` 在线实例；③ 皆无在线 → 1000011042；④ 有在线但均忙 → 1000011045，V1 不排队。两类实例均只按在线 / 连接 / 空闲 / 租约可用判断，不做环境、账号、信任域或准入过滤。选中后以条件 UPDATE 原子占用 `current_task_id` + `lease_expires_at`（默认 120s），影响 0 行则回到 ④。**抢占与任务行创建同事务**（3.8），失败整笔回滚；释放时按租约所有者条件更新（`WHERE id=:instanceId AND current_task_id=:taskId`），影响 0 行即跳过，避免误释他人租约。
+- **发起前置校验（后端强制，`POST /api/ai/tasks` 提交时）**：校验「存在在线且空闲的公共实例，或提交人本人的在线空闲专属实例」，否则拒绝（1000011042 / 1000011045）；Web 版与桌面版一视同仁。precheck（3.7）**只提示、不替代**本校验。
+- `session.start` 组装：确认当前 `v2` 注册连接和任务租约，按 `docs/04-detailed-design/09-runner/02-runner-core.md` 3.3 签发绑定任务、会话与连接的 `batchToken` 和独立的 `uploadGrant`；**不下发用例正文或账号凭据**；`execParams` 取环境配置（含 `readOnly` / `allowEvaluate`），附 `budgetSeq` 起始值；**不携带 `originWhitelist`**，Runner 不做目标 origin 白名单校验。上传成功对象必须与当前观察或动作请求匹配后才可以引用。
+- **凭据下发（最小化）**：`session.start` 不携带凭据。用例通过 `credential.grant` 授权；批次预置通过 `initial_actions.execute.credentialGrant` 独立授权，仅向锁定的当前连接及租约授予本组引用账号，凭据在发送前从当前批次项目与环境读取，不再按实例或准入复查（提交人对所选环境的访问权由任务上下文保证）。服务端记录授权、确认执行的引用步骤及授权范围关闭；缺少可信回执不能视为已执行。Runner 按 Runner 详设 4.6 清除组级映射。帧、凭据和异常堆栈不落日志。
 - **归属校验**：分派仅向目标实例的连接发送 `session.start`；`desktop-hosted` 实例绑定 `owner_id`，服务端只分派该用户批次（Runner 侧二次校验 `OWNER_MISMATCH` 兜底）；`cli` 实例接受任意用户批次；同一实例同一时刻仅一个进行中批次（容量 + 租约保证）。
-- `action.execute` 分发前完成**白名单与枚举二次校验**（15 执行原语，`done` 为服务端语义原语不下发，Runner 分册 4.1）、`budgetSeq` 分配与预算计数（**计数在服务端**，Runner 不决策预算）；`evaluate` 在环境开关关闭或 `readOnly=true` 时直接拒绝并记为动作失败（`readOnly` 下强制关闭）。
+- `action.execute` 分发前完成**动作枚举二次校验**（15 执行原语，`done` 为服务端语义原语不下发，Runner 分册 4.1；**无 origin 白名单校验**）、`budgetSeq` 分配与预算计数（**计数在服务端**，Runner 不决策预算）；`evaluate` 在环境开关关闭或 `readOnly=true` 时直接拒绝并记为动作失败（`readOnly` 下强制关闭）。
 - `action.result`：成功 → `ui_action_log` 落 `action`；失败 → 落 `action_failed` + 原因码，交步进决策循环决定重试/换路/止损；通用轨迹仅记进度 / 状态摘要事件。**仅接受终态前（`running`）的业务写回**；批次进入 `closed` / `aborted` 后迟到的 `action.result` / `initial_actions.result` / `observe.result` 一律拒收、不落库。
 - **心跳与租约**：心跳 60s 缺失 → 实例置 `offline`、释放租约、占用批次转 `aborted` 并写 `abort_meta`；会话中失活按 4.2 落存口径处理；V1 不自动重派，用户重新发起。
 - **取消与未知口径**：用户终止后**停止新动作派发**、有界等待在途动作（≤动作超时 + 宽限）；已派发但无结果的用例标 `unknown`（`precheck` 以 `actionOutcomeUnknown=true` 呈现），**不自动重试未知**；终态实例拒收迟到业务写回（见上），用户核实后可在重发时手选这些用例（3.7、3.8）。
@@ -665,7 +617,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 
 ### 5.3 发起确认弹窗（计划详情页，双端一致）
 
-**客户端形态判别**：平台为双形态——桌面版（Electron 壳包裹现有 `web/` 前端）与 Web 版，同一前端代码按运行环境判别形态（`renderer` 进程存在 Electron 全局桥即桌面版）。**[🤖 AI 执行] 按钮与本弹窗双端一致渲染**；批次进度条与执行详情（5.4）同样双端可见。发起的强制约束在服务端：**执行端可用性由 `POST /api/ai/tasks` 提交时后端校验**（4.1 发起前置校验，无在线共享或本人专属实例则拒绝 1000011042），前端显隐与禁用只是呈现策略、非安全边界；precheck（3.7）的 `runner` 快照供前端提前禁用按钮与提示，`no_runner` 分支双端行为一致。
+**客户端形态判别**：平台为双形态——桌面版（Electron 壳包裹现有 `web/` 前端）与 Web 版，同一前端代码按运行环境判别形态（`renderer` 进程存在 Electron 全局桥即桌面版）。**[🤖 AI 执行] 按钮与本弹窗双端一致渲染**；批次进度条与执行详情（5.4）同样双端可见。发起的强制约束在服务端：**执行端可用性由 `POST /api/ai/tasks` 提交时后端校验**（4.1 发起前置校验，无在线公共实例或本人专属实例则拒绝 1000011042），前端显隐与禁用只是呈现策略、非安全边界；precheck（3.7）的 `runner` 快照供前端提前禁用按钮与提示，`no_runner` 分支双端行为一致。
 
 **入口**：计划详情页操作组新增 [🤖 AI 执行]（活跃态 new/in_progress 显示；仅校验当前用户是否为当前项目成员，不新增 RBAC 权限码，入口按成员归属与业务状态呈现、不按权限码显隐；前置状态由 3.7 `runnable/blockReason` 决定，总开关关闭时按钮禁用并提示沿总册）。
 
@@ -678,13 +630,13 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 │ 执行环境 [staging ▼]（必填，回显计划绑定）  │
 │ 步级动作上限 [50]（1–200）                │
 │ 批次上限  动作 [500] · token [3,000,000] · 成本 [50] │
-│ 执行端提示：将由共享执行端执行（灰字）      │
+│ 执行端提示：将由公共执行端执行（灰字）      │
 │                        [取消] [开始执行]  │
 └──────────────────────────────────────────┘
 ```
 
 - 用例范围按 3.8 提交，树形勾选按文档分组。停批后重发时按 3.7 初始化勾选；默认候选为零时禁用发起，用户有效手选后重新启用。结果未知须先核实目标状态再手选。提交携带 `precheck.snapshotRevision`；收到 1000011048 时重新预检并要求用户确认范围。
-- 执行端提示：按 `precheck.runner.preferred` 一行灰字（`cli` →「将由共享执行端执行」/ `desktop-hosted` →「将在本机执行（桌面版）」）；`available=false`（`no_runner`）时红色提示条「无可用执行端」+ [重试]，[开始执行] 禁用（双端同规则）；`busy=true`（`runner_busy`）时黄色提示条「执行端忙，请稍后重试」+ [重试]，[开始执行] 禁用。
+- 执行端提示：按 `precheck.runner.preferred` 一行灰字（`cli` →「将由公共执行端执行」/ `desktop-hosted` →「将在本机执行（桌面版）」）；`available=false`（`no_runner`）时红色提示条「无可用执行端」+ [重试]，[开始执行] 禁用（双端同规则）；`busy=true`（`runner_busy`）时黄色提示条「执行端忙，请稍后重试」+ [重试]，[开始执行] 禁用。
 - 提交成功 → 关弹窗 → 页头出现进行中批次条（进度通道，见 5.4）；按 `blockType` 分支：`hard` 时禁用发起并给跳转 / 关闭动作（`duplicate_running` → 跳进行中批次，`plan_not_allowed` → 入口不出现，`no_plan_cases` → 提示先关联用例）；`correctable` 时保留弹窗并按 `correctableActions` 引导修正（`environment_required` 先创建 / 选择环境，`no_runner` / `runner_busy` 重试，`no_candidate` 手选用例）。绕开预检提交由服务端以 1000011043 / 1000011050 等拒绝；模型不可用时按 1000011044 处理，不再因图像能力阻断。
 - 模型不可用（1000011044）时 Toast 提示并保留弹窗，刷新模型列表。
 - 加载失败/提交失败消息提示；`runnable=false` 原因文案映射。
@@ -716,7 +668,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 
 判定回写升级使用 `server/src/main/resources/db/migration/V20261129000000__ui_verdict_writeback.sql`，在基础迁移之后、启用新版后端之前执行。`execution_id` 不回填，旧版后端仍可写入人工记录。添加可空列和创建索引需要表锁，存量大表应安排维护窗口并提前评估锁等待和扫描时长。仅在确认无需保留执行关联时才按迁移注释回滚；只移除索引和关联列，保留执行记录。
 
-1. 新增 `ft_environment`、`ft_preset_actions`、`ui_action_log`、`ai_runner_instance`、`ai_runner_admission`（2.1、2.3，含索引）；
+1. 新增 `ft_environment`、`ft_preset_actions`、`ui_action_log`、`ai_runner_instance`（2.1、2.3，含索引）；
 2. `ft_plan_execution_record` 加 `source` 列（2.2）；
 3. `ai_task` 加 `abort_meta` 列与同计划运行中批次部分唯一索引 `uk_ai_task_ui_running_plan`（2.2）；
 4. `ft_plan` 保留历史列 `environment varchar(200)` 原样，新增 `environment_id uuid` 与索引 `idx_ft_plan_environment_id`（2.2，存量历史值不改写、不回填）；
@@ -727,12 +679,12 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
    - 已有环境升级路径：存量库按版本号升序执行 `db/migration` 下全部脚本，执行记录表由框架迁移工具维护；新库直接以 `schema.sql` 初始化并登记基线版本为当前最大版本；
    - **版本比对口径**：新库全量建库结果与「上一版全量基线 + 本版全部增量脚本顺序执行」结果做结构与数据字典比对，两路必须一致；出现分叉以本版全量基线为准修正增量脚本，比对覆盖 `ft_plan`「保留历史列 + 新增列」两路一致；
    - CI 迁移测试：CI 增加「空库跑 `schema.sql` → 与「空库跑全量迁移脚本」结构比对一致」与「存量库升级后跑一遍本模块接口冒烟」两个检查项，任一处结构漂移即失败；
-8. 回滚：按迁移脚本逆序执行对应回滚说明（`DROP` 五张新表 + `DROP COLUMN source` + `DROP COLUMN abort_meta` + `DROP INDEX uk_ai_task_ui_running_plan` + `DROP INDEX idx_ft_plan_environment_id` + `DROP COLUMN ft_plan.environment_id`），**历史列 `environment` 不删不改**，应用回退后旧值原样保留、不丢数据；新功能未上线即回滚、无业务数据损失。
+8. 回滚：按迁移脚本逆序执行对应回滚说明（`DROP` 四张新表 + `DROP COLUMN source` + `DROP COLUMN abort_meta` + `DROP INDEX uk_ai_task_ui_running_plan` + `DROP INDEX idx_ft_plan_environment_id` + `DROP COLUMN ft_plan.environment_id`），**历史列 `environment` 不删不改**，应用回退后旧值原样保留、不丢数据；新功能未上线即回滚、无业务数据损失。
 
 ### 6.3 错误码与契约
 
 - `ErrorCodeConstants` 登记 1000011031–1000011051（3.11），号段 1000011031–1000011060 已同步 `docs/04-detailed-design/02-project-module.md` 6.3 号段表。
-- OpenAPI：新接口（3.1–3.8、3.10、3.12–3.13）与改造接口（3.9）均补注解与模型，`pnpm run contract:gen` 重新生成基线；前端类型由基线生成。
+- OpenAPI：新接口（3.1–3.8、3.10、3.12）与改造接口（3.9）均补注解与模型，`pnpm run contract:gen` 重新生成基线；前端类型由基线生成。
 - 任务类型 `ui_execution` 与两提示词场景登记 AI 底座详设（单一事实源联动）；场景由处理器在模型调用时传入，执行行 `promptScene` 沿用任务类型；本类型判定不生成提案，失败 / 终止只写 `abort_meta` 过程补充记录，任务详情不展示提案区。
 
 ### 6.4 依赖与组件
@@ -740,7 +692,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 - 服务端无新增依赖（复用 Spring AI 门面、任务引擎、文件域）。
 - 新增独立组件 `runner/`（Playwright），见 `docs/04-detailed-design/09-runner/02-runner-core.md` 6.1；M1 过会项。
 - 前端无新依赖（表单化步骤编辑器用 Element Plus 组件拼装）。
-- **桌面版**：Electron 壳包裹现有 `web/` 构建产物，一套代码双形态；新增顶层目录 `desktop/`（壳工程、打包配置与 Runner 子进程托管），引入 `electron` / `electron-builder` 依赖——过会项；形态判别与渲染差异见 5.3。**桌面版托管 Runner 子进程**（`desktop-hosted` 模式，随登录注册为本人专属实例、共享实例缺失时兜底分派，见 4.1；生命周期与注册协议见 Runner 分册 5）：渲染进程调用 3.13 换取短时 `ownerToken`，经窄 IPC 桥交给壳进程，由壳以受控通道注入子进程（不落配置、不进命令行、不写日志）；桌面版与 Runner 之间**只经服务端 WSS 通道交互，渲染进程不直连 Runner**，决策面仍在服务端。
+- **桌面版**：Electron 壳包裹现有 `web/` 构建产物，一套代码双形态；新增顶层目录 `desktop/`（壳工程、打包配置与 Runner 子进程托管），引入 `electron` / `electron-builder` 依赖——过会项；形态判别与渲染差异见 5.3。**桌面版托管 Runner 子进程**（`desktop-hosted` 模式，以登录态业务 `access token` 注册为本人专属实例、公共实例缺失时兜底分派，见 4.1；生命周期与注册协议见 Runner 分册 5）：渲染进程复用当前登录态业务 `access token`，经窄 IPC 桥交给壳进程，由壳以受控通道（stdin）注入子进程（不落配置、不进命令行、不写日志）；桌面版与 Runner 之间**只经服务端 WSS 通道交互，渲染进程不直连 Runner**，决策面仍在服务端。
 
 ### 6.5 开发批次建议
 
@@ -772,3 +724,4 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 | V1.0 | 2026-11-30 | 补齐截图对象 key 的签名访问端点与归属校验，新增错误码 1000011052（3.10、3.11）。 |
 | V1.0 | 2026-11-30 | 补齐桌面版注册凭据签发端点与受控注入口径：短时 `ownerToken` 由登录态换取、经壳进程注入子进程，重连重签、登出撤销（3.13、4.1、6.3–6.4）。 |
 | V1.0 | 2026-11-30 | 取消 UI 执行的图像能力前置：3.7 不产生 `image_capability_required`、`imageInput` 降为兼容字段，3.8 只校验模型可用性、1000011051 停用；4.2 判定改为纯文本且截图留证不入模，4.5 / 4.6 同步，5.3 移除改选视觉模型引导。 |
+| V1.0 | 2026-12-01 | 收敛执行端准入模型：删除 `ai_runner_admission` 准入表与按环境 / 账号 / 信任域的准入校验，公共 / 私有仅由 `mode` + `owner_id` 表达（2.1.4、2.3、3.8、4.1）；公共实例免鉴权、不强制只读，无 origin 白名单与导航拦截（3.8、4.1）；删除 `ownerToken` 签发端点，桌面壳复用登录态业务 `access token` 经 stdin 注入（4.1、6.4）；`readOnly` 仅保留关闭 `evaluate` 语义（2.1、4.1）；数据表由五张改四张（2.3、6.2）。 |

@@ -25,8 +25,8 @@
 | 桌面版 | Electron 壳包裹 `web/` 构建产物的产品形态，一套代码双形态（见概设 6.1 术语消歧） |
 | Web 版 | 浏览器访问的平台形态 |
 | 形态判别 | 前端运行时判断当前形态：存在 Electron 全局桥（`window.electronBridge`）即桌面版，否则 Web 版 |
-| desktop-hosted 实例 | 桌面版托管的执行端子进程，注册为用户绑定（仅本人批次可分派、无在线共享实例时兜底分派） |
-| cli 共享实例 | 独立部署的命令行执行端，任意用户批次均可分派 |
+| desktop-hosted 实例 | 桌面版托管的执行端子进程，复用登录态业务 access token 注册为用户绑定（仅本人批次可分派、无在线公共实例时兜底分派） |
+| cli 公共实例 | 独立部署、免鉴权注册的命令行执行端，任意用户批次均可分派 |
 | 批次 | 一次 AI 执行发起的完整执行过程，对应一个 AI 任务实例 |
 
 ### 1.4 客户端形态总口径
@@ -79,7 +79,7 @@
 
 1. **基本信息**：名称（必填，≤100 字）、描述（≤500 字）、默认标记（el-switch，项目内单默认——开启时提示「将取消其他环境的默认标记」）；
 2. **入口 URL**：条目列表（名称 + URL + 删除），[+ 添加入口]；名称供预置动作引用；
-3. **账号**：条目列表（用户名 / 别名 / 角色 / 备注 / 密码），[+ 添加账号]；密码列已保存账号显示 `●●●●●` + 「已设置」，留空 = 不修改；新账号密码必填；目标账号应为**只读账号或隔离副本**（避免执行污染真实业务数据），表单给出该提示；
+3. **账号**：条目列表（用户名 / 别名 / 角色 / 备注 / 密码），[+ 添加账号]；密码列已保存账号显示 `●●●●●` + 「已设置」，留空 = 不修改；新账号密码必填；可按部署需要选用**只读账号或隔离副本**（避免执行污染真实业务数据），表单给出该提示；
 4. **已知数据状态 / 操作提示**：多行文本域；
 5. **执行参数**：视口宽高（数字对）、动作超时秒数（默认 10）、允许执行 JS（el-switch，默认关闭）；**只读环境下 `evaluate` 原语禁用**（置灰并提示「只读环境不支持脚本执行」）。
 
@@ -133,7 +133,7 @@
 
 ### 2.3 AI 执行发起确认弹窗（计划详情页，双端一致）
 
-**入口**：计划详情页操作组 [🤖 AI 执行]，**双端一致渲染**（1.4）。显示条件（客户端判断，服务端兜底）：计划状态 new/in_progress 且通过当前项目成员校验（按成员归属与业务状态呈现，不新增 RBAC 权限码、不校验项目角色）；点击后请求 `GET …/ai-exec/precheck`，以下前置在响应回来前按钮转 loading、失败 Toast 后恢复。执行端可用性由后端在提交时强制校验（无在线共享或本人专属实例则拒绝并提示 `no_runner` 文案），前端提示与禁用只是提前呈现。
+**入口**：计划详情页操作组 [🤖 AI 执行]，**双端一致渲染**（1.4）。显示条件（客户端判断，服务端兜底）：计划状态 new/in_progress 且通过当前项目成员校验（按成员归属与业务状态呈现，不新增 RBAC 权限码、不校验项目角色）；点击后请求 `GET …/ai-exec/precheck`，以下前置在响应回来前按钮转 loading、失败 Toast 后恢复。执行端可用性由后端在提交时强制校验（无在线公共实例或本人专属实例则拒绝并提示 `no_runner` 文案），前端提示与禁用只是提前呈现。
 
 ```
 ┌─ AI 执行 ────────────────────────────────┐
@@ -154,7 +154,7 @@
 | 模型 | 下拉取 `precheck.models`，默认项为 `isDefault`；任何启用可用模型均可发起，判定基于结构化观察文本、截图仅留证不送入模型；`models[].imageInput` 为兼容字段，前端不据此限制选项或提示改选；所选模型提交为 `modelId`，服务端校验可用性后作为本批次实际执行模型 |
 | 用例范围 | 显式二选一：`scope=all`（全部，提交**不附** `caseIds`）/ `scope=selected`（仅勾选用例，`caseIds` 非空，按文档分组树形勾选取 `precheck.cases`），默认 `all`。**停批后重发**默认 `scope=selected`，预勾选 `lastResult` 为未执行 / `block` 且 `actionOutcomeUnknown=false` 的用例；默认候选为零时 [开始执行] 禁用，手动勾选其他用例后可提交；`actionOutcomeUnknown=true` 时须先核实目标状态再手动勾选 |
 | 快照版本 | `precheck` 返回 `snapshotRevision`，提交原样携带；提交期服务端比对计划当前快照版本，过期则拒绝并提示「计划已更新，请重新确认用例范围」，弹窗保留表单并重拉 `precheck` |
-| 执行端提示 | 按 `precheck.runner.preferred` 显示一行灰字（`cli` →「将由共享执行端执行」/ `desktop-hosted` →「将在本机执行（桌面版）」）；`runner.available=false`（`blockReason=no_runner`）时红色提示条「无可用执行端（共享与本机均未在线）」+ [重试] 重新 precheck（运维部署共享实例或桌面版拉起本机实例后可消除），[开始执行] 禁用；`runner.busy=true`（`blockReason=runner_busy`）时黄色提示条「执行端忙，请稍后重试」+ [重试]，[开始执行] 禁用 |
+| 执行端提示 | 按 `precheck.runner.preferred` 显示一行灰字（`cli` →「将由公共执行端执行」/ `desktop-hosted` →「将在本机执行（桌面版）」）；`runner.available=false`（`blockReason=no_runner`）时红色提示条「无可用执行端（公共与本机均未在线）」+ [重试] 重新 precheck（运维部署公共实例或桌面版拉起本机实例后可消除），[开始执行] 禁用；`runner.busy=true`（`blockReason=runner_busy`）时黄色提示条「执行端忙，请稍后重试」+ [重试]，[开始执行] 禁用 |
 | 执行环境 | 下拉取 `precheck.environments`；默认回显 `boundEnvironmentId`，环境已删或未绑定则默认选项目默认环境；列表为空时提示「请先在测试环境创建环境」并禁用 [开始执行] |
 | 步级动作上限 | 数字输入，默认 `params.stepActionLimit`（50），范围 1–200，越界前端拦截 |
 | 批次上限 | 动作数（1–500，默认 `params.batchActionLimit` 即 500）/ token / 成本三项数字输入，默认取 `params`，只允许下调；留空取默认 |
@@ -168,7 +168,7 @@
 | `plan_not_allowed`（硬） | [AI 执行] 入口不出现（前置状态校验后隐藏） |
 | `duplicate_running`（硬） | 弹窗内黄色提示条「该计划已有进行中的批次」+ [查看进行中批次] 跳转执行详情，[开始执行] 禁用；绕开预检提交由服务端拒绝（1000011043） |
 | `no_plan_cases`（硬） | 弹窗内提示「当前计划没有关联用例，请先同步用例」+ [去同步用例] 跳转计划详情，[开始执行] 禁用 |
-| `no_runner`（可纠正） | 弹窗内红色提示条「无可用执行端（共享与本机均未在线）」+ [重试] 重新 precheck；[开始执行] 禁用（见执行端提示行） |
+| `no_runner`（可纠正） | 弹窗内红色提示条「无可用执行端（公共与本机均未在线）」+ [重试] 重新 precheck；[开始执行] 禁用（见执行端提示行） |
 | `ui_execution_unavailable`（硬阻断） | 提示「批次执行暂不可用」；[开始执行] 禁用，仅提供关闭，不提示启动 Runner |
 | `runner_busy`（可纠正） | 弹窗内黄色提示条「执行端忙，请稍后重试」+ [重试] 重新 precheck；[开始执行] 禁用；绕开预检提交由服务端拒绝（1000011045） |
 | `environment_required`（可纠正） | 弹窗内提示「请先选择已配置入口 URL 的执行环境」并禁用 [开始执行]；无环境时给 [去创建环境] 跳转测试环境页 |
@@ -180,7 +180,7 @@
 
 **阻断分级口径**：`precheck.blockType` 取值 `hard` / `correctable` / `null`（`runnable=true`）。`hard` 表示弹窗内不可纠正——禁用 [开始执行]，仅给跳转 / 关闭动作（`plan_not_allowed`、`duplicate_running`、`no_plan_cases`）；`correctable` 表示保留弹窗并按 `precheck.correctableActions` 引导修正后自动重检（`no_runner`、`runner_busy`、`environment_required`、`no_candidate`）。前端以 `blockType` 决定弹窗是否保留、以 `correctableActions` 决定引导动作，不靠 `blockReason` 文案推断；服务端提交期对绕开预检的请求独立复核（1000011043 / 1000011045 / 1000011050 等），不再产生 `image_capability_required`，也不按 `imageInput` 引导改选。
 
-> 共享执行端为**另行准入**的部署能力，仅在同一运维信任域内部署与承载；准入与信任域未登记时 `cli` 实例不参与分派，前端执行端提示列不展示可用共享实例。
+> 公共执行端为免鉴权注册的部署能力，不限制可访问的环境与账号、不强制只读；执行端须部署在可信网络、目标系统为测试副本，写操作风险由目标账号权限承担。
 
 ### 2.4 执行中批次条（双端一致）
 
@@ -259,8 +259,8 @@
 | 注册中 | 🟡 + 「正在注册…」 |
 | 启动失败 | 🔴 + 失败摘要 + [重试]；Tooltip 提示查看本地日志 |
 
-- **[启动]**：面板调用服务端短时凭据签发接口，将凭据交给桌面壳拉起子进程，不展示或持久化凭据；注册失败进入启动失败态。
-- **[停止]**：二次确认「停止后本人批次将分派至共享执行端（若可用）」→ 结束子进程，状态转离线。
+- **[启动]**：面板复用当前登录态业务 access token 交给桌面壳拉起子进程，由壳经 stdin 注入；不调用实例专用凭据签发接口，不展示或持久化凭据；注册失败进入启动失败态。
+- **[停止]**：二次确认「停止后本人批次将分派至公共执行端（若可用）」→ 结束子进程，状态转离线。
 - **[查看日志]**：抽屉展示本地滚动日志尾部（默认 200 行，实时追加）；**日志经统一脱敏过滤器**（密码字段、Authorization、凭据帧内容显示 `***`），面板内无导出按钮。
 - 状态数据源：`GET /api/ai/runner-instances/mine`（桌面版专用，仅返回当前用户持有的 `desktop-hosted` 实例；无实例返回 `data: null`），字段含 `runnerId` / `mode` / `status` / `protocolVersion` / `lastHeartbeatAt` / `currentTaskId`（非空表示忙）；轮询 5s 或壳推送；面板不与 Runner 直连。
 - **状态分支**：加载中骨架；查询失败显示「状态获取失败 [重试]」不阻塞其余设置项；用户退出登录时壳自动结束子进程，面板不再可达。
@@ -276,7 +276,7 @@ sequenceDiagram
     actor U as 用户（桌面版 / Web 版）
     participant P as 计划详情页
     participant S as 服务端
-    participant R as 执行端（共享 cli 优先 / 本机 desktop-hosted 兜底）
+    participant R as 执行端（公共 cli 优先 / 本机 desktop-hosted 兜底）
     U->>P: 点击 [AI 执行]
     P->>S: GET …/ai-exec/precheck
     S-->>P: 模型 / 用例 / 环境 / 可发起性 / runner 可用性 / snapshotRevision
@@ -285,8 +285,8 @@ sequenceDiagram
     P->>S: POST /api/ai/tasks（type=ui_execution、scope、caseIds、snapshotRevision）
     S-->>P: taskId（pending）
     P->>U: 关弹窗，页头出现批次条
-    Note over S,R: 分派：共享 cli 实例优先，无在线共享时本人 desktop-hosted 实例兜底
-    S->>R: session.start（凭据 / 白名单 / 上下文）
+    Note over S,R: 分派：公共 cli 实例优先，无在线公共实例时本人 desktop-hosted 实例兜底
+    S->>R: session.start（批次令牌 / 执行参数 / 上下文）
     R-->>S: session.ready / action.result / observe.result…
     loop 每 2s（进入批次页至终态）
         P->>S: GET /api/ai/tasks/{taskId}（任务详情）
@@ -342,10 +342,8 @@ flowchart TD
 | `not_found` | 元素已不存在 |
 | `timeout` | 动作超时 |
 | `evaluate_error` | 脚本执行出错 |
-| `whitelist_violation` | 导航目标超出允许范围 |
 | `allowlist_violation` | 动作不在允许清单内 |
 | `allow_evaluate_disabled` | 该环境未开启脚本执行 |
-| `readonly_violation` | 只读模式下识别到破坏性动作 |
 | `budget_seq_mismatch` | 执行序号异常（请联系管理员） |
 | 其他 | 显示原始码 + tooltip「未知原因码，请升级客户端」 |
 
@@ -395,3 +393,4 @@ flowchart TD
 | V1.0 | 2026-11-29 | 补充批次执行暂不可用的硬阻断提示（2.3）。 |
 | V1.0 | 2026-11-29 | 定义预置 `select` 的必填选项值与历史配置补填交互（2.2）。 |
 | V1.0 | 2026-11-30 | 明确本机执行端 [启动] 的凭据换取与壳注入交互：短时凭据由面板调用服务端签发接口取得并交给壳，不在界面展示或持久化（2.7）。 |
+| V1.0 | 2026-12-01 | 执行端提示改为公共 / 专属实例口径：公共 CLI 免鉴权、桌面壳复用登录态业务 access token，取消准入 / 信任域与目标 origin 白名单提示；[停止] 文案与原因码表同步收窄（1.3、2.3、2.7、3.1、4.2）。 |

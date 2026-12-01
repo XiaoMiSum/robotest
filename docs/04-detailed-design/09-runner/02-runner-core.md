@@ -16,8 +16,8 @@
 
 - 对应概设 `docs/02-high-level-design/03-function-testing/03-hld-ai-ui-testing.md` 第 2.1（总体架构与两条通道）、4.4（观察采集）、4.5（动作原语）、4.7（三层重试与执行 JS 护栏）、4.8（会话与凭据）、4.9（预置动作）节。
 - 职责切分：**决策、判定、预算计数、落库全部在服务端**（服务侧分册）；本文只覆盖 Runner 侧的执行、观察、上报与本地护栏。Runner 不决策、不判定、不持有模型凭据与业务长期密钥。
-- **隔离试点口径**：共享（`cli`）实例单独准入、仅对接与服务侧同一运维信任域内的目标系统，按最小权限配置；共享批次**仅证明只读**——目标系统须提供真实只读账号，以 `exec_params.readOnly=true` 发起并由该账号完成全部动作；写操作只能在隔离副本上进行，禁止共享实例对生产目标执行写路径。不满足条件的共享实例不得分派批次（准入与分派规则见服务侧分册 4.1）。`readOnly=true` 下 `evaluate` 强制关闭（3.2.1、4.1、4.7）。本节约束只作用于 UI 执行批次，不改变 Runner 核心对其他任务类型的既有协议语义。
-- **密钥边界**：Runner 仅持有「实例注册凭据」——`desktop-hosted` 为短时一次性 `ownerToken`，`cli` 为部署级 `sharedKey`。两者都不是业务密钥：不授予任何业务数据访问权，仅用于证明实例身份；`sharedKey` 可 90 天轮换、可即时吊销，泄露不影响业务数据（仅需吊销并重新部署）。业务凭据（环境账号密码）不在 Runner 持久化，按用例短时授予、内存持有、即时清零（见 3.2.1、4.4）。
+- **实例边界**：公共 / 私有仅由 `mode` + `owner_id` 表达（`cli` 无归属、公共实例免鉴权注册；`desktop-hosted` 绑定用户），不设独立准入表，也不按环境、账号或信任域限制实例可承接的批次。公共实例不强制只读，写操作风险由目标账号权限与环境级开关承担；`readOnly=true` 下 `evaluate` 强制关闭（3.2.1、4.1、4.7）。这是全信任执行环境假设：执行端部署在可信网络、目标系统为测试副本属于部署前提，不是服务端准入约束。本节约束只作用于 UI 执行批次，不改变 Runner 核心对其他任务类型的既有协议语义。
+- **凭据边界**：Runner 不持有实例注册凭据——`cli` 握手不带任何凭据；`desktop-hosted` 仅持有桌面壳经 stdin 注入的登录态业务 `access token`，用于握手验签与取 `userId` 归属，不作为实例专用长期密钥。业务凭据（环境账号密码）不在 Runner 持久化，按用例短时授予、内存持有、即时清零（见 3.2.1、4.4）。批次令牌（`batchToken`）与上传授权（`uploadGrant`）为服务端签发、单批次有效的独立凭据，与业务 `access token` 签名体系隔离。
 - 对应需求 `docs/01-requirements/03-function-testing/03-srs-ai-ui-testing.md` 的 2.3（系统边界）、3.4（动作原语）、3.5（观察与证据）、3.8（凭据安全）。
 
 ### 1.3 定义与缩写
@@ -42,25 +42,25 @@ Runner **不使用数据库**（无 DB 实体，此为裁剪说明）；仅持�
 | ref 映射表 | 内存 | 每次观察重建，stale 时失效 |
 | 执行参数 | 内存 | 由 `session.start` 载荷下发（来源为所选环境 `exec_params`），Runner 不自行读库 |
 
-**配置文件**（`runner.config`，进程级、与单个批次无关）仅含：服务端通道地址、Runner 注册标识、`sharedKey`（仅 `cli` 模式，部署级注册密钥、非业务密钥）、日志级别、headless 开关、网络出口代理（可选）、本地缓存目录（截图临时文件，批次结束清理），以及批次令牌验签配置 `batchTokenIssuer`（签发方）与 `batchTokenPublicKeys`（`kid → Ed25519 公钥 PEM` 信任表，见 3.3.1）。这些均为部署级配置，不绑定任何单个批次：**不含任何业务数据、不含模型凭据、不含环境账号密码。** `cli` 模式必须同时配置签发方与非空信任公钥表；`desktop-hosted` 模式不读本文件的注册凭据项，`ownerToken` 由桌面版壳按功能测试分册 3.13 经登录态换取后以受控通道注入（不落配置文件、不进命令行参数、不写日志），批次令牌验签公钥由壳生成的进程级配置提供。
+**配置文件**（`runner.config`，进程级、与单个批次无关）仅含：服务端通道地址、Runner 注册标识、日志级别、headless 开关、网络出口代理（可选）、本地缓存目录（截图临时文件，批次结束清理），以及批次令牌验签配置 `batchTokenIssuer`（签发方）与 `batchTokenPublicKeys`（`kid → Ed25519 公钥 PEM` 信任表，见 3.3.1）。这些均为部署级配置，不绑定任何单个批次：**不含任何业务数据、不含模型凭据、不含环境账号密码、不含实例注册凭据。** `cli` 模式必须同时配置签发方与非空信任公钥表；`desktop-hosted` 模式的业务 `access token` 由桌面壳经 stdin 受控注入（不落配置文件、不进命令行参数、不写日志），批次令牌验签公钥由壳生成的进程级配置提供。
 
 ## 3. 接口详细设计（通道协议，单一事实源）
 
 ### 3.1 连接与鉴权
 
 - **方向**：Runner 出站连接 `wss://{server}/ws/runner`（服务端不反向寻址 Runner，此为多实例可扩展的架构前提，概设 2.1）。连接为**长连接注册态**：握手完成即注册为执行端实例，空闲时保活，被分派批次时进入会话态。
-- **握手鉴权（连接建立前）**：Runner 在 WS 握手请求经 `Authorization` 头提交凭据，服务端在建连前完成验签；Runner 为部署级非浏览器客户端，不走 Ticket、不携带工作空间 / 项目上下文，沿用平台「握手即鉴权、不得先建连后补鉴权」的不变式（见 `docs/04-detailed-design/03-realtime-websocket.md` 3.2）：
-  - `ownerToken`：桌面版按功能测试分册 3.13 经登录态换取，载荷 `{ sub: 用户标识, aud: "runner", mode: "desktop-hosted", jti, iat, exp }`；**受众固定为 `runner`**（不可用于业务 API），**TTL 10 分钟**，`jti` 一次性消费（重连需壳重新签发），支持按用户 / 按会话撤销（登出即撤销未消费令牌）；验签通过后实例登记为**用户绑定实例**（`owner_id` = 令牌所属用户）；
-  - `sharedKey`：CLI 部署级注册密钥，≥256 bit 随机、`runner.config` 配置、**90 天轮换**、可即时吊销（吊销后新握手全部失败，已建连接在下一次心跳被拒并断开）；校验通过后登记为**共享实例**（`owner_id = NULL`）。共享实例**单独准入**、仅对接与服务侧同一运维信任域内的目标系统，须叠加 mTLS 或网络层准入并按最小权限配置网络出口与账号；准入由部署方维护，注册凭据校验**不等于**准入通过，未准入实例即使持有有效 `sharedKey` 也不得分派批次（1.2）。
-  - 服务端在握手时验证凭据并确定允许的模式（ownerToken ↔ `desktop-hosted`、sharedKey ↔ `cli`）。凭据校验失败直接拒绝握手，不回 `error` 帧；握手成功后，首帧声明的 `mode` 与允许模式不符时立即关闭连接，不登记实例、不回 `register.ack`。
-  - **审计**：握手成功 / 失败、令牌消费、`sharedKey` 吊销均记部署级审计日志（不含令牌原文）。
+- **握手鉴权（连接建立前）**：Runner 按模式决定是否携带凭据，服务端在建连前完成处理；Runner 为部署级非浏览器客户端，不走 Ticket、不携带工作空间 / 项目上下文，沿用平台「握手即鉴权、不得先建连后补鉴权」的不变式（见 `docs/04-detailed-design/03-realtime-websocket.md` 3.2）：
+  - `desktop-hosted`：桌面壳复用当前登录态业务 `access token`，经窄 IPC 桥由壳以 stdin 注入 Runner，握手时经 `Authorization: Bearer <access token>` 提交；服务端验签业务 token 并从 `sub` / `userId` 取 `owner_id`，不设 runner 专用 `aud` / `type` / TTL / `jti` 一次性约束。验签失败直接拒绝握手；通过后登记为**用户绑定实例**。
+  - `cli`：公共实例**不带任何凭据**（无 `Authorization` 头），服务端直接放行并登记为**公共实例**（`owner_id = NULL`）。
+  - 服务端根据是否携带有效 token 确定允许的模式（带有效 token ↔ `desktop-hosted`，无 token ↔ `cli`）；首帧声明的 `mode` 与允许模式不符时立即关闭连接，不登记实例、不回 `register.ack`。
+  - **审计**：握手成功 / 失败记部署级审计日志（不含令牌原文）。
 - **首帧身份声明**：握手成功后 Runner→服务端首帧仍为 `register`，载荷 `{ mode, protocolVersion, runnerId? }`（`runnerId` 仅重连复用时带），按 `runner_id` upsert 实例并回 `register.ack`；**帧内不再承载任何凭据**。
-- **批次分派**：批次开始时由**服务端**按分派规则选择在线且空闲实例（规则见服务侧分册），被选中实例收到 `session.start`（内含 `batchToken`，Runner 校验其为本批次签发即接受）；**desktop-hosted 实例只接受 `owner_id` = 本人所属用户的批次**，收到他人批次以 `error(code=OWNER_MISMATCH)` 拒收；cli 共享实例接受任意用户批次，但**批次间使用隔离浏览器上下文**、不保留页面 / Cookie / 凭据 / 本地存储。
-- **共享只读准入**：运维按 `(runner_id, environment_id, credential_alias)` 在服务侧 `ai_runner_admission` 登记只读验收结果（同一信任域、真实只读账号、有效期与启停）；服务端仅向存在有效准入行的共享实例分派符合条件的批次，并限制凭据授权到已验收账号。共享 Runner 在 `session.start` 校验服务端会话授权及 `execParams.readOnly=true`，不从页面表现推断账号权限；不满足即以 `error(code=READONLY_NOT_PROVEN)` 拒收会话（服务端释放租约、终止批次，V1 不自动重派）。`readOnly=true` 下 `evaluate` 强制关闭（4.1、4.7）；可写用例由专属执行端在隔离副本执行。
+- **批次分派**：批次开始时由**服务端**按分派规则选择在线且空闲实例（规则见服务侧分册），被选中实例收到 `session.start`（内含 `batchToken`，Runner 校验其为本批次签发即接受）；**desktop-hosted 实例只接受 `owner_id` = 本人所属用户的批次**，收到他人批次以 `error(code=OWNER_MISMATCH)` 拒收；`cli` 公共实例接受任意用户批次，不做环境 / 账号 / 信任域 / 准入过滤，也不强制只读。两类实例**批次间均使用隔离浏览器上下文**、不保留页面 / Cookie / 凭据 / 本地存储。
+- **脚本执行护栏**：`readOnly=true` 或 `allowEvaluate=false` 时 `evaluate` 强制关闭（4.1、4.7）；这是环境级开关语义，不构成只读账号证明或破坏性动作检测。批次令牌验签仅校验授权归属（`OWNER_MISMATCH`），无只读证明拒绝分支。
 - **握手就绪**：Runner 校验 `batchToken` 与归属通过后**尽快回 `session.ready`**；服务端有界等待 ready（≤10s），超时 / 拒收 / 断连即终止批次并按租约所有者条件释放实例（服务侧分册 3.8），Runner 侧同步清会话状态。
 - **租约**：`session.start` 携带 `leaseTtlSec`（默认 120s），Runner 在会话期间通过心跳续租；服务端租约到期未续租即回收实例并终止批次（V1 不自动重派）。
 - **心跳**：Runner 每 15s 发 `heartbeat`（空闲时仅 `runnerId` 与状态，会话中含当前用例/步骤/动作序号，供服务端分派判断、进度展示、租约续期与失活判定）；服务端 60s 未收到心跳判定实例失活并从分派池摘除、释放租约，会话中失活按任务失败落存口径处理（总册 1.5）。
-- **重连**：断线后 Runner 以指数退避（1s 起、上限 30s）重新发起带凭据的握手，握手成功后以原 `runnerId` 重新 `register`（会话中断时以任务失败落存口径处理，不跨连接续跑批次）。
+- **重连**：断线后 Runner 以指数退避（1s 起、上限 30s）重新发起握手——`desktop-hosted` 由壳重新注入业务 `access token`，`cli` 无凭据重连；握手成功后以原 `runnerId` 重新 `register`（会话中断时以任务失败落存口径处理，不跨连接续跑批次）。
 - **帧格式**：文本帧 JSON，`{ "type": string, "payload": object, "ts": ISO-8601 UTC }`；二进制数据（截图）不经本通道，走文件域上传后以 `screenshot_ref` 引用。
 
 ### 3.2 帧清单
@@ -75,7 +75,7 @@ Runner **不使用数据库**（无 DB 实体，此为裁剪说明）；仅持�
 | ---- | ---- | ---- |
 | `register.ack` | `runnerId`、`owner`（`owner_id` 或 null 摘要）、`protocolVersion`、`connectionNonce`（仅 `v2`，每次注册生成的新 UUID） | 注册确认；`connectionNonce` 用于会话启动令牌绑定，重连不得复用 |
 | `error` | `code`（`PROTOCOL_VERSION` / `WS_PROTOCOL_INVALID`）、`message`（已脱敏） | 建连后报告注册版本不兼容或控制帧无效；与 3.2.2 的 Runner 上报错误方向不同。握手鉴权失败不发送此帧。 |
-| `session.start` | `taskId`（任务 UUID）、`batchToken`（会话启动授权，见 3.3）、`leaseTtlSec`（租约时长）、`caseCount`（本批次用例数）、`originWhitelist`（入口 URL origin 并集）、`execParams`（viewport / 动作超时 / `allowEvaluate` / `readOnly`）、`uploadGrant`（独立截图上传授权，见 3.3）、`budgetSeq` | 批次开始；**不携带用例正文或账号凭据**；Runner 校验签名、授权归属与执行约束后回 `session.ready`；`execParams.readOnly=true` 时 `allowEvaluate` 强制视为 false，Runner 二次校验并拒收 evaluate |
+| `session.start` | `taskId`（任务 UUID）、`batchToken`（会话启动授权，见 3.3）、`leaseTtlSec`（租约时长）、`caseCount`（本批次用例数）、`execParams`（viewport / 动作超时 / `allowEvaluate` / `readOnly`）、`uploadGrant`（独立截图上传授权，见 3.3）、`budgetSeq` | 批次开始；**不携带用例正文或账号凭据**，**不携带 `originWhitelist`**；Runner 校验签名、授权归属与执行参数后回 `session.ready`；`execParams.readOnly=true` 时 `allowEvaluate` 强制视为 false，Runner 二次校验并拒收 evaluate |
 | `credential.grant` | `caseId`、`expiresAt`（≤10 分钟）、`credentials`（当前用例引用账号的 `别名 → 明文密码` 映射） | 按用例最小化授予凭据；用例切换或到期由 Runner 清零，服务端同步记授权 / 使用 / 撤销审计。**帧内容不落日志、不进异常堆栈** |
 | `initial_actions.execute` | `steps`（解析后的确定性原语序列）、`presetSource`（`project` / `environment`）、`credentialGrant?`（`expiresAt`、`credentials`） | 预置动作直跑；授权随同一请求下发，仅作用于该组，不带 `caseId` |
 | `action.execute` | `action`（15 执行原语枚举）、`params`（ref / 文本 / 占位符原文 / JS 源码 / 键名 / 秒数…）、`budgetSeq`（服务端预算序号，回传时原样带回供对账） | 单动作下发；一个 `action.execute` 对应一次预算计数 |
@@ -87,7 +87,7 @@ Runner **不使用数据库**（无 DB 实体，此为裁剪说明）；仅持�
 | 帧 | 载荷要点 | 说明 |
 | ---- | ---- | ---- |
 | `register` | `mode`（`desktop-hosted` / `cli`）、`protocolVersion`、`runnerId?`（重连复用） | 握手成功后的首帧身份声明，凭据不进帧载荷 |
-| `session.ready` | `resolved`（解析后的入口/账号摘要，不含密码） | 会话就绪（凭据与白名单校验通过） |
+| `session.ready` | `resolved`（解析后的入口/账号摘要，不含密码） | 会话就绪（凭据、授权归属与执行参数校验通过，无 origin 白名单校验） |
 | `initial_actions.result` | `ok`、`stepResults[]`、`failedStep?`、`reasonCode?`、`observation?` | 整组只回一帧；逐步结果和失败位置见 4.6。`ok=false` → 批次置 `aborted`，不烧 AI 预算（概设 4.9） |
 | `action.result` | `budgetSeq`、`ok`、`observation`（成功时）、`reasonCode`（失败时）、`stale`（ref 是否失效）、`screenshotRef?` | 单动作结果；失败时 `observation` 为**带原因码的失败观察**（元素表 + 语义摘要） |
 | `observe.result` | `requestId`、`observation`、`screenshotRef?` | 观察回传 |
@@ -133,22 +133,20 @@ Runner **不使用数据库**（无 DB 实体，此为裁剪说明）；仅持�
 | `not_found` | ref 对应元素已不存在 | 重观察 |
 | `timeout` | 动作超时 | 重试或止损 |
 | `evaluate_error` | JS 执行报错 | 换路或判阻塞 |
-| `whitelist_violation` | 导航目标不在 origin 白名单 | 阻断并结束会话，服务端按越界处理 |
 | `allowlist_violation` | 原语不在白名单 | 拒收（协议级防御） |
 | `allow_evaluate_disabled` | 环境开关关闭仍下发 evaluate | 拒收 |
-| `readonly_violation` | 只读模式下识别到破坏性动作 | 阻断并结束会话，服务端判阻塞 |
 | `budget_seq_mismatch` | 预算序号对账失败 | 服务端以本地预算为准并记录异常 |
 
-> 原因码表只在此登记；服务端的重试、换路、止损决策逻辑见服务侧分册，Runner 不做任何决策。`readOnly=true` 时下发 `evaluate` 一律回 `allow_evaluate_disabled`（强制关闭）；识别到破坏性动作（非 evaluate）回 `readonly_violation` 并结束会话，二者按失败来源区分。
+> 原因码表只在此登记；服务端的重试、换路、止损决策逻辑见服务侧分册，Runner 不做任何决策。`readOnly=true` 或 `allowEvaluate=false` 时下发 `evaluate` 一律回 `allow_evaluate_disabled`（强制关闭）。无 origin 白名单校验与破坏性动作检测原因码。
 
 ### 3.3 会话启动与截图上传授权
 
 #### 3.3.1 会话启动令牌
 
-- `batchToken` 是由服务端独立私钥签发的紧凑 JWS（`alg=EdDSA`，仅 Ed25519；`typ=robotest-runner-batch+jwt`）。头部 `kid` 只从 `runner.config.batchTokenPublicKeys` 这张启动时为该 WSS 服务配置的信任公钥表中选键；拒绝未知 `kid`、其他算法、令牌内的公钥或远程取钥指示。私钥不下发，不复用 `ownerToken` 签名密钥或 `sharedKey`。轮换时先分发新公钥，再切换签发密钥，旧令牌过期后移除旧公钥。
+- `batchToken` 是由服务端独立私钥签发的紧凑 JWS（`alg=EdDSA`，仅 Ed25519；`typ=robotest-runner-batch+jwt`）。头部 `kid` 只从 `runner.config.batchTokenPublicKeys` 这张启动时为该 WSS 服务配置的信任公钥表中选键；拒绝未知 `kid`、其他算法、令牌内的公钥或远程取钥指示。私钥不下发，与登录态业务 `access token` 签名体系隔离。轮换时先分发新公钥，再切换签发密钥，旧令牌过期后移除旧公钥。
 - 必填声明：`iss` 精确匹配 `runner.config.batchTokenIssuer`，`aud` 固定为 `robotest-runner-batch`，`iat`、`exp` 为整数 Unix 秒，且 `0 < exp - iat ≤ 30` 秒。Runner 允许 `iat` 最多超前本机 5 秒，达到 `exp` 即拒绝。签名和声明均有效才可使用；启动后令牌过期不替代会话租约与终止规则。
-- 签名声明还包括 `runnerId`、`connectionNonce`、`sessionId`、`taskId`、`mode`、`ownerId`。Runner 对照当前已认证注册连接、启动帧和本地模式逐一校验；专属模式还要求 `ownerId` 等于注册确认中的本人 UUID，共享模式要求 `ownerId=null` 且执行配置为只读。令牌只用于启动，不授予文件、模型或业务接口权限。同一连接已消费的 `sessionId` 在令牌有效期内不得再次接受；断连丢弃注册绑定和启动状态，旧令牌因 `connectionNonce` 改变而失效。
-- 缺失、无效、过期或重放的令牌不创建会话、不回 `session.ready`，由服务端有界等待收尾。签名和其他会话绑定通过但用户归属错误时回 `OWNER_MISMATCH`，共享会话未满足只读时回 `READONLY_NOT_PROVEN`；均不回 `session.ready`。令牌、私钥和上传授权不写入任务、轨迹或日志。
+- 签名声明还包括 `runnerId`、`connectionNonce`、`sessionId`、`taskId`、`mode`、`ownerId`。Runner 对照当前已认证注册连接、启动帧和本地模式逐一校验；专属模式还要求 `ownerId` 等于注册确认中的本人 UUID，公共 `cli` 模式要求 `ownerId=null`（不再要求执行配置为只读）。令牌只用于启动，不授予文件、模型或业务接口权限。同一连接已消费的 `sessionId` 在令牌有效期内不得再次接受；断连丢弃注册绑定和启动状态，旧令牌因 `connectionNonce` 改变而失效。
+- 缺失、无效、过期或重放的令牌不创建会话、不回 `session.ready`，由服务端有界等待收尾。签名和其他会话绑定通过但用户归属错误时回 `OWNER_MISMATCH`；不回 `session.ready`。令牌、私钥和上传授权不写入任务、轨迹或日志。
 
 #### 3.3.2 截图上传授权
 
@@ -180,7 +178,7 @@ X-Runner-Request-Id: 18dac53e-03ed-4bb3-84c5-451610c231bf
 
 | 原语 | Runner 执行语义 | 本地护栏（双侧校验中的 Runner 侧） |
 | ---- | ---- | ---- |
-| `navigate` | 打开 URL | 目标 origin 必须在 `originWhitelist`，否则 `whitelist_violation` 并结束会话 |
+| `navigate` | 打开 URL | 不做目标 origin 白名单校验（无 `originWhitelist`） |
 | `back` / `switch_tab` / `close_tab` | 浏览器历史 / 标签切换与关闭 | 标签数为 1 时 `close_tab` 回失败（不崩会话）；`switch_tab` 以 `handle` 定位 |
 | `click` | 按 ref 点击（先机械等待可点） | ref stale → `not_found` |
 | `fill` | 按 ref 填充；**参数中密码位置为占位符，Runner 用内存凭据映射本地替换后注入**，回传与留痕均为占位符原文 | 替换后明文不回传、不落日志 |
@@ -191,7 +189,7 @@ X-Runner-Request-Id: 18dac53e-03ed-4bb3-84c5-451610c231bf
 | `wait` | 等待 ≤10s（服务端已校验，Runner 二次校验） | >10s 拒收 |
 | `screenshot` | 截图上传文件域，回 `screenshotRef` | — |
 | `dialog` | accept / dismiss 原生弹窗 | 无弹窗时回 `no_response` |
-| `evaluate` | 主 frame 执行 JS，结果序列化截断（≤64KB）回传 | **五道本地校验**：`readOnly` 开关（**`readOnly=true` 时 evaluate 强制关闭，先于 `allowEvaluate` 判定**）→ `allowEvaluate` 开关（**默认关闭，环境级显式开启**）→ origin 白名单 → 源码逐字进轨迹回传（不可关闭）→ 仅接受服务端下发（Runner 无任何人机输入入口）；`readOnly=true` 或开关关闭时拒收并回 `allow_evaluate_disabled` |
+| `evaluate` | 主 frame 执行 JS，结果序列化截断（≤64KB）回传 | **四道本地校验**：`readOnly` 开关（**`readOnly=true` 时 evaluate 强制关闭，先于 `allowEvaluate` 判定**）→ `allowEvaluate` 开关（**默认关闭，环境级显式开启**）→ 源码逐字进轨迹回传（不可关闭）→ 仅接受服务端下发（Runner 无任何人机输入入口）；`readOnly=true` 或开关关闭时拒收并回 `allow_evaluate_disabled`；无 origin 白名单校验 |
 | `done` | **不存在于 Runner**——`done` 由服务端消费模型输出后转为 `session.end`，Runner 侧不实现该原语 | 概设清单共 16 项，对 Runner 而言为 15 执行 + 1 服务端语义，见下方说明 |
 
 > **`done` 口径**：概设 4.5 的第 16 原语「提交判定」是**模型与服务端之间的控制原语**（循环出口），不产生下发帧；通道协议的 `action.execute.action` 枚举因此为 15 个执行原语。该拆分不改变动作白名单语义——白名单校验发生在服务端组包前，Runner 二次校验的是其可执行的 15 个。
@@ -213,12 +211,11 @@ X-Runner-Request-Id: 18dac53e-03ed-4bb3-84c5-451610c231bf
 
 > 定位纪律：AI 决策只用 ref，Runner 执行也只接受 ref（预置动作通道除外，见 4.6）；**不提供 CSS / 文本语义定位兜底**（概设 4.4）。
 
-### 4.4 导航与网络出口拦截（全帧）
+### 4.4 导航与下载拦截
 
-* **全帧导航拦截**：Runner 监听主 frame 与所有子 frame 的导航事件（含 `frameNavigated`、`requestWillBeSent` 的 document 类型、表单提交、`window.open` 新标签），目标 origin 不在 `originWhitelist` 即阻断并结束会话（`whitelist_violation`），不限于 `navigate` 动作。
-* **新标签 / 弹窗**：`window.open` 与 `target=_blank` 产生的新标签页先做 origin 校验，越界即关闭并阻断；合规新标签进入 `tabs` 列表供 AI 通过 `handle` 切换。
+* **导航**：`navigate`、`back`、`switch_tab` 按动作语义执行，不做目标 origin 白名单校验；`window.open` / `target=_blank` 产生的新标签页进入 `tabs` 列表供 AI 通过 `handle` 切换。
 * **下载拦截**：所有下载请求一律拦截（V1 不支持文件下载，依赖下载的用例按阻塞处理），不写本地磁盘。
-* **网络出口 allowlist**：浏览器上下文配置出口代理，按 `originWhitelist` 做域名级放行；白名单外请求直接失败（`net::ERR_BLOCKED_BY_CLIENT` 语义），避免被测页面外联任意地址。共享实例的网络出口由部署方统一配置。
+* **网络出口**：由部署方按运行环境统一配置代理，Runner 不按批次做域名级放行 / 阻断；浏览器仅受目标环境自身网络策略约束。
 
 ### 4.5 会话与登录
 
@@ -228,7 +225,7 @@ X-Runner-Request-Id: 18dac53e-03ed-4bb3-84c5-451610c231bf
 
 ### 4.6 预置动作执行（确定性通道）
 
-* `initial_actions.execute` 的 `steps` 由**服务端**完成三态解析（环境 `override` → 本环境序列；`disabled` → 不下发；`inherit` → 项目级序列，概设 4.9）与引用解析（entryName → 当前环境 URL、accountAlias → 当前环境凭据）后下发，Runner 收到的是**已解析、已过白名单校验**的确定性序列。
+* `initial_actions.execute` 的 `steps` 由**服务端**完成三态解析（环境 `override` → 本环境序列；`disabled` → 不下发；`inherit` → 项目级序列，概设 4.9）与引用解析（entryName → 当前环境 URL、accountAlias → 当前环境凭据）后下发，Runner 收到的是**已解析、已过动作枚举校验**（无 origin 白名单校验）的确定性序列。
 * Runner 直跑、不经模型、**不接受 evaluate**（下发含 evaluate 即以 `allowlist_violation` 拒收）；允许 `ref_hint` 定位（与 AI 决策通道的 ref 纪律不冲突，概设 4.9）。
 * 定位解析顺序（`ref_hint`）：可见文本精确匹配 → placeholder 匹配 → 简易选择器（限定 `data-testid` / `name` / `id` 属性）；多命中或零命中 → `failedStep` + `not_found`，服务端将批次置 `aborted`（`abort_meta.reason=preset_failed`）并写明第几步。
 * 每次请求只回一帧最终 `initial_actions.result`。`stepResults[]` 按执行顺序记录实际执行的步骤，最多 20 条；每项包含从 0 开始的 `stepIndex`、`ok`，失败项包含 `reasonCode`，有观察时可附脱敏的 `observationSummary: {frameId, title, truncated}`（`title` 最多 256 字符）。顶层 `observation` 仍可携带最后一步的脱敏观察。全部成功时逐步结果覆盖整组；执行中失败时失败项为最后一项，顶层 `failedStep` 和 `reasonCode` 与该项一致。执行前整组校验拒绝时 `stepResults=[]`，`failedStep` 指向校验失败位置。`failedStep` 为从 0 开始的索引；界面展示时加 1。未执行项不得出现在逐步结果里。
@@ -239,20 +236,18 @@ X-Runner-Request-Id: 18dac53e-03ed-4bb3-84c5-451610c231bf
 
 | 护栏 | 落地 |
 | ---- | ---- |
-| origin 白名单 | `navigate`、`evaluate` 与**全帧导航 / 新标签 / 表单提交 / 下载**统一校验（`session.start` 载荷即白名单，见 4.4） |
-| 网络出口 | 出口代理按 `originWhitelist` 域名级放行，白名单外请求直接失败（见 4.4） |
 | 动作 allowlist | `action.execute` 枚举校验（15 执行原语），清单外拒收 |
 | 凭据最小化 | 按用例 `credential.grant` 授予、内存持有、用例切换 / 到期 / 批次结束清零；明文只进内存替换、不回传不落日志；`trajectory.hint(credential_leak)` 兜底上报 |
 | 执行 JS | `allowEvaluate` 默认关闭、环境级显式开启，**`readOnly=true` 时强制关闭（优先判定）**；开关校验 + 逐字回传 + 纪律（服务端提示词承担，Runner 侧只保证可审计） |
-| 共享只读准入 | 共享实例须经单独准入、落在同一运维信任域、以真实只读账号在 `readOnly=true` 下执行（3.1）；写操作限隔离副本、禁止对生产目标写路径；不满足即拒收会话（`READONLY_NOT_PROVEN`） |
+| 下载拦截 | 所有下载请求拦截、不写本地磁盘（见 4.4） |
 | 截图上传 | 须携带 `uploadGrant` 授权，服务端校验授权与批次归属后落库；`verdict` 截图保留 30 天、其他动作截图保留 7 天，服务端按批次终态时间调度回收（功能测试分册 09 2.4） |
 | 资源 | 浏览器进程崩溃 / OOM → `error(code=BROWSER_CRASHED)`；Runner 本地临时文件在 `session.closed` 时清理，对象存储侧孤儿对象由服务端每日清扫（创建超过 24h 且无轨迹引用）；单批次时长与内存上限由服务端 `session.end` 强制 |
 
 ## 5. 前端设计（裁剪与 CLI 壳）
 
 * **无 Web 前端**：Runner 不属于 `web/`，不产生页面；本条为裁剪说明，交互设计分册不覆盖 Runner。
-* **CLI 壳（V1 先行）**：`runner start --config <path>` 启动，握手头携带 `sharedKey`、首帧 `register` 声明 `mode=cli`，注册为**共享实例**（任意用户的批次都可被分派）；日志输出到控制台与本地滚动文件（**统一脱敏过滤器**：密码字段、Authorization、凭据帧内容一律替换为 `***`）；退出时 `session.end` 清理。
-* **桌面版托管（取代原 M3 独立桌面壳）**：`desktop/`（Electron 壳）随桌面版启动以子进程拉起同一 Runner 核心，渲染进程调用功能测试分册 3.13 换取短时 `ownerToken` 并经窄 IPC 桥交给壳，壳以受控通道注入子进程、握手头携带该凭据，首帧 `register` 声明 `mode=desktop-hosted`，注册为**用户绑定实例**——仅绑定用户的批次可被分派到本机，且仅在无在线共享实例时兜底分派。**下线**：用户登出或关闭桌面版时壳负责结束子进程（Runner 侧断连即被服务端摘除）；超时未连接（断连或 60s 心跳缺失）由服务端心跳清扫置 `offline`。Runner 核心与协议不因托管方式而异，本文前述语义对两种壳一致。
+* **CLI 壳（V1 先行）**：`runner start --config <path>` 启动，握手头**不带任何凭据**、首帧 `register` 声明 `mode=cli`，注册为**公共实例**（任意用户的批次都可被分派）；日志输出到控制台与本地滚动文件（**统一脱敏过滤器**：密码字段、Authorization、凭据帧内容一律替换为 `***`）；退出时 `session.end` 清理。
+* **桌面版托管（取代原 M3 独立桌面壳）**：`desktop/`（Electron 壳）随桌面版启动以子进程拉起同一 Runner 核心，渲染进程复用当前登录态业务 `access token` 并经窄 IPC 桥交给壳，壳以受控通道（stdin）注入子进程、握手头携带该 token，首帧 `register` 声明 `mode=desktop-hosted`，注册为**用户绑定实例**——仅绑定用户的批次可被分派到本机，且仅在无在线公共实例时兜底分派。**下线**：用户登出或关闭桌面版时壳负责结束子进程（Runner 侧断连即被服务端摘除）；超时未连接（断连或 60s 心跳缺失）由服务端心跳清扫置 `offline`。Runner 核心与协议不因托管方式而异，本文前述语义对两种壳一致。
 
 ## 6. 实施说明
 
@@ -290,10 +285,10 @@ X-Runner-Request-Id: 18dac53e-03ed-4bb3-84c5-451610c231bf
 | 观察结构 | 3.2.3 | 服务侧组包与轨迹落库 |
 | 凭据按用例下发 | 3.2.1 `credential.grant` | 服务侧分册凭据最小化授予与审计、日志脱敏 |
 | 租约与续期 | 3.1、3.2.1 `session.start` | 服务侧分册实例容量与租约回收 |
-| 共享只读准入 | 1.2、3.1、4.7 | 服务侧分册 2.1.4 `ai_runner_admission` 准入表与 4.1 分派前校验，Runner 侧 `READONLY_NOT_PROVEN` 仅作兜底 |
+| 握手与实例归属 | 3.1 | 服务侧分册 4.1 握手验签（desktop-hosted 业务 token / cli 免鉴权） |
 | 握手就绪 `session.ready` | 3.1、3.2.2 | 服务侧分册 3.8 提交后有界等待 ready、失败释放租约 |
 | `readOnly` 下 evaluate 强制关闭 | 3.2.1、3.2.4、4.1、4.7 | 服务侧分册 4.1 `evaluate` 拒绝口径 |
-| 全帧导航 / 出口拦截 | 4.4 | 服务侧分册导航越界处理 |
+| 下载拦截 | 4.4 | 服务侧分册依赖下载的用例按阻塞处理 |
 | 截图上传授权与保留期 | 3.2.3、4.7 | 服务侧分册 2.4 截图保留 / 孤儿回收与文件域上传校验 |
 | 预置动作解析 | 4.6 | 服务侧三态解析与引用解析 |
 
@@ -319,3 +314,4 @@ X-Runner-Request-Id: 18dac53e-03ed-4bb3-84c5-451610c231bf
 | V1.0 | 2026-11-29 | 明确预置动作单次最终回执、逐步结果和选项值语义（3.2、4.6）。 |
 | V1.0 | 2026-11-29 | 定义独立的批次预置凭据授权（3.2、4.6）。 |
 | V1.0 | 2026-11-29 | 明确预置授权执行中到期的回执与轨迹边界（4.6）。 |
+| V1.0 | 2026-12-01 | 收敛执行端模型：删除准入表 / 信任域 / 只读证明与 `READONLY_NOT_PROVEN`，公共 / 私有仅由 `mode` + `owner_id` 表达（1.2、3.1、4.7、6.3）；`cli` 免鉴权、`desktop-hosted` 复用登录态业务 `access token` 经 stdin 注入（2、3.1、5）；删除 `originWhitelist` 与 `whitelist_violation`，取消全帧导航 / 出口域名拦截（3.2、3.3、4.1、4.4、4.7）；`readOnly` 仅保留关闭 `evaluate` 语义（3.2.4、4.1）。 |
