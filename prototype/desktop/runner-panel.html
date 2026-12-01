@@ -318,7 +318,7 @@
       <button type="button" class="dialog__close" aria-label="关闭弹窗" data-stop-cancel><span data-icon="x"></span></button>
     </div>
     <div class="dialog__body">
-      <div class="alert alert--warning"><span data-icon="alert-triangle"></span><span id="stop-desc">停止后本人批次将分派至共享执行端（若可用）</span></div>
+      <div class="alert alert--warning"><span data-icon="alert-triangle"></span><span id="stop-desc">停止后本人批次将分派至公共执行端（若可用）</span></div>
       <p class="text-sm muted" style="margin:12px 0 0">将结束本机 Runner 子进程，状态转为离线。</p>
     </div>
     <div class="dialog__footer">
@@ -359,7 +359,7 @@
     'online-idle': {
       label: '在线 · 空闲', tagClass: 'tag--success', icon: 'check-circle',
       statusText: '在线（本机执行端）', heartbeatMs: 3000, task: null,
-      note: '共享实例优先分派；无在线共享时本人实例兜底。'
+      note: '公共实例优先分派；无在线公共实例时本人实例兜底。'
     },
     'online-busy': {
       label: '在线 · 忙', tagClass: 'tag--success', icon: 'check-circle',
@@ -401,7 +401,7 @@
     { level: 'DEBUG', cls: '', msg: 'form password=*** alias=demo_admin' },
     { level: 'INFO', cls: 'info', msg: 'credential.grant alias=demo_admin payload=*** expires=10m' },
     { level: 'INFO', cls: 'info', msg: 'credential.frame content=*** · 仅内存持有' },
-    { level: 'WARN', cls: 'warn', msg: '白名单校验：导航目标超出范围已阻断（示例）' },
+    { level: 'INFO', cls: 'info', msg: '授权目标导航 · 无目标 origin 拦截（示例）' },
     { level: 'INFO', cls: 'info', msg: 'session.end batch=UI-20261128-014 · 凭据已清零' }
   ];
 
