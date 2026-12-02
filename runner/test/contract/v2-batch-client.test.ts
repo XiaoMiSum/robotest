@@ -19,13 +19,11 @@ async function waitFor(read: () => boolean, limit = 100): Promise<void> {
 
 describe('CLI v2 批次接线（本地回环 WSS）', () => {
   it('v2 注册后同一连接消费会话帧并回执，心跳带批次归属', async () => {
-    const key = 'shared-secret-12345678901234567890';
     let server: MockRunnerServer | undefined;
     let client: RunnerControlClient | undefined;
     let controller: SessionController | undefined;
     try {
       server = await startMockRunnerServer({
-        expectedAuthorization: `Bearer ${key}`,
         onRegister: (_frame, ws) => {
           server?.send(ws, {
             type: 'register.ack', ts: new Date().toISOString(),
@@ -35,7 +33,7 @@ describe('CLI v2 批次接线（本地回环 WSS）', () => {
       });
       const executor = new StubExecutor();
       client = new RunnerControlClient({
-        url: server.url, mode: 'cli', sharedKey: key, allowInsecureLocal: true,
+        url: server.url, mode: 'cli', allowInsecureLocal: true,
         protocolVersion: BATCH_PROTOCOL_VERSION, heartbeatIntervalMs: 60_000,
       });
       controller = new SessionController(client, executor, {

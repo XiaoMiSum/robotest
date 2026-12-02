@@ -27,11 +27,10 @@ export interface BatchTokenContext {
   sessionId: string;
   taskId: string;
   mode: RunnerMode;
-  readOnly: boolean;
 }
 
 /** invalid 不建会话也不回帧；归属类拒绝按详设 3.3.1 回 error。 */
-export type BatchTokenRejection = 'invalid' | 'OWNER_MISMATCH' | 'READONLY_NOT_PROVEN';
+export type BatchTokenRejection = 'invalid' | 'OWNER_MISMATCH';
 
 export type BatchTokenVerification =
   | { ok: true; claims: BatchTokenClaims }
@@ -149,7 +148,6 @@ export class Ed25519BatchTokenVerifier implements BatchTokenVerifier {
 
     if (claims.mode === 'cli') {
       if (claims.ownerId !== null) return { ok: false, code: 'OWNER_MISMATCH' };
-      if (!context.readOnly) return { ok: false, code: 'READONLY_NOT_PROVEN' };
       return { ok: true, claims };
     }
     if (claims.ownerId === null || claims.ownerId !== binding.ownerId) {

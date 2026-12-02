@@ -2,20 +2,10 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { Redactor, redactObservation } from '../../src/cli/redaction.js';
 import { guardEvaluate } from '../../src/guards/evaluate-guard.js';
-import { isAllowedOrigin } from '../../src/guards/origin-whitelist.js';
 import { buildObservation, type DomSnapshot } from '../../src/observe/observation.js';
 import { makeObservation } from '../helpers/stub-executor.js';
 
-describe('本地护栏（详设 4.1 / 4.3 / 4.4 / 4.7）', () => {
-  it('origin 白名单拒绝伪装域名与非 http(s) 协议', () => {
-    const whitelist = ['https://app.example.com'];
-    assert.equal(isAllowedOrigin('https://app.example.com/orders?x=1', whitelist), true);
-    assert.equal(isAllowedOrigin('https://app.example.com.evil.net/', whitelist), false);
-    assert.equal(isAllowedOrigin('javascript:alert(1)', whitelist), false);
-    assert.equal(isAllowedOrigin('data:text/html,hi', whitelist), false);
-    assert.equal(isAllowedOrigin('not a url', whitelist), false);
-  });
-
+describe('本地护栏（详设 4.1 / 4.3 / 4.7）', () => {
   it('evaluate 默认关闭，readOnly 优先于 allowEvaluate', () => {
     assert.deepEqual(guardEvaluate({ actionTimeout: 10_000, allowEvaluate: false, readOnly: false }), {
       allowed: false,

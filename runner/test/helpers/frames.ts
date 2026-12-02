@@ -38,7 +38,6 @@ export function sessionStart(overrides: Partial<SessionStartPayload> = {}): Sess
     batchToken: DEFAULT_TOKEN_FIXTURE.sign(),
     leaseTtlSec: 120,
     caseCount: 1,
-    originWhitelist: ['https://app.example.com'],
     execParams: { actionTimeout: 10_000, allowEvaluate: false, readOnly: false },
     budgetSeq: 1,
     ...overrides,

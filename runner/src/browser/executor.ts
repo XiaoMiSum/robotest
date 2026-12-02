@@ -1,6 +1,5 @@
 import type { Dialog, Frame, Locator, Page } from 'playwright';
 import type { ActionParams, ActionRefHint, ExecutionAction } from '../protocol/action.js';
-import { isAllowedOrigin } from '../guards/origin-whitelist.js';
 import type { ResolvedSessionStart } from '../protocol/frames.js';
 import type { Observation } from '../protocol/observation.js';
 import type { ReasonCode } from '../protocol/reason-code.js';
@@ -32,13 +31,8 @@ function errorReason(error: unknown): ReasonCode {
   const message = error.message.toLowerCase();
   if (message.includes('timeout') || message.includes('timed out')) return 'timeout';
   if (message.includes('strict mode') || message.includes('no element found')) return 'not_found';
-  if (message.includes('blocked') || message.includes('whitelist')) return 'whitelist_violation';
   if (message.includes('evaluate')) return 'evaluate_error';
   return 'no_response';
-}
-
-function isInternalUrl(url: string): boolean {
-  return url.startsWith('data:') || url.startsWith('blob:') || url === 'about:blank';
 }
 
 function selectorOf(hint: ActionRefHint | undefined): string | null {
@@ -65,13 +59,10 @@ export class BrowserActionExecutor implements ActionExecutor {
     const context = await this.browser.newContext({
       ...(config.execParams.viewport === undefined ? {} : { viewport: config.execParams.viewport }),
       ...(this.options.proxy === undefined ? {} : { proxy: { server: this.options.proxy } }),
+      // 下载一律拦截且不落盘，不依赖目标 origin 或导航拦截（详设 4.4）。
+      acceptDownloads: false,
     });
     context.setDefaultTimeout(config.execParams.actionTimeout);
-    await context.route('**/*', (route) => {
-      const url = route.request().url();
-      if (isInternalUrl(url) || isAllowedOrigin(url, config.originWhitelist)) void route.continue();
-      else void route.abort();
-    });
     const page = await context.newPage();
     page.on('dialog', (dialog) => { this.dialog = dialog; });
     this.context = context;
@@ -102,7 +93,6 @@ export class BrowserActionExecutor implements ActionExecutor {
       switch (action) {
         case 'navigate': {
           const url = params.url ?? '';
-          if (!isAllowedOrigin(url, config.originWhitelist)) return this.failure('whitelist_violation', before);
           await page.goto(url, { waitUntil: 'domcontentloaded' });
           return await this.success(before, true);
         }

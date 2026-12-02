@@ -10,10 +10,8 @@ export interface ControlClientOptions {
   url: string;
   mode: 'cli' | 'desktop-hosted';
   runnerId?: string;
-  /** cli 部署级注册凭据；与 ownerToken 互斥，仅其一进入握手头。 */
-  sharedKey?: string;
-  /** desktop-hosted 一次性注册凭据，由桌面壳经 stdin 受控注入。 */
-  ownerToken?: string;
+  /** desktop-hosted 登录态业务 access token，由桌面壳经 stdin 受控注入；cli 不带凭据。 */
+  accessToken?: string;
   /** 供桌面壳解析的结构化生命周期状态；缺省不发射。 */
   onStatus?: (status: RunnerHostStatus) => void;
   /** 注册协商版本；批次执行须显式传 v2，缺省 v1 仅注册与心跳。 */
@@ -124,8 +122,8 @@ export class RunnerControlClient implements RunnerChannel {
   }
 
   async start(): Promise<void> {
-    if (this.options.mode === 'cli' && !this.options.sharedKey) {
-      throw new Error('cli mode requires sharedKey');
+    if (this.options.mode === 'desktop-hosted' && !this.options.accessToken) {
+      throw new Error('desktop-hosted mode requires access token');
     }
     if (!this.options.allowInsecureLocal && !this.options.url.startsWith('wss://')) {
       throw new Error('formal CLI requires wss://');
@@ -178,8 +176,10 @@ export class RunnerControlClient implements RunnerChannel {
   private async connectOnce(): Promise<void> {
     this.state = 'connecting';
     const headers: Record<string, string> = {};
-    const credential = this.options.sharedKey ?? this.options.ownerToken;
-    if (credential) headers['Authorization'] = `Bearer ${credential}`;
+    // cli 公共实例不带 Authorization；desktop-hosted 用登录态业务 access token 验签并取归属。
+    if (this.options.mode === 'desktop-hosted' && this.options.accessToken) {
+      headers['Authorization'] = `Bearer ${this.options.accessToken}`;
+    }
 
     const channel = new WsRunnerChannel({
       url: this.options.url,

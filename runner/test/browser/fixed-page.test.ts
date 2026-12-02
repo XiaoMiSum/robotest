@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { after, before, describe, it } from 'node:test';
 import { chromium, type Browser } from 'playwright';
-import { isAllowedOrigin } from '../../src/guards/origin-whitelist.js';
 import { buildObservation, type DomSnapshot } from '../../src/observe/observation.js';
 import { BrowserActionExecutor } from '../../src/browser/executor.js';
 import type { ResolvedSessionStart } from '../../src/protocol/frames.js';
@@ -31,7 +30,6 @@ describe('本地固定契约页浏览器用例', () => {
 
   it('只打开固定页：观察结构满足契约且不含密码值', async () => {
     if (fixture === undefined || browser === undefined) throw new Error('fixture 未就绪');
-    assert.equal(isAllowedOrigin(fixture.url, [fixture.origin]), true);
 
     const context = await browser.newContext({ baseURL: fixture.origin });
     const page = await context.newPage();
@@ -69,9 +67,8 @@ describe('本地固定契约页浏览器用例', () => {
     await context.close();
   });
 
-  it('固定页普通 UI 交互可观察，且越界 origin 被护栏拒绝', async () => {
+  it('固定页普通 UI 交互可观察', async () => {
     if (fixture === undefined || browser === undefined) throw new Error('fixture 未就绪');
-    assert.equal(isAllowedOrigin('https://evil.example.net/', [fixture.origin]), false);
 
     const context = await browser.newContext({ baseURL: fixture.origin });
     const page = await context.newPage();
@@ -99,7 +96,6 @@ describe('本地固定契约页浏览器用例', () => {
       batchToken: 'opaque',
       leaseTtlSec: 120,
       caseCount: 1,
-      originWhitelist: [fixture.origin],
       execParams: { actionTimeout: 10_000, allowEvaluate: true, readOnly: false },
       budgetSeq: 0,
     };

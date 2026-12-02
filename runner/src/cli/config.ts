@@ -5,7 +5,6 @@ const ALLOWED_KEYS = new Set([
   'serverUrl',
   'mode',
   'runnerId',
-  'sharedKey',
   'logLevel',
   'headless',
   'proxy',
@@ -19,7 +18,6 @@ export interface RunnerConfig {
   serverUrl: string;
   mode: RunnerMode;
   runnerId?: string;
-  sharedKey?: string;
   logLevel?: 'debug' | 'info' | 'warn' | 'error';
   headless?: boolean;
   proxy?: string;
@@ -62,14 +60,7 @@ export function loadConfig(filePath: string): RunnerConfig {
   const mode = parsed['mode'];
   if (mode !== 'cli' && mode !== 'desktop-hosted') throw new Error('mode 必须是 cli 或 desktop-hosted');
 
-  const sharedKey = optionalString(parsed['sharedKey'], 'sharedKey');
-  if (mode === 'cli' && (sharedKey === undefined || sharedKey.length < 32)) {
-    throw new Error('cli 模式必须配置 ≥256 bit 的部署级 sharedKey');
-  }
-  // desktop-hosted 由桌面壳以受控通道注入 ownerToken，不读配置凭据项（详设 2 / 5）。
-  if (mode === 'desktop-hosted' && sharedKey !== undefined) {
-    throw new Error('desktop-hosted 模式不接受 sharedKey');
-  }
+  // desktop-hosted 的业务 access token 由桌面壳经 stdin 注入，配置中不接受任何注册凭据（详设 2 / 5）。
 
   const logLevel = parsed['logLevel'];
   if (logLevel !== undefined && (typeof logLevel !== 'string' || !LOG_LEVELS.has(logLevel))) {
@@ -101,7 +92,6 @@ export function loadConfig(filePath: string): RunnerConfig {
     serverUrl,
     mode,
     runnerId: optionalString(parsed['runnerId'], 'runnerId'),
-    sharedKey,
     logLevel: logLevel as RunnerConfig['logLevel'],
     headless,
     proxy: optionalString(parsed['proxy'], 'proxy'),

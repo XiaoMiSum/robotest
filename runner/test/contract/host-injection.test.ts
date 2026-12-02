@@ -6,7 +6,7 @@ import { Readable } from 'node:stream';
 import { afterEach, describe, it } from 'node:test';
 import { loadConfig } from '../../src/cli/config.js';
 import { formatHostStatus, HOST_STATUS_PREFIX } from '../../src/cli/host-status.js';
-import { readOwnerTokenFromStdin } from '../../src/cli/owner-token.js';
+import { readAccessTokenFromStdin } from '../../src/cli/access-token.js';
 import { RunnerControlClient } from '../../src/channel/control-client.js';
 import { startMockRunnerServer, type MockRunnerServer } from '../helpers/mock-runner-server.js';
 
@@ -43,23 +43,23 @@ function baseConfig(extra: Record<string, unknown> = {}): Record<string, unknown
 }
 
 describe('desktop-hosted 凭据受控注入', () => {
-  it('stdin 只读取第一行作为 ownerToken，剔除 CR 与首尾空白', async () => {
+  it('stdin 只读取第一行作为 access token，剔除 CR 与首尾空白', async () => {
     const input = Readable.from(['  one-time-token  \r\n后续内容不应被读取\n']);
-    const token = await readOwnerTokenFromStdin(input, 1000);
+    const token = await readAccessTokenFromStdin(input, 1000);
     assert.equal(token, 'one-time-token');
   });
 
   it('空行、流结束、超时各自明确失败，不返回空凭据', async () => {
-    await assert.rejects(readOwnerTokenFromStdin(Readable.from(['\n']), 1000), /为空/);
-    await assert.rejects(readOwnerTokenFromStdin(Readable.from(['partial']), 1000), /关闭/);
+    await assert.rejects(readAccessTokenFromStdin(Readable.from(['\n']), 1000), /为空/);
+    await assert.rejects(readAccessTokenFromStdin(Readable.from(['partial']), 1000), /关闭/);
     await assert.rejects(
-      readOwnerTokenFromStdin(new Readable({ read() {} }), 20),
+      readAccessTokenFromStdin(new Readable({ read() {} }), 20),
       /超时/,
     );
   });
 
-  it('desktop-hosted 配置拒收 sharedKey 且要求验签配置', () => {
-    assert.throws(() => loadConfig(writeConfig(baseConfig({ sharedKey: 'x'.repeat(32) }))), /不接受 sharedKey/);
+  it('desktop-hosted 配置不接受注册凭据且要求验签配置', () => {
+    assert.throws(() => loadConfig(writeConfig(baseConfig({ sharedKey: 'x'.repeat(32) }))), /不接受字段: sharedKey/);
     assert.doesNotThrow(() => loadConfig(writeConfig(baseConfig())));
     assert.throws(
       () => loadConfig(writeConfig(baseConfig({ batchTokenPublicKeys: undefined }))),
@@ -82,7 +82,7 @@ describe('desktop-hosted 凭据受控注入', () => {
 
     const failed = formatHostStatus({
       event: 'failed',
-      summary: '握手失败 ownerToken=secret\u0000 Authorization: Bearer abc',
+      summary: '握手失败 accessToken=secret\u0000 Authorization: Bearer abc',
     });
     const parsed = JSON.parse(failed.slice(HOST_STATUS_PREFIX.length)) as Record<string, string>;
     assert.deepEqual(Object.keys(parsed), ['event', 'summary']);
@@ -92,10 +92,10 @@ describe('desktop-hosted 凭据受控注入', () => {
     assert.equal(summary.includes('***'), true);
   });
 
-  it('ownerToken 进入握手头，状态经回调按 registering→online→heartbeat 推进', async () => {
-    const ownerToken = 'one-time-owner-token';
+  it('access token 进入握手头，状态经回调按 registering→online→heartbeat 推进', async () => {
+    const accessToken = 'business-access-token';
     const server = await startMockRunnerServer({
-      expectedAuthorization: `Bearer ${ownerToken}`,
+      expectedAuthorization: `Bearer ${accessToken}`,
       onRegister: (_frame, ws) => {
         server.send(ws, {
           type: 'register.ack',
@@ -110,7 +110,7 @@ describe('desktop-hosted 凭据受控注入', () => {
     const client = new RunnerControlClient({
       url: server.url,
       mode: 'desktop-hosted',
-      ownerToken,
+      accessToken,
       allowInsecureLocal: true,
       heartbeatIntervalMs: 30,
       onStatus: (status) => statuses.push(status as unknown as Record<string, unknown>),
@@ -127,7 +127,7 @@ describe('desktop-hosted 凭据受控注入', () => {
     assert.ok(typeof online?.['at'] === 'string');
     const heartbeats = statuses.filter((item) => item['event'] === 'heartbeat');
     assert.ok(heartbeats.length >= 1);
-    assert.equal(statuses.some((item) => JSON.stringify(item).includes(ownerToken)), false);
+    assert.equal(statuses.some((item) => JSON.stringify(item).includes(accessToken)), false);
   });
 
   it('凭据被拒时发射失败态且不再重连', async () => {
@@ -137,7 +137,7 @@ describe('desktop-hosted 凭据受控注入', () => {
     const client = new RunnerControlClient({
       url: server.url,
       mode: 'desktop-hosted',
-      ownerToken: 'wrong-token',
+      accessToken: 'wrong-token',
       allowInsecureLocal: true,
       initialBackoffMs: 10,
       maxBackoffMs: 10,
@@ -149,6 +149,6 @@ describe('desktop-hosted 凭据受控注入', () => {
 
     assert.equal(client.currentState, 'stopped');
     assert.equal(statuses.includes('failed'), true);
-    assert.equal(statuses.includes('ownerToken'), false);
+    assert.equal(statuses.includes('accessToken'), false);
   });
 });

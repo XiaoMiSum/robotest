@@ -3,7 +3,7 @@ import { chromium } from 'playwright';
 import { loadConfig } from './config.js';
 import { redactForLog } from './redaction.js';
 import { formatHostStatus, type RunnerHostStatus } from './host-status.js';
-import { readOwnerTokenFromStdin } from './owner-token.js';
+import { readAccessTokenFromStdin } from './access-token.js';
 import { BATCH_PROTOCOL_VERSION } from '../protocol/version.js';
 import { RunnerControlClient } from '../channel/control-client.js';
 import { HttpScreenshotUploader } from '../channel/screenshot-uploader.js';
@@ -14,8 +14,8 @@ import { SessionController } from '../session/controller.js';
 export interface MainDependencies {
   /** stdin 受控通道；缺省为进程 stdin。 */
   input?: Readable;
-  /** 凭据读取器；仅测试注入，正式运行从 stdin 读一行 ownerToken。 */
-  readOwnerToken?: (input: Readable) => Promise<string>;
+  /** 登录态业务 access token 读取器；仅测试注入，正式运行从 stdin 读一行。 */
+  readAccessToken?: (input: Readable) => Promise<string>;
   /** 生命周期状态出口；缺省写 stdout 供桌面壳解析。 */
   emitStatus?: (status: RunnerHostStatus) => void;
 }
@@ -40,13 +40,10 @@ export async function main(argv: readonly string[], deps: MainDependencies = {})
   const emitStatus = deps.emitStatus ?? ((status: RunnerHostStatus) => {
     process.stdout.write(`${formatHostStatus(status)}\n`);
   });
-  // 凭据来源按模式隔离：cli 读部署级 sharedKey，desktop-hosted 仅从 stdin 受控读取一次性 ownerToken。
-  const credential = config.mode === 'cli'
-    ? config.sharedKey
-    : await (deps.readOwnerToken ?? readOwnerTokenFromStdin)(deps.input ?? process.stdin);
-  if (typeof credential !== 'string' || credential === '') {
-    throw new Error('注册凭据缺失');
-  }
+  // 凭据来源按模式隔离：cli 公共实例不带凭据，desktop-hosted 仅从 stdin 受控读取登录态业务 access token。
+  const accessToken = config.mode === 'cli'
+    ? undefined
+    : await (deps.readAccessToken ?? readAccessTokenFromStdin)(deps.input ?? process.stdin);
 
   const verifier = createBatchTokenVerifier(config.batchTokenIssuer, config.batchTokenPublicKeys);
   const uploader = new HttpScreenshotUploader(config.serverUrl);
@@ -58,7 +55,7 @@ export async function main(argv: readonly string[], deps: MainDependencies = {})
       url: config.serverUrl,
       mode: config.mode,
       runnerId: config.runnerId,
-      ...(config.mode === 'cli' ? { sharedKey: credential } : { ownerToken: credential }),
+      ...(accessToken === undefined ? {} : { accessToken }),
       protocolVersion: BATCH_PROTOCOL_VERSION,
       onStatus: emitStatus,
       heartbeatState: () => controller?.heartbeatState() ?? { status: 'idle' },

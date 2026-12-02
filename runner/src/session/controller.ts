@@ -48,7 +48,6 @@ export class SessionController {
   private readonly now: () => number;
   private unsubscribe: (() => void) | null = null;
   private unsubscribeClose?: () => void;
-  private blocked = false;
   private boundNonce: string | null = null;
 
   constructor(
@@ -97,7 +96,7 @@ export class SessionController {
 
   /** 控制面托管的心跳定时器读取此状态；忙时带 sessionId 供租约续期与进度归属。 */
   heartbeatState(): { status: 'idle' | 'busy'; sessionId?: string } {
-    const busy = this.state.active && !this.blocked;
+    const busy = this.state.active;
     const sessionId = busy ? this.state.sessionId : null;
     return { status: busy ? 'busy' : 'idle', ...(sessionId === null ? {} : { sessionId }) };
   }
@@ -130,7 +129,6 @@ export class SessionController {
     this.clearPresetCredentials();
     this.redactor.clear();
     this.state.end();
-    this.blocked = false;
   }
 
   private clearPresetCredentials(): void {
@@ -192,7 +190,6 @@ export class SessionController {
           sessionId: checked.value.sessionId,
           taskId: checked.value.taskId,
           mode: this.state.mode,
-          readOnly: checked.value.execParams.readOnly,
         });
         if (!verified.ok) {
           if (verified.code !== 'invalid') {
@@ -210,7 +207,6 @@ export class SessionController {
           return;
         }
         this.state.begin(checked.value);
-        this.blocked = false;
         this.send('session.ready', {
           sessionId: checked.value.sessionId,
           resolved: { accountAliases: [] },
@@ -228,7 +224,7 @@ export class SessionController {
 
       case 'initial_actions.execute': {
         const config = this.state.config;
-        if (!config || this.blocked) return;
+        if (!config) return;
         const { sessionId } = frame.payload;
         if (!this.state.matches(sessionId) || !this.state.claimInitialActions()) return;
         const epoch = this.state.epoch;
@@ -259,7 +255,6 @@ export class SessionController {
         for (const [index, step] of steps.entries()) {
           const checked = validateActionExecute(
             { action: step.action, params: step.params, sessionId, budgetSeq: 0 },
-            config.originWhitelist,
           );
           const invalidSelect = step.action === 'select'
             && (typeof step.params.value !== 'string' || !step.params.value.trim());
@@ -323,11 +318,11 @@ export class SessionController {
       case 'action.execute': {
         const payload = frame.payload;
         const config = this.state.config;
-        if (!config || this.blocked) return;
+        if (!config) return;
         const { sessionId, budgetSeq } = payload;
         if (!this.state.matches(sessionId) || !this.state.claimBudgetSeq(budgetSeq)) return;
         const epoch = this.state.epoch;
-        const checked = validateActionExecute(payload, config.originWhitelist);
+        const checked = validateActionExecute(payload);
         if (!checked.ok) {
           this.send('action.result', {
             sessionId,
@@ -336,7 +331,6 @@ export class SessionController {
             reasonCode: checked.code,
             stale: false,
           });
-          if (checked.code === 'whitelist_violation') this.blocked = true;
           return;
         }
         if (payload.action === 'evaluate') {
@@ -355,9 +349,6 @@ export class SessionController {
         const params: ActionParams = { ...payload.params, value: this.injectedValue(payload.params.value) };
         const outcome = await this.executor.execute(payload.action, params, config);
         if (!this.state.isCurrent(epoch, sessionId)) return;
-        if (outcome.reasonCode === 'whitelist_violation' || outcome.reasonCode === 'readonly_violation') {
-          this.blocked = true;
-        }
         const screenshotRef = await this.uploadScreenshot(config, outcome.screenshot, { kind: 'action', budgetSeq });
         if (!this.state.isCurrent(epoch, sessionId)) return;
         let ok = outcome.ok;
@@ -381,7 +372,7 @@ export class SessionController {
 
       case 'observe': {
         const config = this.state.config;
-        if (!config || this.blocked) return;
+        if (!config) return;
         const payload = frame.payload;
         const checked = validateObserve(payload);
         if (!checked.ok || !this.state.matches(payload.sessionId) || !this.state.claimRequestId(payload.requestId)) return;
@@ -409,7 +400,6 @@ export class SessionController {
         this.clearPresetCredentials();
         this.redactor.clear();
         this.state.end();
-        this.blocked = false;
         void Promise.resolve(this.executor.end?.()).catch(() => undefined);
         this.send('session.closed', { sessionId });
         return;

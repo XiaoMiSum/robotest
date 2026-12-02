@@ -25,7 +25,6 @@ function context(overrides: Partial<BatchTokenContext> = {}): BatchTokenContext 
     sessionId: SESSION_ID,
     taskId: TASK_ID,
     mode: 'cli',
-    readOnly: true,
     ...overrides,
   };
 }
@@ -77,7 +76,7 @@ describe('启动令牌验签与绑定（详设 3.3.1）', () => {
     })).ok, false);
   });
 
-  it('专属实例按 ownerId 判定归属；共享实例要求 ownerId=null 且只读', () => {
+  it('专属实例按 ownerId 判定归属；公共实例要求 ownerId=null', () => {
     const fixture = createTokenFixture();
     const desktop = context({
       binding: { runnerId: RUNNER_ID, mode: 'desktop-hosted', ownerId: OWNER_ID, connectionNonce: CONNECTION_NONCE },
@@ -96,10 +95,7 @@ describe('启动令牌验签与绑定（详设 3.3.1）', () => {
       fixture.verifier.verify(fixture.sign({ ownerId: 'some-owner' }), context()),
       { ok: false, code: 'OWNER_MISMATCH' },
     );
-    assert.deepEqual(
-      fixture.verifier.verify(fixture.sign(), context({ readOnly: false })),
-      { ok: false, code: 'READONLY_NOT_PROVEN' },
-    );
+    assert.equal(fixture.verifier.verify(fixture.sign(), context()).ok, true);
   });
 
   it('只接受 Ed25519 信任公钥', () => {
@@ -127,11 +123,11 @@ describe('会话启动防重放（详设 3.3.1）', () => {
     assert.equal(channel.sent().length, 0);
 
     await controller.handle(serverFrame('session.start', sessionStart({
-      batchToken: fixture.sign(), execParams: { readOnly: false },
+      batchToken: fixture.sign({ ownerId: 'some-owner' }),
     })));
     const rejection = channel.last();
     assert.equal(rejection?.type, 'error');
-    if (rejection?.type === 'error') assert.equal(rejection.payload.code, 'READONLY_NOT_PROVEN');
+    if (rejection?.type === 'error') assert.equal(rejection.payload.code, 'OWNER_MISMATCH');
     assert.equal(channel.sent().some((frame) => frame.type === 'session.ready'), false);
   });
 

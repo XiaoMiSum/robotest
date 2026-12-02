@@ -33,7 +33,6 @@ export interface SessionStartPayload extends SessionScoped {
   batchToken: string;
   leaseTtlSec?: number;
   caseCount: number;
-  originWhitelist: string[];
   execParams: ExecParams;
   /** 服务端下发的上传授权，Runner 视为不透明串，不解析不落盘。 */
   uploadGrant?: string;
@@ -45,7 +44,6 @@ export interface ResolvedSessionStart extends SessionScoped {
   batchToken: string;
   leaseTtlSec: number;
   caseCount: number;
-  originWhitelist: readonly string[];
   execParams: ResolvedExecParams;
   uploadGrant?: string;
   budgetSeq: number;

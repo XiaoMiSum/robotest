@@ -20,7 +20,7 @@ describe('会话帧契约（详设 3.1 / 3.2 / 4.5）', () => {
     if (frame?.type === 'register') {
       assert.equal(frame.payload.mode, 'cli');
       assert.equal(frame.payload.protocolVersion, 'v1');
-      assert.equal(JSON.stringify(frame).includes('sharedKey'), false);
+      assert.equal(JSON.stringify(frame).includes('Authorization'), false);
     }
     controller.stop();
   });
@@ -67,25 +67,22 @@ describe('会话帧契约（详设 3.1 / 3.2 / 4.5）', () => {
     if (frame?.type === 'action.result') assert.equal(frame.payload.reasonCode, 'allow_evaluate_disabled');
   });
 
-  it('越界导航拒收并阻断后续动作', async () => {
-    const { channel, controller } = create();
+  it('导航不做目标 origin 白名单校验', async () => {
+    const { channel, executor, controller } = create();
     await controller.handle(serverFrame('session.start', sessionStart()));
     channel.clearSent();
     await controller.handle(
       serverFrame('action.execute', {
-        sessionId: SESSION_ID, action: 'navigate', params: { url: 'https://evil.example.net/' }, budgetSeq: 1,
+        sessionId: SESSION_ID, action: 'navigate', params: { url: 'https://other.example.net/' }, budgetSeq: 1,
       }),
     );
     const frame = channel.last();
     assert.equal(frame?.type, 'action.result');
-    if (frame?.type === 'action.result') assert.equal(frame.payload.reasonCode, 'whitelist_violation');
-    channel.clearSent();
-    await controller.handle(
-      serverFrame('action.execute', {
-        sessionId: SESSION_ID, action: 'click', params: { ref: 'e1' }, budgetSeq: 2,
-      }),
-    );
-    assert.equal(channel.sent().length, 0);
+    if (frame?.type === 'action.result') {
+      assert.equal(frame.payload.ok, true);
+      assert.equal(frame.payload.budgetSeq, 1);
+    }
+    assert.equal(executor.calls.at(-1)?.action, 'navigate');
   });
 
   it('预置动作通道含 evaluate 即以 allowlist_violation 拒收', async () => {
@@ -195,25 +192,21 @@ describe('会话帧契约（详设 3.1 / 3.2 / 4.5）', () => {
     if (frame?.type === 'initial_actions.result') assert.deepEqual(frame.payload.stepResults, []);
   });
 
-  it('预置动作通道越界导航被 Runner 防御性拒收', async () => {
+  it('预置动作通道 navigate 不再做目标 origin 校验', async () => {
     const { channel, executor, controller } = create();
     await controller.handle(serverFrame('session.start', sessionStart()));
     channel.clearSent();
     await controller.handle(
       serverFrame('initial_actions.execute', {
         sessionId: SESSION_ID,
-        steps: [{ action: 'navigate', params: { url: 'https://evil.example.net/' } }],
+        steps: [{ action: 'navigate', params: { url: 'https://other.example.net/' } }],
         presetSource: 'project',
       }),
     );
     const frame = channel.last();
     assert.equal(frame?.type, 'initial_actions.result');
-    if (frame?.type === 'initial_actions.result') {
-      assert.equal(frame.payload.ok, false);
-      assert.equal(frame.payload.failedStep, 0);
-      assert.equal(frame.payload.reasonCode, 'whitelist_violation');
-    }
-    assert.equal(executor.calls.length, 0);
+    if (frame?.type === 'initial_actions.result') assert.equal(frame.payload.ok, true);
+    assert.equal(executor.calls.at(-1)?.action, 'navigate');
   });
 
   it('fill 占位符仅内存替换，明文不进回传帧', async () => {

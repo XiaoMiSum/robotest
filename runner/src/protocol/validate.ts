@@ -73,25 +73,11 @@ export function resolveExecParams(params: ExecParams): ResolvedExecParams {
 
 type Validation<T> = { ok: true; value: T } | { ok: false; code: ReasonCode };
 
-function isOrigin(value: unknown): value is string {
-  if (typeof value !== 'string' || value.length === 0) return false;
-  try {
-    return new URL(value).origin === value;
-  } catch {
-    return false;
-  }
-}
-
 export function validateSessionStart(payload: SessionStartPayload): Validation<ResolvedSessionStart> {
   if (!isCorrelationId(payload.sessionId) || !isCorrelationId(payload.taskId)) {
     return { ok: false, code: 'budget_seq_mismatch' };
   }
-  if (typeof payload.batchToken !== 'string' || payload.batchToken.length === 0) {
-    return { ok: false, code: 'whitelist_violation' };
-  }
-  if (!Array.isArray(payload.originWhitelist) || payload.originWhitelist.length === 0 || !payload.originWhitelist.every(isOrigin)) {
-    return { ok: false, code: 'whitelist_violation' };
-  }
+  // 令牌有效性由 batch token 验签器判定；此处只校验帧结构与执行参数。
   if (!Number.isInteger(payload.caseCount) || payload.caseCount < 0) {
     return { ok: false, code: 'budget_seq_mismatch' };
   }
@@ -110,7 +96,6 @@ export function validateSessionStart(payload: SessionStartPayload): Validation<R
       batchToken: payload.batchToken,
       leaseTtlSec,
       caseCount: payload.caseCount,
-      originWhitelist: payload.originWhitelist,
       execParams: resolveExecParams(payload.execParams ?? {}),
       uploadGrant: payload.uploadGrant,
       budgetSeq: payload.budgetSeq,
@@ -118,23 +103,12 @@ export function validateSessionStart(payload: SessionStartPayload): Validation<R
   };
 }
 
-export function validateActionExecute(payload: ActionExecutePayload, whitelist: readonly string[]): Validation<ActionExecutePayload> {
+export function validateActionExecute(payload: ActionExecutePayload): Validation<ActionExecutePayload> {
   if (!isCorrelationId(payload.sessionId) || !Number.isInteger(payload.budgetSeq) || payload.budgetSeq < 0) {
     return { ok: false, code: 'budget_seq_mismatch' };
   }
   if (!isExecutionAction(payload.action)) {
     return { ok: false, code: 'allowlist_violation' };
-  }
-  if (payload.action === 'navigate') {
-    let origin: string | undefined;
-    try {
-      origin = new URL(payload.params.url ?? '').origin;
-    } catch {
-      origin = undefined;
-    }
-    if (origin === undefined || !whitelist.includes(origin)) {
-      return { ok: false, code: 'whitelist_violation' };
-    }
   }
   if (payload.action === 'wait' && (payload.params.seconds ?? 0) > MAX_WAIT_SEC) {
     return { ok: false, code: 'allowlist_violation' };

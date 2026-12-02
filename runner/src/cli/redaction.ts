@@ -3,8 +3,8 @@ import type { Observation } from '../protocol/observation.js';
 
 const LOG_SECRET_PATTERNS: Array<{ pattern: RegExp; replacement: string }> = [
   { pattern: /("?(?:Authorization|authorization)"?\s*[:=]\s*"?Bearer\s+)[^\s",}]+/g, replacement: '$1***' },
-  { pattern: /("(?:password|passwd|pwd|credentials|sharedKey|ownerToken|token)"\s*:\s*)("[^"]*"|\{[^}]*\}|[^\s,}]+)/gi, replacement: '$1"***"' },
-  { pattern: /\b(password|passwd|pwd|credentials|sharedKey|ownerToken|token)\s*=\s*[^\s,}"']+/gi, replacement: '$1=***' },
+  { pattern: /("(?:password|passwd|pwd|credentials|accessToken|token)"\s*:\s*)("[^"]*"|\{[^}]*\}|[^\s,}]+)/gi, replacement: '$1"***"' },
+  { pattern: /\b(password|passwd|pwd|credentials|accessToken|token)\s*=\s*[^\s,}"']+/gi, replacement: '$1=***' },
 ];
 
 export function redactForLog(input: string): string {

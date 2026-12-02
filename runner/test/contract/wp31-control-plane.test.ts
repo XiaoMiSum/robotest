@@ -20,9 +20,8 @@ afterEach(async () => {
 });
 
 describe('WP-3.1 注册控制面（本端受控合约）', () => {
-  it('握手 Authorization 成功，register 后收到 register.ack 并复用 runnerId', async () => {
+  it('cli 无凭据注册后收到 register.ack 并复用 runnerId', async () => {
     const server = await startMockRunnerServer({
-      expectedAuthorization: 'Bearer shared-secret-12345678901234567890',
       onRegister: (_frame, ws) => {
         server.send(ws, {
           type: 'register.ack',
@@ -36,7 +35,6 @@ describe('WP-3.1 注册控制面（本端受控合约）', () => {
     const client = new RunnerControlClient({
       url: server.url,
       mode: 'cli',
-      sharedKey: 'shared-secret-12345678901234567890',
       allowInsecureLocal: true,
       heartbeatIntervalMs: 60_000,
     });
@@ -70,8 +68,8 @@ describe('WP-3.1 注册控制面（本端受控合约）', () => {
     const warnings: string[] = [];
     const client = new RunnerControlClient({
       url: `ws://127.0.0.1:${port}/ws/runner`,
-      mode: 'cli',
-      sharedKey: 'wrong-secret-12345678901234567890',
+      mode: 'desktop-hosted',
+      accessToken: 'wrong-access-token',
       allowInsecureLocal: true,
       initialBackoffMs: 10,
       maxBackoffMs: 10,
@@ -108,7 +106,6 @@ describe('WP-3.1 注册控制面（本端受控合约）', () => {
     const client = new RunnerControlClient({
       url: `ws://127.0.0.1:${port}/ws/runner`,
       mode: 'cli',
-      sharedKey: 'shared-secret-12345678901234567890',
       allowInsecureLocal: true,
       initialBackoffMs: 10,
       maxBackoffMs: 10,
@@ -141,7 +138,6 @@ describe('WP-3.1 注册控制面（本端受控合约）', () => {
     const client = new RunnerControlClient({
       url: `ws://127.0.0.1:${port}/ws/runner`,
       mode: 'cli',
-      sharedKey: 'shared-secret-12345678901234567890',
       allowInsecureLocal: true,
       initialBackoffMs: 10,
       maxBackoffMs: 20,
@@ -158,7 +154,6 @@ describe('WP-3.1 注册控制面（本端受控合约）', () => {
 
   it('15s idle 心跳发送（测试用短周期）', async () => {
     const server = await startMockRunnerServer({
-      expectedAuthorization: 'Bearer shared-secret-12345678901234567890',
       onRegister: (_frame, ws) => {
         server.send(ws, {
           type: 'register.ack', ts: new Date().toISOString(),
@@ -170,7 +165,6 @@ describe('WP-3.1 注册控制面（本端受控合约）', () => {
     const client = new RunnerControlClient({
       url: server.url,
       mode: 'cli',
-      sharedKey: 'shared-secret-12345678901234567890',
       allowInsecureLocal: true,
       heartbeatIntervalMs: 30,
     });
@@ -188,7 +182,6 @@ describe('WP-3.1 注册控制面（本端受控合约）', () => {
   it('断连后指数退避重连并复用 runnerId', async () => {
     let registerCount = 0;
     const server = await startMockRunnerServer({
-      expectedAuthorization: 'Bearer shared-secret-12345678901234567890',
       onRegister: (_frame, ws) => {
         registerCount += 1;
         server.send(ws, {
@@ -202,7 +195,6 @@ describe('WP-3.1 注册控制面（本端受控合约）', () => {
     const client = new RunnerControlClient({
       url: server.url,
       mode: 'cli',
-      sharedKey: 'shared-secret-12345678901234567890',
       allowInsecureLocal: true,
       heartbeatIntervalMs: 60_000,
       initialBackoffMs: 20,
@@ -220,7 +212,6 @@ describe('WP-3.1 注册控制面（本端受控合约）', () => {
   it('协议不兼容 error 后停止重试', async () => {
     let registerCount = 0;
     const server = await startMockRunnerServer({
-      expectedAuthorization: 'Bearer shared-secret-12345678901234567890',
       onRegister: (_frame, ws) => {
         registerCount += 1;
         server.send(ws, {
@@ -234,7 +225,6 @@ describe('WP-3.1 注册控制面（本端受控合约）', () => {
     const client = new RunnerControlClient({
       url: server.url,
       mode: 'cli',
-      sharedKey: 'shared-secret-12345678901234567890',
       allowInsecureLocal: true,
       initialBackoffMs: 20,
       maxBackoffMs: 20,
@@ -246,9 +236,7 @@ describe('WP-3.1 注册控制面（本端受控合约）', () => {
   });
 
   it('register.ack 带 nonce 时形成绑定身份，断连即清空', async () => {
-    const key = 'shared-secret-12345678901234567890';
     const server = await startMockRunnerServer({
-      expectedAuthorization: `Bearer ${key}`,
       onRegister: (_frame, ws) => {
         server.send(ws, {
           type: 'register.ack', ts: new Date().toISOString(),
@@ -260,13 +248,14 @@ describe('WP-3.1 注册控制面（本端受控合约）', () => {
     });
     servers.push(server);
     const client = new RunnerControlClient({
-      url: server.url, mode: 'cli', sharedKey: key, allowInsecureLocal: true, heartbeatIntervalMs: 60_000,
+      url: server.url, mode: 'desktop-hosted', accessToken: 'business-access-token',
+      allowInsecureLocal: true, heartbeatIntervalMs: 60_000,
     });
     clients.push(client);
     void client.start();
     for (let i = 0; i < 50 && client.currentState !== 'ready'; i += 1) await sleep(20);
     assert.deepEqual(client.currentBinding, {
-      runnerId: 'runner-bind', mode: 'cli', ownerId: OWNER_ID, connectionNonce: CONNECTION_NONCE,
+      runnerId: 'runner-bind', mode: 'desktop-hosted', ownerId: OWNER_ID, connectionNonce: CONNECTION_NONCE,
     });
 
     server.connections[0]?.terminate();
@@ -277,7 +266,6 @@ describe('WP-3.1 注册控制面（本端受控合约）', () => {
   it('WS_PROTOCOL_INVALID 在注册阶段视为不可恢复策略拒绝', async () => {
     let registerCount = 0;
     const server = await startMockRunnerServer({
-      expectedAuthorization: 'Bearer shared-secret-12345678901234567890',
       onRegister: (_frame, ws) => {
         registerCount += 1;
         server.send(ws, {
@@ -290,7 +278,6 @@ describe('WP-3.1 注册控制面（本端受控合约）', () => {
     const client = new RunnerControlClient({
       url: server.url,
       mode: 'cli',
-      sharedKey: 'shared-secret-12345678901234567890',
       allowInsecureLocal: true,
       initialBackoffMs: 20,
       maxBackoffMs: 20,

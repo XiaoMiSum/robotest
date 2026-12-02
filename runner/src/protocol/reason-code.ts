@@ -6,10 +6,8 @@ export const REASON_CODES = [
   'not_found',
   'timeout',
   'evaluate_error',
-  'whitelist_violation',
   'allowlist_violation',
   'allow_evaluate_disabled',
-  'readonly_violation',
   'budget_seq_mismatch',
 ] as const;
 

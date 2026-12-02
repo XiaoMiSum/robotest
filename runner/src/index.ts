@@ -7,7 +7,6 @@ export * from './protocol/action.js';
 export * from './protocol/observation.js';
 export * from './protocol/frames.js';
 export * from './protocol/validate.js';
-export * from './guards/origin-whitelist.js';
 export * from './guards/evaluate-guard.js';
 export * from './channel/channel.js';
 export * from './observe/observation.js';

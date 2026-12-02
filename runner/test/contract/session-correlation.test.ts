@@ -233,12 +233,10 @@ describe('批次会话关联隔离（详设 3.2，本地回环）', () => {
   });
 
   it('控制面未挂接会话控制器时不自行处理批次帧', async () => {
-    const key = 'shared-secret-12345678901234567890';
     let server: MockRunnerServer | undefined;
     let client: RunnerControlClient | undefined;
     try {
       server = await startMockRunnerServer({
-        expectedAuthorization: `Bearer ${key}`,
         onRegister: (_frame, ws) => {
           server?.send(ws, {
             type: 'register.ack', ts: new Date().toISOString(),
@@ -247,7 +245,7 @@ describe('批次会话关联隔离（详设 3.2，本地回环）', () => {
         },
       });
       client = new RunnerControlClient({
-        url: server.url, mode: 'cli', sharedKey: key, allowInsecureLocal: true, heartbeatIntervalMs: 60_000,
+        url: server.url, mode: 'cli', allowInsecureLocal: true, heartbeatIntervalMs: 60_000,
       });
       void client.start();
       for (let i = 0; i < 50 && client.currentState !== 'ready'; i += 1) await sleep(20);

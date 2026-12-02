@@ -17,7 +17,7 @@ describe('协议帧与枚举（详设 3.2 / 4.1）', () => {
     assert.equal(isPresetAction('click'), true);
   });
 
-  it('11 个失败原因码为完整枚举', () => {
+  it('9 个失败原因码为完整枚举', () => {
     assert.deepEqual([...REASON_CODES], [
       'not_visible',
       'covered',
@@ -25,13 +25,11 @@ describe('协议帧与枚举（详设 3.2 / 4.1）', () => {
       'not_found',
       'timeout',
       'evaluate_error',
-      'whitelist_violation',
       'allowlist_violation',
       'allow_evaluate_disabled',
-      'readonly_violation',
       'budget_seq_mismatch',
     ]);
-    assert.equal(isReasonCode('readonly_violation'), true);
+    assert.equal(isReasonCode('allow_evaluate_disabled'), true);
     assert.equal(isReasonCode('unknown'), false);
   });
 
@@ -53,7 +51,7 @@ describe('协议帧与枚举（详设 3.2 / 4.1）', () => {
     );
   });
 
-  it('session.start 校验白名单与只读强制关闭 evaluate', () => {
+  it('session.start 校验只读强制关闭 evaluate', () => {
     const valid = validateSessionStart(sessionStart());
     assert.equal(valid.ok, true);
 
@@ -63,36 +61,21 @@ describe('协议帧与枚举（详设 3.2 / 4.1）', () => {
       assert.equal(readonly.value.execParams.allowEvaluate, false);
       assert.equal(readonly.value.leaseTtlSec, 120);
     }
-
-    const badWhitelist = validateSessionStart(sessionStart({ originWhitelist: ['https://app.example.com/path'] }));
-    assert.equal(badWhitelist.ok, false);
-    const emptyToken = validateSessionStart(sessionStart({ batchToken: '' }));
-    assert.equal(emptyToken.ok, false);
   });
 
-  it('动作校验：越界导航与清单外原语拒收', () => {
-    const whitelist = ['https://app.example.com'];
+  it('动作校验：仅接受 15 个原语，越界等待拒收', () => {
     const allowed = validateActionExecute(
       { sessionId: SESSION_ID, action: 'navigate', params: { url: 'https://app.example.com/orders' }, budgetSeq: 1 },
-      whitelist,
     );
     assert.equal(allowed.ok, true);
 
-    const offWhitelist = validateActionExecute(
-      { sessionId: SESSION_ID, action: 'navigate', params: { url: 'https://evil.example.net/orders' }, budgetSeq: 2 },
-      whitelist,
-    );
-    assert.equal(offWhitelist.ok, false);
-    if (!offWhitelist.ok) assert.equal(offWhitelist.code, 'whitelist_violation');
-
     const bogus = { sessionId: SESSION_ID, action: 'exec', params: {}, budgetSeq: 3 } as unknown as ActionExecutePayload;
-    const offList = validateActionExecute(bogus, whitelist);
+    const offList = validateActionExecute(bogus);
     assert.equal(offList.ok, false);
     if (!offList.ok) assert.equal(offList.code, 'allowlist_violation');
 
     const longWait = validateActionExecute(
       { sessionId: SESSION_ID, action: 'wait', params: { seconds: 11 }, budgetSeq: 4 },
-      whitelist,
     );
     assert.equal(longWait.ok, false);
   });
