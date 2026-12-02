@@ -26,7 +26,7 @@ export interface RunnerLogLine {
 export interface ElectronBridgeLike {
   readonly getRuntimeConfig?: () => RuntimeConfig | null
   readonly getRunnerState?: () => Promise<BridgeResult<RunnerBridgeState>>
-  readonly startRunner?: (payload: { readonly ownerToken: string }) => Promise<BridgeResult<RunnerBridgeState>>
+  readonly startRunner?: (payload: { readonly accessToken: string }) => Promise<BridgeResult<RunnerBridgeState>>
   readonly stopRunner?: () => Promise<BridgeResult<RunnerBridgeState>>
   readonly getRunnerLogTail?: (payload: { readonly lines: number }) => Promise<BridgeResult<RunnerLogLine[]>>
   readonly subscribeRunnerState?: (listener: (state: RunnerBridgeState) => void) => () => void

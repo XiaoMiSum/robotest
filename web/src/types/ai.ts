@@ -532,9 +532,3 @@ export interface RunnerInstanceMine {
   /** 非空表示当前批次占用 */
   currentTaskId: string | null
 }
-
-/** 桌面壳拉起子进程前的短时一次性注册凭据（详设 09 §3.13），只经窄 IPC 传递 */
-export interface RunnerOwnerToken {
-  token: string
-  expiresIn: number
-}

@@ -10037,36 +10037,6 @@
           }
         }
       }
-    },
-    "/api/ai/runner-instances/owner-token": {
-      "post": {
-        "tags": [
-          "AI 执行端"
-        ],
-        "operationId": "ownerToken",
-        "parameters": [
-          {
-            "name": "loginUser",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/LoginUser"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "*/*": {
-                "schema": {
-                  "$ref": "#/components/schemas/ResultRunnerOwnerTokenRespDTO"
-                }
-              }
-            }
-          }
-        }
-      }
     }
   },
   "components": {
@@ -21069,33 +21039,6 @@
           },
           "data": {
             "$ref": "#/components/schemas/PageResultAiActionLogRespDTO"
-          },
-          "msg": {
-            "type": "string"
-          }
-        }
-      },
-      "RunnerOwnerTokenRespDTO": {
-        "type": "object",
-        "properties": {
-          "token": {
-            "type": "string"
-          },
-          "expiresIn": {
-            "type": "integer",
-            "format": "int32"
-          }
-        }
-      },
-      "ResultRunnerOwnerTokenRespDTO": {
-        "type": "object",
-        "properties": {
-          "code": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "data": {
-            "$ref": "#/components/schemas/RunnerOwnerTokenRespDTO"
           },
           "msg": {
             "type": "string"

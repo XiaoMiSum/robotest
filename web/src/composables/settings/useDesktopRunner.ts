@@ -1,5 +1,6 @@
 import { computed, onScopeDispose, ref } from 'vue'
-import { fetchRunnerInstanceMine, issueRunnerOwnerToken } from '@/services/ai'
+import { getAccessToken } from '@/services'
+import { fetchRunnerInstanceMine } from '@/services/ai'
 import type { RunnerInstanceMine } from '@/types'
 import { readBridge, type RunnerBridgeState, type RunnerLogLine } from '@/utils/runtimeConfig'
 
@@ -17,7 +18,7 @@ const LOG_TAIL_LINES = 200
 // 壳侧已脱敏，界面仍做一次兜底，避免任何异常文案把凭据带回渲染层。
 const SECRET_PATTERNS = [
   /(Bearer\s+)\S+/gi,
-  /((?:password|passwd|pwd|ownerToken|sharedKey|token|Authorization)\s*[:=]\s*)\S+/gi,
+  /((?:password|passwd|pwd|accessToken|token|Authorization)\s*[:=]\s*)\S+/gi,
 ]
 
 function maskSummary(value: string): string {
@@ -78,11 +79,11 @@ export function useDesktopRunner() {
     actionBusy.value = true
     actionError.value = ''
     try {
-      const credential = await issueRunnerOwnerToken()
-      if (typeof credential?.token !== 'string' || credential.token === '') {
-        throw new Error('凭据签发失败')
+      const accessToken = getAccessToken()
+      if (typeof accessToken !== 'string' || accessToken === '') {
+        throw new Error('登录态已失效，请重新登录')
       }
-      const result = await invoke({ ownerToken: credential.token })
+      const result = await invoke({ accessToken })
       if (!result.ok) {
         actionError.value = maskSummary(result.error)
         return false

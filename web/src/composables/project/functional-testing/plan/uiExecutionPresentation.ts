@@ -8,10 +8,8 @@ const REASON_CODE_TEXT: Record<string, string> = {
   not_found: '元素已不存在',
   timeout: '动作超时',
   evaluate_error: '脚本执行出错',
-  whitelist_violation: '导航目标超出允许范围',
   allowlist_violation: '动作不在允许清单内',
   allow_evaluate_disabled: '该环境未开启脚本执行',
-  readonly_violation: '只读模式下识别到破坏性动作',
   budget_seq_mismatch: '执行序号异常（请联系管理员）',
 }
 

@@ -5,13 +5,16 @@ import { useDesktopRunner } from './useDesktopRunner'
 
 const h = vi.hoisted(() => ({
   mine: vi.fn<() => Promise<unknown>>(),
-  issue: vi.fn<() => Promise<unknown>>(),
+  token: vi.fn<() => string | null>(),
   bridge: null as Record<string, unknown> | null,
+}))
+
+vi.mock('@/services', () => ({
+  getAccessToken: () => h.token(),
 }))
 
 vi.mock('@/services/ai', () => ({
   fetchRunnerInstanceMine: () => h.mine(),
-  issueRunnerOwnerToken: () => h.issue(),
 }))
 
 vi.mock('@/utils/runtimeConfig', () => ({
@@ -27,7 +30,7 @@ function mountComposable() {
 
 beforeEach(() => {
   h.mine.mockReset().mockResolvedValue(null)
-  h.issue.mockReset().mockResolvedValue({ token: 'one-time-token', expiresIn: 600 })
+  h.token.mockReset().mockReturnValue('business-access-token')
   h.bridge = null
   vi.useFakeTimers()
 })
@@ -69,7 +72,7 @@ describe('本机执行端 composable', () => {
     scope.stop()
   })
 
-  it('启动只把一次性凭据交给窄桥，不进入任何暴露状态', async () => {
+  it('启动复用登录态 access token，不进入任何暴露状态', async () => {
     const startRunner = vi.fn().mockResolvedValue({
       ok: true,
       value: {
@@ -84,15 +87,15 @@ describe('本机执行端 composable', () => {
     const { api, scope } = mountComposable()
 
     expect(await api.start()).toBe(true)
-    expect(h.issue).toHaveBeenCalledTimes(1)
-    expect(startRunner).toHaveBeenCalledWith({ ownerToken: 'one-time-token' })
+    expect(h.token).toHaveBeenCalledTimes(1)
+    expect(startRunner).toHaveBeenCalledWith({ accessToken: 'business-access-token' })
     expect(api.state.value).toBe('registering')
     expect(JSON.stringify({
       state: api.state.value,
       instance: api.instance.value,
       runnerId: api.runnerId.value,
       actionError: api.actionError.value,
-    })).not.toContain('one-time-token')
+    })).not.toContain('business-access-token')
     scope.stop()
   })
 
