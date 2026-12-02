@@ -148,8 +148,7 @@ class UiExecutionLoopTest {
     private static Map<String, Object> input(UUID planId, UUID environmentId, List<Object> cases) {
         Map<String, Object> frozen = new LinkedHashMap<>();
         frozen.put("planId", planId.toString());
-        frozen.put("environment", Map.of("entryOrigins", List.of("http://127.0.0.1:5173"),
-                "execParams", Map.of("readOnly", true)));
+        frozen.put("environment", Map.of("execParams", Map.of("readOnly", true)));
         frozen.put("cases", cases);
         Map<String, Object> input = new LinkedHashMap<>();
         input.put("planId", planId.toString());

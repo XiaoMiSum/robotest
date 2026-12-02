@@ -9,10 +9,10 @@ public final class RunnerConstants {
     private RunnerConstants() {
     }
 
-    /** 用户绑定实例，握手凭据为 ownerToken */
+    /** 桌面壳托管实例，握手复用登录态业务 access token */
     public static final String MODE_DESKTOP_HOSTED = "desktop-hosted";
 
-    /** 共享实例，握手凭据为 sharedKey */
+    /** 公共实例，握手不带凭据 */
     public static final String MODE_CLI = "cli";
 
     public static final String STATUS_ONLINE = "online";

@@ -17,10 +17,8 @@ import jakarta.annotation.Resource;
 import org.springframework.stereotype.Component;
 import xyz.migoo.framework.common.exception.ServiceExceptionUtil;
 
-import java.net.URI;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -88,7 +86,7 @@ public class UiExecutionSupport {
     }
 
     /**
-     * 冻结结构写入 ai_task.input：只含结构、环境标识与入口 origin，绝不携带账号 / 密码 / 明文凭据。
+     * 冻结结构写入 ai_task.input：只含结构与环境标识，绝不携带账号 / 密码 / 明文凭据。
      */
     public Map<String, Object> freeze(Validated validated, Map<String, Object> budget) {
         UiExecutionInput input = validated.input();
@@ -104,12 +102,6 @@ public class UiExecutionSupport {
         Map<String, Object> env = new LinkedHashMap<>();
         env.put("id", environment.getId().toString());
         env.put("name", environment.getName());
-        env.put("entryOrigins", environment.getEntryUrls().stream()
-                .map(FtEnvironment.EntryUrl::getUrl)
-                .map(this::origin)
-                .filter(value -> value != null && !value.isBlank())
-                .distinct()
-                .toList());
         if (environment.getExecParams() != null) {
             Map<String, Object> params = new LinkedHashMap<>();
             var source = environment.getExecParams();
@@ -175,22 +167,6 @@ public class UiExecutionSupport {
         return inputMap;
     }
 
-    /** 共享分派所需账号别名：只取别名，不触碰密码。 */
-    public Set<String> credentialAliases(FtEnvironment environment) {
-        if (environment.getAccounts() == null) {
-            return Set.of();
-        }
-        return environment.getAccounts().stream()
-                .map(FtEnvironment.Account::getAlias)
-                .filter(alias -> alias != null && !alias.isBlank())
-                .collect(Collectors.toCollection(LinkedHashSet::new));
-    }
-
-    public boolean readOnly(FtEnvironment environment) {
-        return environment.getExecParams() == null
-                || !Boolean.FALSE.equals(environment.getExecParams().getReadOnly());
-    }
-
     private List<TestPlanNodeSnapshot> selectCases(UiExecutionInput input, List<TestPlanNodeSnapshot> allCases) {
         if ("all".equals(input.scope())) {
             return allCases;
@@ -221,19 +197,6 @@ public class UiExecutionSupport {
             throw ServiceExceptionUtil.get(ErrorCodeConstants.FT_MODEL_UNAVAILABLE);
         }
         return model;
-    }
-
-    private String origin(String url) {
-        if (url == null || url.isBlank()) {
-            return null;
-        }
-        try {
-            URI uri = URI.create(url);
-            return uri.getScheme() == null || uri.getHost() == null
-                    ? null : uri.getScheme() + "://" + uri.getHost() + (uri.getPort() < 0 ? "" : ":" + uri.getPort());
-        } catch (IllegalArgumentException e) {
-            return null;
-        }
     }
 
     private static String str(UUID value) {

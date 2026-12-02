@@ -117,29 +117,8 @@ COMMENT ON COLUMN ai_runner_instance.owner_id IS 'desktop-hosted 绑定用户；
 COMMENT ON COLUMN ai_runner_instance.current_task_id IS '当前占用批次；与 lease_expires_at 共同表达忙闲，空闲均为 NULL';
 COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，为后续多批次调度预留';
 
-CREATE TABLE ai_runner_admission (
-    id                 uuid PRIMARY KEY,
-    runner_id          varchar(64) NOT NULL,
-    environment_id     uuid NOT NULL,
-    credential_alias   varchar(100) NOT NULL,
-    trust_domain       varchar(100) NOT NULL,
-    read_only_verified boolean NOT NULL DEFAULT FALSE,
-    verified_by        uuid NOT NULL,
-    verified_at        timestamp NOT NULL,
-    expires_at         timestamp NULL,
-    enabled            boolean NOT NULL DEFAULT TRUE,
-    created_at         timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at         timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    is_deleted         boolean NOT NULL DEFAULT FALSE
-);
-CREATE UNIQUE INDEX uk_ai_runner_admission_scope ON ai_runner_admission (runner_id, environment_id, credential_alias) WHERE is_deleted = FALSE;
-CREATE INDEX idx_ai_runner_admission_dispatch ON ai_runner_admission (enabled, trust_domain) WHERE enabled = TRUE AND is_deleted = FALSE;
-COMMENT ON TABLE ai_runner_admission IS '共享执行端只读准入登记（运维按环境 + 账号验收，服务端分派前校验）';
-COMMENT ON COLUMN ai_runner_admission.read_only_verified IS '以目标系统真实只读账号的数据状态验收，不从页面表现推断';
-
 -- ============================================================
 -- 回滚说明（只在确认新功能未上线、无需保留 AI 执行数据时逆序执行）
--- DROP TABLE ai_runner_admission;
 -- DROP TABLE ai_runner_instance;
 -- DROP TABLE ui_action_log;
 -- DROP TABLE ft_preset_actions;

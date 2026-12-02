@@ -100,7 +100,7 @@ class RunnerPendingReplies {
             return false;
         }
         String code = reply.payload().path("code").asText();
-        if (!"OWNER_MISMATCH".equals(code) && !"READONLY_NOT_PROVEN".equals(code)) {
+        if (!"OWNER_MISMATCH".equals(code)) {
             return false;
         }
         return hasCurrentLease(wait)

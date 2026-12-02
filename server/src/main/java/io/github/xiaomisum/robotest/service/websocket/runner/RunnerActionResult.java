@@ -10,8 +10,7 @@ public record RunnerActionResult(long budgetSeq, boolean ok, String reasonCode, 
                                  Map<String, Object> observation, String screenshotRef) {
 
     private static final Set<String> REASONS = Set.of("not_visible", "covered", "no_response", "not_found", "timeout",
-            "evaluate_error", "whitelist_violation", "allowlist_violation", "allow_evaluate_disabled",
-            "readonly_violation", "budget_seq_mismatch");
+            "evaluate_error", "allowlist_violation", "allow_evaluate_disabled", "budget_seq_mismatch");
 
     static RunnerActionResult parse(JsonNode payload, long expectedSeq) {
         JsonNode seq = payload.path("budgetSeq");

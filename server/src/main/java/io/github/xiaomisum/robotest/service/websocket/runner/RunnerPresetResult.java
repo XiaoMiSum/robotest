@@ -8,8 +8,7 @@ import java.util.Set;
 
 public record RunnerPresetResult(boolean ok, Integer failedStep, String reasonCode, List<Step> steps) {
     private static final Set<String> REASONS = Set.of("not_visible", "covered", "no_response", "not_found", "timeout",
-            "evaluate_error", "whitelist_violation", "allowlist_violation", "allow_evaluate_disabled",
-            "readonly_violation", "budget_seq_mismatch");
+            "evaluate_error", "allowlist_violation", "allow_evaluate_disabled", "budget_seq_mismatch");
 
     public record Step(int index, boolean ok, String reasonCode, Summary summary) {}
     public record Summary(String frameId, String title, boolean truncated) {}

@@ -104,7 +104,7 @@ class RunnerPendingRepliesTest {
         WebSocketSession socket = mock(WebSocketSession.class);
         when(socket.getId()).thenReturn(connectionId);
         when(socket.isOpen()).thenReturn(true);
-        connections.register(RUNNER, new RunnerIdentity("sharedKey", "cli", null, "shared"), "v2", socket);
+        connections.register(RUNNER, new RunnerIdentity("cli", null), "v2", socket);
     }
 
     private RunnerReplyKey readyKey(String connectionId) {

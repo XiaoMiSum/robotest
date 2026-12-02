@@ -166,7 +166,7 @@ class RunnerBatchSessionsTest {
     private boolean start() {
         return sessions.start(new RunnerInstanceService.DispatchResult("runner", "desktop-hosted", owner,
                         lease.getLeaseExpiresAt(), "selected"), taskId, owner,
-                Map.of("frozen", Map.of("environment", Map.of("entryOrigins", List.of("http://127.0.0.1:5173")),
+                Map.of("frozen", Map.of("environment", Map.of(),
                         "cases", List.of(Map.of("title", "fixture")))), Instant.now().plusSeconds(30));
     }
 
@@ -174,7 +174,7 @@ class RunnerBatchSessionsTest {
         var registered = mock(WebSocketSession.class);
         when(registered.getId()).thenReturn(id);
         when(registered.isOpen()).thenReturn(true);
-        connections.register("runner", new RunnerIdentity("test", "desktop-hosted", owner, "test"), "v2", registered);
+        connections.register("runner", new RunnerIdentity("desktop-hosted", owner), "v2", registered);
         return registered;
     }
 

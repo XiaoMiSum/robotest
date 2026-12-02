@@ -108,8 +108,8 @@ class RunnerAuthorizationTest {
         var socket = mock(WebSocketSession.class);
         when(socket.getId()).thenReturn(connection);
         when(socket.isOpen()).thenReturn(true);
-        return connections.register("runner", new RunnerIdentity("test", ownerId == null ? "cli" : "desktop-hosted",
-                ownerId, "test"), "v2", socket);
+        return connections.register("runner", new RunnerIdentity(
+                ownerId == null ? "cli" : "desktop-hosted", ownerId), "v2", socket);
     }
 
     private AiRunnerInstance lease() {

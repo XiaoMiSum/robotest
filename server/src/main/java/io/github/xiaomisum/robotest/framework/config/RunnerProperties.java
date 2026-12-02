@@ -8,22 +8,13 @@ import java.util.List;
 
 /**
  * Runner 注册控制面部署配置（AI UI 详设 4.1、Runner 详设 3.1）。
- * <p>共享实例的信任域无表列，只能从部署配置读取；为空时共享实例一律不准入。
+ * <p>公共 / 私有实例由实例表 mode 与 owner_id 表达，部署配置只保留通道与租约参数。
  */
 @Data
 @ConfigurationProperties(prefix = "robotest.runner")
 public class RunnerProperties {
 
-    /** 部署级注册密钥；空值时拒绝所有 cli 握手 */
-    private String sharedKey = "";
-
-    /** 即时吊销开关；已建连接在下一次心跳被拒并断开 */
-    private boolean sharedKeyRevoked = false;
-
-    /** 共享准入信任域；空值 fail-closed */
-    private String trustDomain = "";
-
-    /** 精确 Origin 白名单；空表示不校验（非浏览器客户端） */
+    /** WSS 握手层精确 Origin 白名单；空表示不校验（非浏览器客户端） */
     private List<String> allowedOrigins = new ArrayList<>();
 
     /** 批次租约时长（秒） */

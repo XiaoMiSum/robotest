@@ -231,10 +231,7 @@ public class AiTaskServiceImpl implements AiTaskService {
                 task.setTokensOut(0);
                 taskMapper.insert(task);
                 RunnerInstanceService.DispatchResult dispatch = runnerInstanceService.dispatch(
-                        new RunnerInstanceService.DispatchCommand(userId, task.getId(),
-                                validated.environment().getId(),
-                                uiExecutionSupport.credentialAliases(validated.environment()),
-                                uiExecutionSupport.readOnly(validated.environment())));
+                        new RunnerInstanceService.DispatchCommand(userId, task.getId()));
                 Map<String, Object> runnerInfo = new LinkedHashMap<>();
                 runnerInfo.put("runnerId", dispatch.runnerId());
                 runnerInfo.put("mode", dispatch.mode());

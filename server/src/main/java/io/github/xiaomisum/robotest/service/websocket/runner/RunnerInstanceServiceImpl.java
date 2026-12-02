@@ -5,7 +5,6 @@ import io.github.xiaomisum.robotest.framework.config.RunnerProperties;
 import io.github.xiaomisum.robotest.model.dto.response.ai.RunnerInstanceMineRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.ai.RunnerPrecheckSnapshotDTO;
 import io.github.xiaomisum.robotest.model.entity.ai.AiRunnerInstance;
-import io.github.xiaomisum.robotest.repository.ai.AiRunnerAdmissionMapper;
 import io.github.xiaomisum.robotest.repository.ai.AiRunnerInstanceMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -17,32 +16,25 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 
 /**
  * Runner 注册控制面实现（AI UI 详设 2.3、3.7、4.1）。
- * <p>只做实例注册 / 健康 / 租约 / 准入 / 容量判据；任务创建、session.start 与终态落存属 WP-5。
+ * <p>只做实例注册 / 健康 / 租约 / 容量判据；任务创建、session.start 与终态落存属 WP-5。
  */
 @Slf4j
 @Service
 public class RunnerInstanceServiceImpl implements RunnerInstanceService {
 
     private final AiRunnerInstanceMapper instanceMapper;
-    private final AiRunnerAdmissionMapper admissionMapper;
     private final RunnerConnectionRegistry connectionRegistry;
-    private final RunnerCredentialAuthenticator authenticator;
     private final RunnerProperties properties;
 
     public RunnerInstanceServiceImpl(AiRunnerInstanceMapper instanceMapper,
-                                     AiRunnerAdmissionMapper admissionMapper,
                                      RunnerConnectionRegistry connectionRegistry,
-                                     RunnerCredentialAuthenticator authenticator,
                                      RunnerProperties properties) {
         this.instanceMapper = instanceMapper;
-        this.admissionMapper = admissionMapper;
         this.connectionRegistry = connectionRegistry;
-        this.authenticator = authenticator;
         this.properties = properties;
     }
 
@@ -84,8 +76,7 @@ public class RunnerInstanceServiceImpl implements RunnerInstanceService {
     public boolean heartbeat(String runnerId, RunnerIdentity identity, String status) {
         if (!isValidRunnerId(runnerId) || identity == null
                 || (!RunnerConstants.HEARTBEAT_IDLE.equals(status)
-                && !RunnerConstants.HEARTBEAT_BUSY.equals(status))
-                || !authenticator.isStillValid(identity)) {
+                && !RunnerConstants.HEARTBEAT_BUSY.equals(status))) {
             return false;
         }
         AiRunnerInstance instance = instanceMapper.selectByRunnerId(runnerId);
@@ -134,8 +125,7 @@ public class RunnerInstanceServiceImpl implements RunnerInstanceService {
         for (AiRunnerInstance candidate : instanceMapper.listOnlineByMode(
                 RunnerConstants.MODE_CLI, null, heartbeatAfter)) {
             var connection = connectionRegistry.batchConnectionId(candidate.getRunnerId());
-            if (connection.isEmpty()
-                    || !isAdmittedFor(candidate.getRunnerId(), command, now)) {
+            if (connection.isEmpty()) {
                 continue;
             }
             dispatchableOnline++;
@@ -180,21 +170,17 @@ public class RunnerInstanceServiceImpl implements RunnerInstanceService {
         boolean cliAvailable = false;
         boolean dedicatedAvailable = false;
 
-        if (hasTrustDomain()) {
-            for (AiRunnerInstance candidate : instanceMapper.listOnlineByMode(
-                    RunnerConstants.MODE_CLI, null, heartbeatAfter)) {
-                if (!connectionRegistry.isBatchCapable(candidate.getRunnerId())
-                        || admissionMapper.countAnyValid(candidate.getRunnerId(),
-                        properties.getTrustDomain(), now) == 0) {
-                    continue;
-                }
-                if (isIdle(candidate, now)) {
-                    available++;
-                    capacity += candidateCapacity(candidate);
-                    cliAvailable = true;
-                } else {
-                    busy++;
-                }
+        for (AiRunnerInstance candidate : instanceMapper.listOnlineByMode(
+                RunnerConstants.MODE_CLI, null, heartbeatAfter)) {
+            if (!connectionRegistry.isBatchCapable(candidate.getRunnerId())) {
+                continue;
+            }
+            if (isIdle(candidate, now)) {
+                available++;
+                capacity += candidateCapacity(candidate);
+                cliAvailable = true;
+            } else {
+                busy++;
             }
         }
 
@@ -265,27 +251,6 @@ public class RunnerInstanceServiceImpl implements RunnerInstanceService {
         return released;
     }
 
-    /** 共享分派的只读准入按具体实例校验，未知环境 / 账号或缺少信任域一律拒绝。 */
-    private boolean isAdmittedFor(String runnerId, DispatchCommand command, LocalDateTime now) {
-        if (!command.readOnly() || command.environmentId() == null || !hasTrustDomain()) {
-            return false;
-        }
-        Set<String> aliases = command.credentialAliases();
-        if (aliases == null || aliases.isEmpty()) {
-            return false;
-        }
-        for (String alias : aliases) {
-            if (alias == null || alias.isBlank()) {
-                return false;
-            }
-            if (admissionMapper.countValid(runnerId, command.environmentId(), alias,
-                    properties.getTrustDomain(), now) == 0) {
-                return false;
-            }
-        }
-        return true;
-    }
-
     private boolean tryAcquire(AiRunnerInstance candidate, UUID ownerId, UUID taskId, LocalDateTime now) {
         return instanceMapper.tryAcquire(candidate.getRunnerId(), candidate.getMode(), ownerId, taskId,
                 now, now.plusSeconds(properties.getLeaseTtlSeconds()));
@@ -294,11 +259,6 @@ public class RunnerInstanceServiceImpl implements RunnerInstanceService {
     private DispatchResult result(AiRunnerInstance candidate, UUID ownerId, LocalDateTime now, String connectionId) {
         return new DispatchResult(candidate.getRunnerId(), candidate.getMode(), ownerId,
                 now.plusSeconds(properties.getLeaseTtlSeconds()), connectionId);
-    }
-
-    private boolean hasTrustDomain() {
-        String trustDomain = properties.getTrustDomain();
-        return trustDomain != null && !trustDomain.isBlank();
     }
 
     private static boolean isIdle(AiRunnerInstance instance, LocalDateTime now) {

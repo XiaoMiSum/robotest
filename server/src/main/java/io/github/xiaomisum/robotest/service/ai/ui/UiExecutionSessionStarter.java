@@ -113,7 +113,7 @@ public class UiExecutionSessionStarter {
                 result = sessions.executePresets(dispatch, task.getId(), source, steps, timeout,
                         () -> {
                             var grant = credentials.grant(task.getProjectId(), UUID.fromString(environmentId),
-                                    dispatch, aliases, deadline);
+                                    aliases, deadline);
                             if (!credentialEvent(executionId, "authorized", aliases.size())) {
                                 throw new UiPresetCredentials.Unavailable();
                             }

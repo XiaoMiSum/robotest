@@ -22,7 +22,7 @@ class AiUiMigrationConsistencyTest {
     private static final String SCHEMA = "db/schema.sql";
     private static final String MIGRATION = "db/migration/V20261127000000__ai_ui_testing.sql";
     private static final List<String> NEW_TABLES = List.of(
-            "ft_environment", "ft_preset_actions", "ui_action_log", "ai_runner_instance", "ai_runner_admission");
+            "ft_environment", "ft_preset_actions", "ui_action_log", "ai_runner_instance");
     private static final Pattern CREATE_TABLE = Pattern.compile(
             "CREATE TABLE (\\w+)\\s*\\((.*?)\\n\\);", Pattern.DOTALL);
 

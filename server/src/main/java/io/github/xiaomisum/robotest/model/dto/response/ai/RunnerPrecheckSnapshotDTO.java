@@ -4,7 +4,7 @@ import lombok.Data;
 
 /**
  * precheck 的 runner 字段（AI UI 详设 3.7）。
- * <p>只提示，不替代提交事务内按环境 / 账号 / 只读准入的精确校验。
+ * <p>只提示在线与忙闲，不替代提交事务内的原子抢占结果。
  */
 @Data
 public class RunnerPrecheckSnapshotDTO {

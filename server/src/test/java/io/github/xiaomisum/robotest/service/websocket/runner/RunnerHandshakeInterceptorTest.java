@@ -19,8 +19,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
@@ -52,17 +52,16 @@ class RunnerHandshakeInterceptorTest {
     @Test
     void validCredential_writesIdentityOnly() {
         UUID owner = UUID.randomUUID();
-        RunnerIdentity identity = new RunnerIdentity("ownerToken", RunnerConstants.MODE_DESKTOP_HOSTED,
-                owner, "jti-1");
+        RunnerIdentity identity = new RunnerIdentity(RunnerConstants.MODE_DESKTOP_HOSTED, owner);
         HttpHeaders headers = new HttpHeaders();
-        headers.set(HttpHeaders.AUTHORIZATION, "Bearer owner-token-value");
+        headers.set(HttpHeaders.AUTHORIZATION, "Bearer business-access-token");
         when(request.getHeaders()).thenReturn(headers);
-        when(authenticator.authenticate("Bearer owner-token-value")).thenReturn(Optional.of(identity));
+        when(authenticator.authenticate("Bearer business-access-token")).thenReturn(Optional.of(identity));
 
         Map<String, Object> attributes = new HashMap<>();
         assertEquals(true, interceptor.beforeHandshake(request, response, wsHandler, attributes));
         assertEquals(identity, attributes.get(RunnerHandshakeInterceptor.IDENTITY_ATTRIBUTE));
-        assertFalse(attributes.toString().contains("owner-token-value"));
+        assertFalse(attributes.toString().contains("business-access-token"));
         verify(response, never()).setStatusCode(org.mockito.ArgumentMatchers.any(HttpStatusCode.class));
     }
 
@@ -95,10 +94,9 @@ class RunnerHandshakeInterceptorTest {
     void missingOrigin_isAllowedForNonBrowserClient() {
         properties.setAllowedOrigins(java.util.List.of("https://allowed.example.com"));
         HttpHeaders headers = new HttpHeaders();
-        headers.set(HttpHeaders.AUTHORIZATION, "shared-key");
         when(request.getHeaders()).thenReturn(headers);
-        when(authenticator.authenticate("shared-key")).thenReturn(Optional.of(
-                new RunnerIdentity("sharedKey", RunnerConstants.MODE_CLI, null, "shared")));
+        when(authenticator.authenticate(null)).thenReturn(Optional.of(
+                new RunnerIdentity(RunnerConstants.MODE_CLI, null)));
 
         Map<String, Object> attributes = new HashMap<>();
         assertTrue(interceptor.beforeHandshake(request, response, wsHandler, attributes));

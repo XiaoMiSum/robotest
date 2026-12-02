@@ -4,7 +4,6 @@ import io.github.xiaomisum.robotest.framework.config.RunnerProperties;
 import io.github.xiaomisum.robotest.model.dto.response.ai.RunnerInstanceMineRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.ai.RunnerPrecheckSnapshotDTO;
 import io.github.xiaomisum.robotest.model.entity.ai.AiRunnerInstance;
-import io.github.xiaomisum.robotest.repository.ai.AiRunnerAdmissionMapper;
 import io.github.xiaomisum.robotest.repository.ai.AiRunnerInstanceMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -17,7 +16,6 @@ import xyz.migoo.framework.common.exception.ServiceException;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -33,18 +31,14 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-/** 注册身份冲突、原子抢占、共享准入兜底、活动连接容量与清扫回归。 */
+/** 注册身份冲突、原子抢占、公共优先兜底、活动连接容量与清扫回归。 */
 @ExtendWith(MockitoExtension.class)
 class RunnerInstanceServiceImplTest {
 
     @Mock
     private AiRunnerInstanceMapper instanceMapper;
     @Mock
-    private AiRunnerAdmissionMapper admissionMapper;
-    @Mock
     private RunnerConnectionRegistry connectionRegistry;
-    @Mock
-    private RunnerCredentialAuthenticator authenticator;
 
     private RunnerProperties properties;
     private RunnerInstanceServiceImpl service;
@@ -52,9 +46,7 @@ class RunnerInstanceServiceImplTest {
     @BeforeEach
     void setUp() {
         properties = new RunnerProperties();
-        properties.setTrustDomain("trust.example.com");
-        service = new RunnerInstanceServiceImpl(instanceMapper, admissionMapper, connectionRegistry,
-                authenticator, properties);
+        service = new RunnerInstanceServiceImpl(instanceMapper, connectionRegistry, properties);
     }
 
     @Test
@@ -63,8 +55,7 @@ class RunnerInstanceServiceImplTest {
         AiRunnerInstance existing = instance("runner-1", RunnerConstants.MODE_DESKTOP_HOSTED,
                 previousOwner, null, null, LocalDateTime.now());
         when(instanceMapper.selectByRunnerId("runner-1")).thenReturn(existing);
-        RunnerIdentity identity = new RunnerIdentity("ownerToken", RunnerConstants.MODE_DESKTOP_HOSTED,
-                UUID.randomUUID(), "jti-new");
+        RunnerIdentity identity = new RunnerIdentity(RunnerConstants.MODE_DESKTOP_HOSTED, UUID.randomUUID());
 
         assertTrue(service.register("runner-1", identity, "v1").isEmpty());
         verify(instanceMapper, never()).markRegistered(anyString(), anyString(), any(), anyString(), any());
@@ -75,8 +66,7 @@ class RunnerInstanceServiceImplTest {
         AiRunnerInstance existing = instance("runner-1", RunnerConstants.MODE_CLI,
                 null, null, null, LocalDateTime.now());
         when(instanceMapper.selectByRunnerId("runner-1")).thenReturn(existing);
-        RunnerIdentity identity = new RunnerIdentity("ownerToken", RunnerConstants.MODE_DESKTOP_HOSTED,
-                UUID.randomUUID(), "jti-new");
+        RunnerIdentity identity = new RunnerIdentity(RunnerConstants.MODE_DESKTOP_HOSTED, UUID.randomUUID());
 
         assertTrue(service.register("runner-1", identity, "v1").isEmpty());
         verify(instanceMapper, never()).markRegistered(anyString(), anyString(), any(), anyString(), any());
@@ -85,7 +75,7 @@ class RunnerInstanceServiceImplTest {
     @Test
     void register_newInstance_insertsWithUuidAndCapacityOne() {
         when(instanceMapper.selectByRunnerId("runner-1")).thenReturn(null);
-        RunnerIdentity identity = new RunnerIdentity("sharedKey", RunnerConstants.MODE_CLI, null, "shared");
+        RunnerIdentity identity = new RunnerIdentity(RunnerConstants.MODE_CLI, null);
 
         Optional<RunnerInstanceService.RegisteredRunner> result =
                 service.register("runner-1", identity, "v1");
@@ -102,8 +92,7 @@ class RunnerInstanceServiceImplTest {
 
     @Test
     void heartbeat_busyAloneDoesNotRenewLease() {
-        RunnerIdentity identity = new RunnerIdentity("sharedKey", RunnerConstants.MODE_CLI, null, "shared");
-        when(authenticator.isStillValid(identity)).thenReturn(true);
+        RunnerIdentity identity = new RunnerIdentity(RunnerConstants.MODE_CLI, null);
         when(instanceMapper.selectByRunnerId("runner-1")).thenReturn(
                 instance("runner-1", RunnerConstants.MODE_CLI, null, UUID.randomUUID(),
                         LocalDateTime.now().plusMinutes(1), LocalDateTime.now()));
@@ -115,9 +104,11 @@ class RunnerInstanceServiceImplTest {
     }
 
     @Test
-    void heartbeat_revokedCredential_isRejectedWithoutDbWrite() {
-        RunnerIdentity identity = new RunnerIdentity("sharedKey", RunnerConstants.MODE_CLI, null, "shared");
-        when(authenticator.isStillValid(identity)).thenReturn(false);
+    void heartbeat_identityMismatch_isRejectedWithoutDbWrite() {
+        RunnerIdentity identity = new RunnerIdentity(RunnerConstants.MODE_CLI, null);
+        when(instanceMapper.selectByRunnerId("runner-1")).thenReturn(
+                instance("runner-1", RunnerConstants.MODE_DESKTOP_HOSTED, UUID.randomUUID(), null, null,
+                        LocalDateTime.now()));
 
         assertFalse(service.heartbeat("runner-1", identity, "idle"));
 
@@ -127,18 +118,15 @@ class RunnerInstanceServiceImplTest {
     @Test
     void dispatch_sharedIdle_isPreferredAndAcquired() {
         UUID submitter = UUID.randomUUID();
-        UUID envId = UUID.randomUUID();
         UUID taskId = UUID.randomUUID();
         AiRunnerInstance cli = instance("cli-1", RunnerConstants.MODE_CLI, null, null, null, LocalDateTime.now());
         when(instanceMapper.listOnlineByMode(eq(RunnerConstants.MODE_CLI), eq(null), any()))
                 .thenReturn(List.of(cli));
         when(connectionRegistry.batchConnectionId("cli-1")).thenReturn(Optional.of("connection-cli"));
-        when(admissionMapper.countValid(eq("cli-1"), eq(envId), eq("readonly"), anyString(), any()))
-                .thenReturn(1L);
         when(instanceMapper.tryAcquire(eq("cli-1"), eq(RunnerConstants.MODE_CLI), eq(null),
                 eq(taskId), any(), any())).thenReturn(true);
 
-        RunnerInstanceService.DispatchResult result = service.dispatch(command(submitter, taskId, envId));
+        RunnerInstanceService.DispatchResult result = service.dispatch(command(submitter, taskId));
 
         assertEquals("cli-1", result.runnerId());
         assertEquals(RunnerConstants.MODE_CLI, result.mode());
@@ -147,11 +135,11 @@ class RunnerInstanceServiceImplTest {
     }
 
     @Test
-    void dispatch_sharedNotAdmitted_fallsBackToOwnDedicated() {
+    void dispatch_sharedBusy_fallsBackToOwnDedicated() {
         UUID submitter = UUID.randomUUID();
-        UUID envId = UUID.randomUUID();
         UUID taskId = UUID.randomUUID();
-        AiRunnerInstance cli = instance("cli-1", RunnerConstants.MODE_CLI, null, null, null, LocalDateTime.now());
+        AiRunnerInstance cli = instance("cli-1", RunnerConstants.MODE_CLI, null,
+                UUID.randomUUID(), LocalDateTime.now().plusMinutes(1), LocalDateTime.now());
         AiRunnerInstance dedicated = instance("desk-1", RunnerConstants.MODE_DESKTOP_HOSTED,
                 submitter, null, null, LocalDateTime.now());
         when(instanceMapper.listOnlineByMode(eq(RunnerConstants.MODE_CLI), eq(null), any()))
@@ -163,21 +151,20 @@ class RunnerInstanceServiceImplTest {
         when(instanceMapper.tryAcquire(eq("desk-1"), eq(RunnerConstants.MODE_DESKTOP_HOSTED),
                 eq(submitter), eq(taskId), any(), any())).thenReturn(true);
 
-        RunnerInstanceService.DispatchResult result = service.dispatch(command(submitter, taskId, envId));
+        RunnerInstanceService.DispatchResult result = service.dispatch(command(submitter, taskId));
 
         assertEquals("desk-1", result.runnerId());
         assertEquals(RunnerConstants.MODE_DESKTOP_HOSTED, result.mode());
-        verify(admissionMapper).countValid(eq("cli-1"), eq(envId), eq("readonly"), anyString(), any());
+        verify(instanceMapper, never()).tryAcquire(eq("cli-1"), anyString(), any(), any(), any(), any());
     }
 
     @Test
     void dispatch_noOnlineInstance_throwsNoRunner() {
         UUID submitter = UUID.randomUUID();
-        UUID envId = UUID.randomUUID();
         when(instanceMapper.listOnlineByMode(anyString(), any(), any())).thenReturn(List.of());
 
         ServiceException ex = assertThrows(ServiceException.class,
-                () -> service.dispatch(command(submitter, UUID.randomUUID(), envId)));
+                () -> service.dispatch(command(submitter, UUID.randomUUID())));
 
         assertEquals(1000011042, ex.getCode());
     }
@@ -185,19 +172,16 @@ class RunnerInstanceServiceImplTest {
     @Test
     void dispatch_onlineButBusy_throwsRunnerBusy() {
         UUID submitter = UUID.randomUUID();
-        UUID envId = UUID.randomUUID();
         AiRunnerInstance busy = instance("cli-1", RunnerConstants.MODE_CLI, null,
                 UUID.randomUUID(), LocalDateTime.now().plusMinutes(1), LocalDateTime.now());
         when(instanceMapper.listOnlineByMode(eq(RunnerConstants.MODE_CLI), eq(null), any()))
                 .thenReturn(List.of(busy));
         when(connectionRegistry.batchConnectionId("cli-1")).thenReturn(Optional.of("connection-cli"));
-        when(admissionMapper.countValid(eq("cli-1"), eq(envId), eq("readonly"), anyString(), any()))
-                .thenReturn(1L);
         when(instanceMapper.listOnlineByMode(eq(RunnerConstants.MODE_DESKTOP_HOSTED), eq(submitter), any()))
                 .thenReturn(List.of());
 
         ServiceException ex = assertThrows(ServiceException.class,
-                () -> service.dispatch(command(submitter, UUID.randomUUID(), envId)));
+                () -> service.dispatch(command(submitter, UUID.randomUUID())));
 
         assertEquals(1000011045, ex.getCode());
     }
@@ -205,7 +189,6 @@ class RunnerInstanceServiceImplTest {
     @Test
     void dispatch_inactiveConnection_isNotCountedAsOnline() {
         UUID submitter = UUID.randomUUID();
-        UUID envId = UUID.randomUUID();
         AiRunnerInstance cli = instance("cli-1", RunnerConstants.MODE_CLI, null, null, null, LocalDateTime.now());
         when(instanceMapper.listOnlineByMode(eq(RunnerConstants.MODE_CLI), eq(null), any()))
                 .thenReturn(List.of(cli));
@@ -213,14 +196,14 @@ class RunnerInstanceServiceImplTest {
                 .thenReturn(List.of());
 
         ServiceException ex = assertThrows(ServiceException.class,
-                () -> service.dispatch(command(submitter, UUID.randomUUID(), envId)));
+                () -> service.dispatch(command(submitter, UUID.randomUUID())));
 
         assertEquals(1000011042, ex.getCode());
         verify(instanceMapper, never()).tryAcquire(anyString(), anyString(), any(), any(), any(), any());
     }
 
     @Test
-    void precheck_countsOnlyActiveIdleInstancesWithValidAdmission() {
+    void precheck_countsOnlyActiveIdleInstances() {
         UUID submitter = UUID.randomUUID();
         AiRunnerInstance cliIdle = instance("cli-1", RunnerConstants.MODE_CLI, null, null, null, LocalDateTime.now());
         AiRunnerInstance cliBusy = instance("cli-2", RunnerConstants.MODE_CLI, null,
@@ -233,7 +216,6 @@ class RunnerInstanceServiceImplTest {
         when(connectionRegistry.isBatchCapable("cli-1")).thenReturn(true);
         when(connectionRegistry.isBatchCapable("cli-2")).thenReturn(true);
         when(connectionRegistry.isBatchCapable("cli-3")).thenReturn(false);
-        when(admissionMapper.countAnyValid(anyString(), anyString(), any())).thenReturn(1L);
         when(instanceMapper.listOnlineByMode(eq(RunnerConstants.MODE_DESKTOP_HOSTED), eq(submitter), any()))
                 .thenReturn(List.of(dedicated));
         when(connectionRegistry.isBatchCapable("desk-1")).thenReturn(true);
@@ -245,19 +227,6 @@ class RunnerInstanceServiceImplTest {
         assertEquals(2, snapshot.getCapacity());
         assertEquals(1, snapshot.getBusyCount());
         assertEquals(RunnerConstants.MODE_CLI, snapshot.getPreferred());
-    }
-
-    @Test
-    void precheck_withoutTrustDomain_ignoresSharedInstances() {
-        properties.setTrustDomain("");
-
-        RunnerPrecheckSnapshotDTO snapshot = service.precheck(null);
-
-        assertFalse(snapshot.isAvailable());
-        assertEquals(0, snapshot.getCount());
-        assertEquals(null, snapshot.getPreferred());
-        verify(instanceMapper, never()).listOnlineByMode(anyString(), any(), any());
-        verify(connectionRegistry, never()).isBatchCapable("cli-1");
     }
 
     @Test
@@ -312,9 +281,8 @@ class RunnerInstanceServiceImplTest {
         verify(instanceMapper).release(eq("runner-1"), eq(taskId), any());
     }
 
-    private static RunnerInstanceService.DispatchCommand command(UUID submitter, UUID taskId, UUID envId) {
-        return new RunnerInstanceService.DispatchCommand(submitter, taskId, envId,
-                Set.of("readonly"), true);
+    private static RunnerInstanceService.DispatchCommand command(UUID submitter, UUID taskId) {
+        return new RunnerInstanceService.DispatchCommand(submitter, taskId);
     }
 
     private static AiRunnerInstance instance(String runnerId, String mode, UUID ownerId,

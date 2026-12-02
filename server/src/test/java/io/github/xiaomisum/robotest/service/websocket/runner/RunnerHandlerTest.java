@@ -47,7 +47,7 @@ class RunnerHandlerTest {
     @BeforeEach
     void setUp() {
         handler = new RunnerHandler(service, registry, pendingReplies, batchSessions);
-        cliIdentity = new RunnerIdentity("sharedKey", RunnerConstants.MODE_CLI, null, "shared");
+        cliIdentity = new RunnerIdentity(RunnerConstants.MODE_CLI, null);
     }
 
     @Test

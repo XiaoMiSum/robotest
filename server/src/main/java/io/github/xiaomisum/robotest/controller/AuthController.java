@@ -5,7 +5,6 @@ import io.github.xiaomisum.robotest.model.dto.request.admin.LoginReqDTO;
 import io.github.xiaomisum.robotest.model.dto.request.admin.PasswordChangeReqDTO;
 import io.github.xiaomisum.robotest.service.admin.UserService;
 import io.github.xiaomisum.robotest.service.admin.audit.LoginAuditService;
-import io.github.xiaomisum.robotest.service.websocket.runner.RunnerTokenRevocationStore;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -28,8 +27,6 @@ public class AuthController {
     private UserService userService;
     @Resource
     private LoginAuditService loginAuditService;
-    @Resource
-    private RunnerTokenRevocationStore runnerTokenRevocationStore;
 
     // 账号维度的失败计数由框架登录失败锁定承担（安全规范 6.1）
     @RateLimit(limit = 10, window = 300)
@@ -68,9 +65,6 @@ public class AuthController {
                                @RequestHeader(value = "X-Refresh-Token", required = false) String refreshToken) {
         revokeToken(bearerToken(authorization));
         revokeToken(refreshToken);
-        if (loginUser != null && loginUser.getId() != null) {
-            runnerTokenRevocationStore.revokeOwner(loginUser.getId());
-        }
         return Result.ok();
     }
 

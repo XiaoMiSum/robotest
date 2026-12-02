@@ -2,12 +2,10 @@ package io.github.xiaomisum.robotest.service.ai.ui;
 
 import java.net.URI;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** 服务端动作二次校验：与 Runner 同一原语集合，并在下发前拒绝越界导航 / 被禁用的 evaluate。 */
+/** 服务端动作二次校验：与 Runner 同一原语集合，并在下发前拒绝非法导航 / 被禁用的 evaluate。 */
 final class UiActionPolicy {
 
     static final Set<String> ACTIONS = Set.of("navigate", "back", "switch_tab", "close_tab", "click", "fill",
@@ -19,10 +17,7 @@ final class UiActionPolicy {
     private UiActionPolicy() {
     }
 
-    record Config(boolean readOnly, boolean allowEvaluate, Set<String> origins, int actionTimeoutMs) {
-        public Config {
-            origins = origins == null ? Set.of() : Set.copyOf(origins);
-        }
+    record Config(boolean readOnly, boolean allowEvaluate, int actionTimeoutMs) {
     }
 
     static Map<String, Object> check(UiStepDecision decision, Config config) {
@@ -41,7 +36,7 @@ final class UiActionPolicy {
             params.put(entry.getKey(), sanitize(entry.getKey(), entry.getValue()));
         }
         if ("navigate".equals(decision.action())) {
-            requireOrigin((String) params.get("url"), config.origins());
+            requireUrl((String) params.get("url"));
         }
         return Map.copyOf(params);
     }
@@ -96,15 +91,13 @@ final class UiActionPolicy {
         return Map.copyOf(hint);
     }
 
-    private static void requireOrigin(String url, Set<String> allowed) {
-        if (url == null || allowed.isEmpty()) {
+    private static void requireUrl(String url) {
+        if (url == null || url.isBlank()) {
             throw UiStepDecision.invalid();
         }
         try {
             URI uri = URI.create(url);
-            String origin = uri.getScheme() == null || uri.getHost() == null ? null
-                    : uri.getScheme() + "://" + uri.getHost() + (uri.getPort() < 0 ? "" : ":" + uri.getPort());
-            if (origin == null || !allowed.contains(origin)) {
+            if (uri.getScheme() == null || uri.getHost() == null) {
                 throw UiStepDecision.invalid();
             }
         } catch (IllegalArgumentException e) {
@@ -115,10 +108,6 @@ final class UiActionPolicy {
     static Config config(Map<?, ?> snapshot) {
         Map<?, ?> environment = snapshot instanceof Map<?, ?> root && root.get("environment") instanceof Map<?, ?> env
                 ? env : Map.of();
-        Set<String> origins = new LinkedHashSet<>();
-        if (environment.get("entryOrigins") instanceof List<?> list) {
-            list.stream().filter(String.class::isInstance).map(String.class::cast).forEach(origins::add);
-        }
         boolean readOnly = true;
         boolean allowEvaluate = false;
         int timeoutMs = 30_000;
@@ -129,6 +118,6 @@ final class UiActionPolicy {
                 timeoutMs = number.intValue();
             }
         }
-        return new Config(readOnly, allowEvaluate, origins, Math.min(Math.max(timeoutMs, 1000), 120_000));
+        return new Config(readOnly, allowEvaluate, Math.min(Math.max(timeoutMs, 1000), 120_000));
     }
 }

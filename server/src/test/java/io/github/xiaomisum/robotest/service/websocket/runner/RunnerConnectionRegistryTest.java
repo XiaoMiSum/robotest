@@ -18,8 +18,8 @@ import static org.mockito.Mockito.when;
 class RunnerConnectionRegistryTest {
 
     private final RunnerConnectionRegistry registry = new RunnerConnectionRegistry();
-    private final RunnerIdentity identity = new RunnerIdentity("ownerToken",
-            RunnerConstants.MODE_DESKTOP_HOSTED, UUID.randomUUID(), "jti-1");
+    private final RunnerIdentity identity = new RunnerIdentity(
+            RunnerConstants.MODE_DESKTOP_HOSTED, UUID.randomUUID());
 
     @Test
     void register_thenCurrentSessionIsActive() {

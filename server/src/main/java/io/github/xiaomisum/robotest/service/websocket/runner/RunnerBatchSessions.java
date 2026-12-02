@@ -102,7 +102,6 @@ public class RunnerBatchSessions {
                                              UUID submitterId, Map<String, Object> frozen, Instant deadline) {
         if (!(frozen.get("frozen") instanceof Map<?, ?> snapshot)
                 || !(snapshot.get("environment") instanceof Map<?, ?> environment)
-                || !(environment.get("entryOrigins") instanceof List<?> origins) || origins.isEmpty()
                 || !(snapshot.get("cases") instanceof List<?> cases) || cases.isEmpty()) {
             throw new IllegalArgumentException("Incomplete frozen Runner input");
         }
@@ -128,9 +127,6 @@ public class RunnerBatchSessions {
             params.put("allowEvaluate", Boolean.TRUE.equals(config.getAllowEvaluate()));
         }
         boolean readOnly = !Boolean.FALSE.equals(params.get("readOnly"));
-        if (RunnerConstants.MODE_CLI.equals(dispatch.mode()) && !readOnly) {
-            throw new IllegalArgumentException("Shared Runner requires read-only execution");
-        }
         params.put("readOnly", readOnly);
         if (readOnly) {
             params.put("allowEvaluate", false);
@@ -139,7 +135,7 @@ public class RunnerBatchSessions {
                 "batchToken", tokens.issue(session.runnerId, session.socket.getId(), session.taskId, session.id, submitterId),
                 "uploadGrant", screenshots.issue(session.runnerId, session.socket.getId(), session.taskId, session.id, deadline),
                 "leaseTtlSec", properties.getLeaseTtlSeconds(), "caseCount", cases.size(),
-                "originWhitelist", origins, "execParams", params, "budgetSeq", 0);
+                "execParams", params, "budgetSeq", 0);
     }
 
     public RunnerPresetResult executePresets(RunnerInstanceService.DispatchResult dispatch, UUID taskId,

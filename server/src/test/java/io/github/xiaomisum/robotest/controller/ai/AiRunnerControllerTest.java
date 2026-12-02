@@ -2,9 +2,7 @@ package io.github.xiaomisum.robotest.controller.ai;
 
 import io.github.xiaomisum.robotest.framework.security.LoginUser;
 import io.github.xiaomisum.robotest.model.dto.response.ai.RunnerInstanceMineRespDTO;
-import io.github.xiaomisum.robotest.model.dto.response.ai.RunnerOwnerTokenRespDTO;
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerInstanceService;
-import io.github.xiaomisum.robotest.service.websocket.runner.RunnerOwnerTokenIssuer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -25,8 +23,6 @@ class AiRunnerControllerTest {
     @Mock
     private RunnerInstanceService service;
     @Mock
-    private RunnerOwnerTokenIssuer issuer;
-    @Mock
     private LoginUser loginUser;
     @InjectMocks
     private AiRunnerController controller;
@@ -44,21 +40,5 @@ class AiRunnerControllerTest {
         assertEquals(200, result.getCode());
         assertEquals(dto, result.getData());
         verify(service).findMine(owner);
-    }
-
-    @Test
-    void ownerToken_delegatesOwnerIdAndWrapsResult() {
-        UUID owner = UUID.randomUUID();
-        RunnerOwnerTokenRespDTO dto = new RunnerOwnerTokenRespDTO();
-        dto.setToken("token");
-        dto.setExpiresIn(600);
-        when(loginUser.getId()).thenReturn(owner);
-        when(issuer.issue(owner)).thenReturn(dto);
-
-        Result<RunnerOwnerTokenRespDTO> result = controller.ownerToken(loginUser);
-
-        assertEquals(200, result.getCode());
-        assertEquals(dto, result.getData());
-        verify(issuer).issue(owner);
     }
 }
