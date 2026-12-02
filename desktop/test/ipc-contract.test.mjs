@@ -5,7 +5,7 @@ import {
   INVOKE_METHODS,
   IPC_CHANNELS,
   LOG_TAIL_LIMIT,
-  OWNER_TOKEN_LIMIT,
+  ACCESS_TOKEN_LIMIT,
   SUBSCRIBE_METHOD,
   validatePayload,
 } from '../src/shared/ipc-contract.mjs';
@@ -71,11 +71,11 @@ test('日志尾部载荷只接受单行数字上限', () => {
   assert.equal(validatePayload('lines', new Payload()).ok, false);
 });
 
-test('启动载荷只接受单字段短时 ownerToken', () => {
-  assert.equal(INVOKE_METHODS.startRunner.payload, 'ownerToken');
-  assert.deepEqual(validatePayload('ownerToken', { ownerToken: 'abc' }), {
+test('启动载荷只接受单字段登录态业务 accessToken', () => {
+  assert.equal(INVOKE_METHODS.startRunner.payload, 'accessToken');
+  assert.deepEqual(validatePayload('accessToken', { accessToken: 'abc' }), {
     ok: true,
-    value: { ownerToken: 'abc' },
+    value: { accessToken: 'abc' },
   });
 
   for (const payload of [
@@ -84,13 +84,13 @@ test('启动载荷只接受单字段短时 ownerToken', () => {
     {},
     [],
     'abc',
-    { ownerToken: '' },
-    { ownerToken: 1 },
-    { ownerToken: 'a\nb' },
-    { ownerToken: 'abc', command: 'sh' },
-    { ownerToken: 'x'.repeat(OWNER_TOKEN_LIMIT.max + 1) },
+    { accessToken: '' },
+    { accessToken: 1 },
+    { accessToken: 'a\nb' },
+    { accessToken: 'abc', command: 'sh' },
+    { accessToken: 'x'.repeat(ACCESS_TOKEN_LIMIT.max + 1) },
   ]) {
-    assert.equal(validatePayload('ownerToken', payload).ok, false);
+    assert.equal(validatePayload('accessToken', payload).ok, false);
   }
 });
 

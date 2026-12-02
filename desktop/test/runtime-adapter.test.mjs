@@ -45,7 +45,7 @@ test('缺少部署配置时启动以统一错误拒绝并进入失败态', async
   const ipcMain = fakeIpcMain();
   const handlers = createIpcHandlers(ipcMain, () => {}, TRUSTED);
   await assert.rejects(
-    ipcMain.registered.get(IPC_CHANNELS.START)(trustedEvent(), { ownerToken: 'one-time' }),
+    ipcMain.registered.get(IPC_CHANNELS.START)(trustedEvent(), { accessToken: 'one-time' }),
     (error) => error.message === DESKTOP_ERRORS.HOST_FAILURE,
   );
   assert.equal(handlers.getState().status, 'failed');

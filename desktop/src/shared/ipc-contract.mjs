@@ -17,7 +17,7 @@ export const IPC_CHANNELS = Object.freeze({
 
 export const INVOKE_METHODS = Object.freeze({
   getRunnerState: Object.freeze({ channel: IPC_CHANNELS.GET_STATE, payload: 'none' }),
-  startRunner: Object.freeze({ channel: IPC_CHANNELS.START, payload: 'ownerToken' }),
+  startRunner: Object.freeze({ channel: IPC_CHANNELS.START, payload: 'accessToken' }),
   stopRunner: Object.freeze({ channel: IPC_CHANNELS.STOP, payload: 'none' }),
   getRunnerLogTail: Object.freeze({ channel: IPC_CHANNELS.GET_LOG_TAIL, payload: 'lines' }),
 });
@@ -28,7 +28,7 @@ export const CONFIG_METHOD = 'getRuntimeConfig';
 
 export const LOG_TAIL_LIMIT = Object.freeze({ min: 1, max: 200 });
 
-export const OWNER_TOKEN_LIMIT = Object.freeze({ min: 1, max: 4096 });
+export const ACCESS_TOKEN_LIMIT = Object.freeze({ min: 1, max: 4096 });
 
 export const DESKTOP_ERRORS = Object.freeze({
   INVALID_PAYLOAD: 'DESKTOP_INVALID_PAYLOAD',
@@ -66,7 +66,7 @@ export function validatePayload(kind, payload) {
     return { ok: true, value: { lines } };
   }
 
-  if (kind === 'ownerToken') {
+  if (kind === 'accessToken') {
     if (
       payload === null ||
       typeof payload !== 'object' ||
@@ -77,21 +77,21 @@ export function validatePayload(kind, payload) {
     }
 
     const keys = Reflect.ownKeys(payload);
-    if (keys.length !== 1 || keys[0] !== 'ownerToken') {
+    if (keys.length !== 1 || keys[0] !== 'accessToken') {
       return { ok: false, error: DESKTOP_ERRORS.INVALID_PAYLOAD };
     }
 
-    const token = payload.ownerToken;
+    const token = payload.accessToken;
     if (
       typeof token !== 'string' ||
-      token.length < OWNER_TOKEN_LIMIT.min ||
-      token.length > OWNER_TOKEN_LIMIT.max ||
+      token.length < ACCESS_TOKEN_LIMIT.min ||
+      token.length > ACCESS_TOKEN_LIMIT.max ||
       /[\u0000-\u001f\u007f]/.test(token)
     ) {
       return { ok: false, error: DESKTOP_ERRORS.INVALID_PAYLOAD };
     }
 
-    return { ok: true, value: { ownerToken: token } };
+    return { ok: true, value: { accessToken: token } };
   }
 
   return { ok: false, error: DESKTOP_ERRORS.INVALID_PAYLOAD };

@@ -2,7 +2,7 @@ import { spawn as nodeSpawn } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { DESKTOP_ERRORS, OWNER_TOKEN_LIMIT, RUNNER_STATES } from '../shared/ipc-contract.mjs';
+import { DESKTOP_ERRORS, ACCESS_TOKEN_LIMIT, RUNNER_STATES } from '../shared/ipc-contract.mjs';
 import { RUNNER_EVENTS, initialRunnerState, reduceRunnerState } from './runner-lifecycle.mjs';
 
 export const HOST_STATUS_PREFIX = 'ROBOTEST_RUNNER_STATUS ';
@@ -11,8 +11,8 @@ const EXIT_GRACE_MS = 3000;
 
 const SECRET_PATTERNS = [
   { pattern: /("?(?:Authorization|authorization)"?\s*[:=]\s*"?Bearer\s+)[^\s",}]+/g, replacement: '$1***' },
-  { pattern: /("(?:password|passwd|pwd|credentials|sharedKey|ownerToken|token)"\s*:\s*)("[^"]*"|\{[^}]*\}|[^\s,}]+)/gi, replacement: '$1"***"' },
-  { pattern: /\b(password|passwd|pwd|credentials|sharedKey|ownerToken|token)\s*=\s*[^\s,}"']+/gi, replacement: '$1=***' },
+  { pattern: /("(?:password|passwd|pwd|credentials|accessToken|token)"\s*:\s*)("[^"]*"|\{[^}]*\}|[^\s,}]+)/gi, replacement: '$1"***"' },
+  { pattern: /\b(password|passwd|pwd|credentials|accessToken|token)\s*=\s*[^\s,}"']+/gi, replacement: '$1=***' },
 ];
 
 function isRecord(value) {
@@ -84,7 +84,7 @@ export function toLifecycleEvent(status) {
 
 /**
  * 部署级参数来源：WSS 通道地址由冻结 HTTPS origin 派生，批次验签配置来自受控环境变量。
- * 缺失凭据不臆造占位值，start 会以脱敏失败态拒绝，待部署负责人注入后再启用。
+ * 缺失部署配置不臆造占位值，start 会以脱敏失败态拒绝，待部署负责人注入后再启用。
  */
 export function resolveRunnerHostConfig({ runtimeConfig = null, env = process.env, configDir = null, runnerEntry = null } = {}) {
   const origin = isRecord(runtimeConfig) && typeof runtimeConfig.serverOrigin === 'string'
@@ -138,7 +138,7 @@ export function validateRunnerHostConfig(config) {
 function writeRunnerConfig(configDir, config) {
   const dir = mkdtempSync(path.join(configDir ?? tmpdir(), 'robotest-runner-'));
   const file = path.join(dir, 'runner.config.json');
-  // 配置只含部署级通道与验签参数，绝不含 ownerToken、sharedKey 或业务凭据。
+  // 配置只含部署级通道与验签参数，绝不含 accessToken 或其他业务凭据。
   const content = {
     serverUrl: config.serverUrl,
     mode: 'desktop-hosted',
@@ -219,10 +219,10 @@ export function createRunnerHost({
     currentDir = null;
   }
 
-  async function start(ownerToken) {
-    if (typeof ownerToken !== 'string' || ownerToken.length < OWNER_TOKEN_LIMIT.min
-      || ownerToken.length > OWNER_TOKEN_LIMIT.max) {
-      fail('注册凭据无效');
+  async function start(accessToken) {
+    if (typeof accessToken !== 'string' || accessToken.length < ACCESS_TOKEN_LIMIT.min
+      || accessToken.length > ACCESS_TOKEN_LIMIT.max) {
+      fail('access token 无效');
       throw new Error(DESKTOP_ERRORS.HOST_FAILURE);
     }
     if (child !== null) return state;
@@ -274,8 +274,8 @@ export function createRunnerHost({
       });
 
       // 唯一受控注入点：凭据只写子进程 stdin，不落配置、不进参数、不写日志。
-      processHandle.stdin.write(`${ownerToken}\n`, (error) => {
-        if (error) fail('注册凭据注入失败');
+      processHandle.stdin.write(`${accessToken}\n`, (error) => {
+        if (error) fail('access token 注入失败');
       });
       return state;
     } catch (error) {

@@ -23,7 +23,7 @@ export function createIpcHandlers(ipcMain, notifyStateChanged = () => {}, allowe
   const host = runnerHost ?? createRunnerHost({ onChange: notifyStateChanged });
   const handlers = Object.freeze({
     [IPC_CHANNELS.GET_STATE]: () => host.getState(),
-    [IPC_CHANNELS.START]: (payload) => host.start(payload.ownerToken),
+    [IPC_CHANNELS.START]: (payload) => host.start(payload.accessToken),
     [IPC_CHANNELS.STOP]: () => host.stop(),
     [IPC_CHANNELS.GET_LOG_TAIL]: (payload) => host.getLogTail(payload.lines),
   });

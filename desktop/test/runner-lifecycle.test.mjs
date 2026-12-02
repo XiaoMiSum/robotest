@@ -23,12 +23,12 @@ test('启动、注册与心跳推进在线状态', () => {
     type: RUNNER_EVENTS.REGISTERED,
     runnerId: 'runner-7',
     lastHeartbeatAt: '2026-11-28T00:00:00Z',
-    ownerToken: 'must-not-leak',
+    accessToken: 'must-not-leak',
   });
   assert.equal(online.status, RUNNER_STATES.ONLINE);
   assert.equal(online.runnerId, 'runner-7');
   assert.equal(online.lastHeartbeatAt, '2026-11-28T00:00:00Z');
-  assert.equal(Object.keys(online).includes('ownerToken'), false);
+  assert.equal(Object.keys(online).includes('accessToken'), false);
 
   const beat = reduceRunnerState(online, { type: RUNNER_EVENTS.HEARTBEAT, at: '2026-11-28T00:01:00Z' });
   assert.equal(beat.lastHeartbeatAt, '2026-11-28T00:01:00Z');

@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { DESKTOP_ERRORS, OWNER_TOKEN_LIMIT, RUNNER_STATES } from '../src/shared/ipc-contract.mjs';
+import { DESKTOP_ERRORS, ACCESS_TOKEN_LIMIT, RUNNER_STATES } from '../src/shared/ipc-contract.mjs';
 import {
   createLogBuffer,
   createRunnerHost,
@@ -78,7 +78,7 @@ function cleanup(dir) {
 }
 
 test('日志脱敏二次兜底，控制字符与超长文本被裁剪', () => {
-  const masked = redactLogText('ownerToken=secret\u0000 Authorization: Bearer abc "password":"pw"');
+  const masked = redactLogText('accessToken=secret\u0000 Authorization: Bearer abc "password":"pw"');
   assert.equal(masked.includes('secret'), false);
   assert.equal(masked.includes('abc'), false);
   assert.equal(masked.includes('pw'), false);
@@ -137,7 +137,7 @@ test('部署配置从 HTTPS origin 派生 WSS 地址，验签公钥仅接受合�
   assert.equal(validateRunnerHostConfig(invalid), '缺少合法的 wss:// 通道地址');
 });
 
-test('启动只经 stdin 注入 ownerToken，命令行与配置文件均不含凭据', async () => {
+test('启动只经 stdin 注入 accessToken，命令行与配置文件均不含凭据', async () => {
   const { host, dir, calls, child, config } = setup();
   try {
     const state = await host.start('one-time-token');
@@ -175,7 +175,7 @@ test('状态行推进注册→在线→心跳→失败，其余输出进入脱�
     processHandle.stdout.emit('data', `${HOST_STATUS_PREFIX}{"event":"heartbeat","at":"2026-11-30T12:00:05Z"}\n`);
     assert.equal(host.getState().lastHeartbeatAt, '2026-11-30T12:00:05Z');
 
-    processHandle.stderr.emit('data', 'ownerToken=secret 拒绝注册\n');
+    processHandle.stderr.emit('data', 'accessToken=secret 拒绝注册\n');
     const logs = host.getLogTail(10);
     assert.equal(logs.length, 1);
     assert.equal(logs[0].message.includes('secret'), false);
@@ -220,7 +220,7 @@ test('配置或凭据缺失时拒绝启动并进入失败态，不拉起子进�
 
     await assert.rejects(other.host.start(''), new RegExp(DESKTOP_ERRORS.HOST_FAILURE));
     assert.equal(other.calls.length, 0);
-    assert.ok(OWNER_TOKEN_LIMIT.max > 0);
+    assert.ok(ACCESS_TOKEN_LIMIT.max > 0);
   } finally {
     cleanup(dir);
     cleanup(other.dir);

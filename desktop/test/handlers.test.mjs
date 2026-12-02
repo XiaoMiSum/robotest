@@ -52,7 +52,7 @@ test('可信帧判定只允许无父帧的白名单来源', () => {
   }
 });
 
-test('IPC 仅注册枚举通道，启动载荷只把 ownerToken 交给托管模块', async () => {
+test('IPC 仅注册枚举通道，启动载荷只把 accessToken 交给托管模块', async () => {
   const ipcMain = fakeIpcMain();
   const host = fakeHost();
   const api = createIpcHandlers(ipcMain, () => {}, ['app://robotest'], host);
@@ -61,7 +61,7 @@ test('IPC 仅注册枚举通道，启动载荷只把 ownerToken 交给托管模�
   assert.equal(api.configMethod, CONFIG_METHOD);
   assert.deepEqual(api.getState(), host.getState());
 
-  const started = await ipcMain.handlers.get(IPC_CHANNELS.START)(TRUSTED[0], { ownerToken: 'one-time' });
+  const started = await ipcMain.handlers.get(IPC_CHANNELS.START)(TRUSTED[0], { accessToken: 'one-time' });
   assert.equal(started.status, RUNNER_STATES.REGISTERING);
   assert.deepEqual(host.calls[0], { method: 'start', token: 'one-time' });
 
@@ -82,7 +82,7 @@ test('不可信来源在触及托管模块前被拒绝', async () => {
 
   const event = { senderFrame: { url: 'https://evil.example/', parent: null } };
   assert.throws(
-    () => ipcMain.handlers.get(IPC_CHANNELS.START)(event, { ownerToken: 'leak' }),
+    () => ipcMain.handlers.get(IPC_CHANNELS.START)(event, { accessToken: 'leak' }),
     /FORBIDDEN_FRAME/,
   );
   assert.equal(host.calls.length, 0);

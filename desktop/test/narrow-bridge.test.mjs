@@ -47,12 +47,12 @@ test('无参调用映射到固定通道', async () => {
   const bridge = createNarrowBridge(host);
 
   assert.deepEqual(await bridge.getRunnerState(), { ok: true, value: { runnerId: 'runner-1' } });
-  await bridge.startRunner({ ownerToken: 'token-1' });
+  await bridge.startRunner({ accessToken: 'token-1' });
   await bridge.stopRunner();
 
   assert.deepEqual(host.calls, [
     { channel: IPC_CHANNELS.GET_STATE, payload: undefined },
-    { channel: IPC_CHANNELS.START, payload: { ownerToken: 'token-1' } },
+    { channel: IPC_CHANNELS.START, payload: { accessToken: 'token-1' } },
     { channel: IPC_CHANNELS.STOP, payload: undefined },
   ]);
 });
@@ -82,7 +82,7 @@ test('日志尾部载荷以规范化对象传递', async () => {
 test('host 异常不向渲染进程泄露内部信息', async () => {
   const throwingHost = {
     invoke: () => {
-      throw new Error('ownerToken=secret');
+      throw new Error('accessToken=secret');
     },
     subscribe: () => () => {},
   };
@@ -150,7 +150,7 @@ test('已知安全错误码透传，未知错误统一脱敏', async () => {
     error: DESKTOP_ERRORS.FORBIDDEN_FRAME,
   });
 
-  host.invoke = () => Promise.reject(new Error('ownerToken=secret'));
+  host.invoke = () => Promise.reject(new Error('accessToken=secret'));
   assert.deepEqual(await createNarrowBridge(host).getRunnerState(), {
     ok: false,
     error: DESKTOP_ERRORS.HOST_FAILURE,
