@@ -33,7 +33,8 @@ final class UiModelVerdict {
             case "skipped" -> UiVerdictValidator.Verdict.SKIPPED;
             default -> throw invalid();
         };
-        if (!(root.get("items") instanceof List<?> rawItems) || rawItems.isEmpty() || rawItems.size() > 50) {
+        String reason = root.get("reason") instanceof String rawReason ? rawReason.trim().toLowerCase() : "";
+        if (!(root.get("items") instanceof List<?> rawItems) || rawItems.size() > 50) {
             throw invalid();
         }
         List<UiVerdictValidator.Item> items = new ArrayList<>(rawItems.size());
@@ -57,7 +58,7 @@ final class UiModelVerdict {
             }
             items.add(new UiVerdictValidator.Item(expectation, met, evidence));
         }
-        return new UiVerdictValidator.ModelVerdict(verdict, List.copyOf(items));
+        return new UiVerdictValidator.ModelVerdict(verdict, reason, List.copyOf(items));
     }
 
     static IllegalArgumentException invalid() {

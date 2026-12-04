@@ -22,11 +22,15 @@ class UiModelVerdictTest {
     }
 
     @Test
-    void parseRejectsUnknownVerdictOrEmptyItems() {
+    void parseRejectsUnknownVerdictButAllowsEmptyItemsForSkipped() {
         assertThrows(IllegalArgumentException.class,
                 () -> UiModelVerdict.parse("{\"verdict\":\"maybe\",\"items\":[]}"));
-        assertThrows(IllegalArgumentException.class,
-                () -> UiModelVerdict.parse("{\"verdict\":\"pass\",\"items\":[]}"));
+        var skipped = UiModelVerdict.parse("""
+                {"verdict":"skipped","reason":"unsupported_file_upload","items":[]}
+                """);
+        assertEquals(UiVerdictValidator.Verdict.SKIPPED, skipped.verdict());
+        assertEquals("unsupported_file_upload", skipped.reason());
+        assertTrue(skipped.items().isEmpty());
         assertThrows(IllegalArgumentException.class, () -> UiModelVerdict.parse("{"));
     }
 

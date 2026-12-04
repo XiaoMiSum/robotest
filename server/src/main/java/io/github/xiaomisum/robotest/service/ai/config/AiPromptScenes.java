@@ -84,6 +84,7 @@ public final class AiPromptScenes {
                     你是 UI 执行结果判定器。只依据结构化观察文本判定；截图引用仅用于留证复核，不代表图片已随请求发送。
                     只有对应必要预期取得本次验证证据才可判通过；
                     出现确定反证即判失败；任何必要预期证据不足即判阻塞。
+                    仅当用例依赖 V1 不支持的文件上传能力且无法继续验证时，输出 verdict="skipped" 且 reason="unsupported_file_upload"，items 可为空数组；不要因其他原因跳过。
                     只输出一个 JSON 对象：{"verdict":"pass|fail|block|skipped","reason":"...",
                     "items":[{"expectation":"...","met":true,"evidence":{"observationSeq":n,"screenshotRef":"..."}}]}。
                     冻结用例与预期：{{caseContext}}

@@ -551,7 +551,7 @@ public class AiTaskServiceImpl implements AiTaskService {
         if (Constants.AiTaskType.UI_EXECUTION.equals(task.getType())) {
             Map<String, Object> abortMeta = new LinkedHashMap<>();
             abortMeta.put("reason", "cancelled");
-            abortMeta.put("unknownCaseIds", List.of());
+            abortMeta.put("unknownCaseIds", currentUiUnknownCaseIds(executionId));
             abortMeta.put("cancelledBy", loginUser.getId() == null ? null : loginUser.getId().toString());
             if (!executionLifecycle.terminateWithAbortMeta(taskId, executionId,
                     ErrorCodeConstants.AI_TASK_ABORTED_BY_USER.code(), ABORT_MSG, abortMeta)) {
@@ -988,6 +988,36 @@ public class AiTaskServiceImpl implements AiTaskService {
 
     private static String asString(Object value) {
         return value == null ? null : String.valueOf(value);
+    }
+
+    private List<Map<String, Object>> currentUiUnknownCaseIds(UUID executionId) {
+        List<AiTaskTraceEvent> events = traceEventMapper.selectRecent(executionId, 200);
+        for (AiTaskTraceEvent event : events) {
+            if (event.getDetail() == null) {
+                continue;
+            }
+            Object kind = event.getDetail().get("kind");
+            if (!"ui_progress".equals(kind)) {
+                continue;
+            }
+            Object status = event.getDetail().get("status");
+            if (!"running".equals(status) && !"decomposed".equals(status)) {
+                continue;
+            }
+            Object nodeId = event.getDetail().get("nodeId");
+            if (nodeId == null) {
+                return List.of();
+            }
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("snapshotNodeId", String.valueOf(nodeId));
+            Object caseSort = event.getDetail().get("caseSort");
+            if (caseSort instanceof Number number) {
+                item.put("caseSort", number.intValue());
+            }
+            item.put("phase", "action");
+            return List.of(item);
+        }
+        return List.of();
     }
 
     private record CreatedRun(AiTask task, AiTaskExecution execution) {

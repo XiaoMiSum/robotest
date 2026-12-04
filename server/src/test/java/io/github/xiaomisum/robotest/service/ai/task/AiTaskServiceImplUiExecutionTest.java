@@ -8,9 +8,11 @@ import io.github.xiaomisum.robotest.model.dto.request.ai.AiTaskSubmitReqDTO;
 import io.github.xiaomisum.robotest.model.entity.ai.AiRunnerInstance;
 import io.github.xiaomisum.robotest.model.entity.ai.AiTask;
 import io.github.xiaomisum.robotest.model.entity.ai.AiTaskExecution;
+import io.github.xiaomisum.robotest.model.entity.ai.AiTaskTraceEvent;
 import io.github.xiaomisum.robotest.repository.ai.AiRunnerInstanceMapper;
 import io.github.xiaomisum.robotest.repository.ai.AiTaskExecutionMapper;
 import io.github.xiaomisum.robotest.repository.ai.AiTaskMapper;
+import io.github.xiaomisum.robotest.repository.ai.AiTaskTraceEventMapper;
 import io.github.xiaomisum.robotest.service.ai.config.AiSettingsReader;
 import io.github.xiaomisum.robotest.service.ai.task.core.BudgetGuard;
 import io.github.xiaomisum.robotest.service.ai.task.core.ExecutionLifecycle;
@@ -39,6 +41,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -71,6 +74,7 @@ class AiTaskServiceImplUiExecutionTest {
     @Mock private RunnerInstanceService runnerInstanceService;
     @Mock private RunnerBatchSessions runnerBatchSessions;
     @Mock private AiRunnerInstanceMapper runnerInstanceMapper;
+    @Mock private AiTaskTraceEventMapper traceEventMapper;
 
     @InjectMocks private AiTaskServiceImpl service;
 
@@ -87,6 +91,7 @@ class AiTaskServiceImplUiExecutionTest {
         loginUser.setActiveWorkspaceId(WORKSPACE_ID);
         org.mockito.Mockito.lenient().when(settingsReader.settings()).thenReturn(
                 new AiSettingsReader.AiSettings(true, MODEL_ID, 600, 2));
+        org.mockito.Mockito.lenient().when(traceEventMapper.selectRecent(any(), anyInt())).thenReturn(List.of());
     }
 
     @Test
@@ -170,6 +175,39 @@ class AiTaskServiceImplUiExecutionTest {
         assertEquals(List.of(), meta.getValue().get("unknownCaseIds"));
         verify(runnerBatchSessions).end(TASK_ID, "cancelled");
         verify(runnerInstanceService).release("runner-1", TASK_ID);
+    }
+
+    @Test
+    void uiAbort_derivesUnknownCaseFromRunningProgress() {
+        AiTask task = new AiTask();
+        task.setId(TASK_ID);
+        task.setProjectId(PROJECT_ID);
+        task.setType(Constants.AiTaskType.UI_EXECUTION);
+        task.setStatus(Constants.AiTaskFlowStatus.ABORTED);
+        when(taskMapper.selectById(TASK_ID)).thenReturn(task);
+        AiTaskExecution execution = new AiTaskExecution();
+        execution.setId(EXEC_ID);
+        execution.setTaskId(TASK_ID);
+        when(executionMapper.selectById(EXEC_ID)).thenReturn(execution);
+        when(executionLifecycle.terminateWithAbortMeta(eq(TASK_ID), eq(EXEC_ID),
+                eq(ErrorCodeConstants.AI_TASK_ABORTED_BY_USER.code()), any(), any())).thenReturn(true);
+        when(runnerInstanceMapper.selectByCurrentTaskId(TASK_ID)).thenReturn(null);
+        when(executionMapper.selectListByTaskId(TASK_ID)).thenReturn(List.of());
+        when(executionMapper.selectLatestByTaskId(TASK_ID)).thenReturn(execution);
+        UUID snapshotNodeId = UUID.randomUUID();
+        AiTaskTraceEvent progress = new AiTaskTraceEvent();
+        progress.setDetail(Map.of("kind", "ui_progress", "status", "running",
+                "nodeId", snapshotNodeId.toString(), "caseSort", 3));
+        when(traceEventMapper.selectRecent(EXEC_ID, 200)).thenReturn(List.of(progress));
+
+        service.abort(TASK_ID, EXEC_ID, loginUser);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, Object>> meta = ArgumentCaptor.forClass(Map.class);
+        verify(executionLifecycle).terminateWithAbortMeta(eq(TASK_ID), eq(EXEC_ID),
+                eq(ErrorCodeConstants.AI_TASK_ABORTED_BY_USER.code()), any(), meta.capture());
+        Object raw = meta.getValue().get("unknownCaseIds");
+        assertEquals(List.of(Map.of("snapshotNodeId", snapshotNodeId.toString(), "caseSort", 3, "phase", "action")), raw);
     }
 
     private void submit() {

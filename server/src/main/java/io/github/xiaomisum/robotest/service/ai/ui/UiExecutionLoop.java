@@ -122,7 +122,7 @@ public class UiExecutionLoop {
             String nodeId = String.valueOf(caseNode.get("nodeId"));
             int caseSort = ((Number) caseNode.getOrDefault("sortOrder", 0)).intValue();
             try {
-                checkStop(task, execution.getId(), input, dispatch, deadline, control, started, actions[0]);
+                checkStop(task, execution.getId(), input, dispatch, deadline, control, started, actions[0], nodeId, caseSort);
                 String result;
                 try {
                     result = runCase(task, execution, model, dispatch, frozen, config, input, caseNode, caseSort,
@@ -180,7 +180,7 @@ public class UiExecutionLoop {
             int stepActions = 0;
             boolean stepDone = false;
             while (!stepDone) {
-                checkStop(task, execution.getId(), input, dispatch, deadline, control, started, actions[0]);
+                checkStop(task, execution.getId(), input, dispatch, deadline, control, started, actions[0], nodeId.toString(), caseSort);
                 if (stepActions >= input.stepActionLimit()) {
                     throw new CaseBlockSignal("step_action_limit");
                 }
@@ -215,10 +215,10 @@ public class UiExecutionLoop {
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     throw new StopSignal("interrupted", ErrorCodeConstants.AI_MODEL_CALL_FAILED.code(),
-                            "动作等待被中断", Map.of(), actions[0]);
+                            "动作等待被中断", unknownCaseMeta(nodeId, caseSort, "action", budgetSeq), actions[0]);
                 } catch (Exception e) {
                     throw new StopSignal("runner_unavailable", ErrorCodeConstants.RUNNER_NOT_AVAILABLE.code(),
-                            "Runner 会话不可用或回执无效", Map.of(), actions[0]);
+                            "Runner 会话不可用或回执无效", unknownCaseMeta(nodeId, caseSort, "action", budgetSeq), actions[0]);
                 }
                 stepActions++;
                 appendAction(task, execution, planId, nodeId, caseSort, "action",
@@ -252,10 +252,10 @@ public class UiExecutionLoop {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new StopSignal("interrupted", ErrorCodeConstants.AI_MODEL_CALL_FAILED.code(),
-                    "验证观察等待被中断", Map.of(), actions[0]);
+                    "验证观察等待被中断", unknownCaseMeta(nodeId, caseSort, "verify", null), actions[0]);
         } catch (Exception e) {
             throw new StopSignal("runner_unavailable", ErrorCodeConstants.RUNNER_NOT_AVAILABLE.code(),
-                    "验证取证失败或回执无效", Map.of(), actions[0]);
+                    "验证取证失败或回执无效", unknownCaseMeta(nodeId, caseSort, "verify", null), actions[0]);
         }
         Integer observationSeq = appendAction(task, execution, planId, nodeId, caseSort, "verify", "observe",
                 "observe", Map.of(), null, observe.observation(), observe.screenshotRef(), control);
@@ -323,7 +323,11 @@ public class UiExecutionLoop {
                 ? null : new UiVerdictValidator.Evidence(observationSeq, observe.screenshotRef());
         List<UiVerdictValidator.RecordedObservation> recorded = evidence == null ? List.of()
                 : List.of(new UiVerdictValidator.RecordedObservation(scope, UiVerdictValidator.Phase.VERIFY, evidence));
-        return UiVerdictValidator.validate(scope, expectations, parsed, recorded, null);
+        UiVerdictValidator.UnsupportedCapability unsupported = parsed != null
+                && parsed.verdict() == UiVerdictValidator.Verdict.SKIPPED
+                && "unsupported_file_upload".equals(parsed.reason())
+                ? UiVerdictValidator.UnsupportedCapability.FILE_UPLOAD : null;
+        return UiVerdictValidator.validate(scope, expectations, parsed, recorded, unsupported);
     }
 
     private Integer appendAction(AiTask task, AiTaskExecution execution, UUID planId, UUID nodeId, int caseSort,
@@ -338,24 +342,24 @@ public class UiExecutionLoop {
 
     private void checkStop(AiTask task, UUID executionId, UiExecutionInput input,
                            RunnerInstanceService.DispatchResult dispatch, Instant deadline,
-                           ExecutionControl control, long started, int actions) {
+                           ExecutionControl control, long started, int actions, String nodeId, int caseSort) {
         if (!lifecycle.isCurrentActive(task.getId(), executionId) || !isActiveExecution(task)) {
             throw new StopSignal("cancelled", ErrorCodeConstants.AI_TASK_ABORTED_BY_USER.code(), "用户中止或执行失活",
-                    Map.of(), actions);
+                    unknownCaseMeta(nodeId, caseSort, "action", null), actions);
         }
         if (System.currentTimeMillis() - started >= MAX_BATCH_MILLIS || Instant.now().isAfter(deadline)) {
             throw new StopSignal("timeout", ErrorCodeConstants.AI_EXECUTION_FINISHED.code(), "批次超过 4 小时",
-                    Map.of(), actions);
+                    unknownCaseMeta(nodeId, caseSort, "action", null), actions);
         }
         if (actions >= input.batchActionLimit()) {
             throw new StopSignal("batch_actions_exhausted", ErrorCodeConstants.AI_EXECUTION_FINISHED.code(),
-                    "批次动作数耗尽", Map.of(), actions);
+                    "批次动作数耗尽", unknownCaseMeta(nodeId, caseSort, "action", null), actions);
         }
         ExecutionLifecycle.Usage usage = control.usage();
         if ((long) usage.tokensIn() + usage.tokensOut() >= input.batchTokenLimit()
                 || usage.cost().compareTo(BigDecimal.valueOf(input.batchCostLimit())) >= 0) {
             throw new StopSignal("budget_exhausted", ErrorCodeConstants.AI_EXECUTION_FINISHED.code(), "批次预算耗尽",
-                    Map.of(), actions);
+                    unknownCaseMeta(nodeId, caseSort, "action", null), actions);
         }
     }
 
@@ -375,7 +379,7 @@ public class UiExecutionLoop {
                              ExecutionLifecycle.Usage usage) {
         Map<String, Object> abortMeta = new LinkedHashMap<>(partial);
         abortMeta.put("reason", reason);
-        abortMeta.put("unknownCaseIds", List.of());
+        abortMeta.putIfAbsent("unknownCaseIds", List.of());
         abortMeta.put("actions", actions);
         abortMeta.put("tokensIn", usage.tokensIn());
         abortMeta.put("tokensOut", usage.tokensOut());
@@ -424,6 +428,24 @@ public class UiExecutionLoop {
         meta.put("budget", Map.of("actions", actions, "tokens",
                 (long) usage.tokensIn() + usage.tokensOut(), "cost", usage.cost()));
         return meta;
+    }
+
+    private static Map<String, Object> unknownCaseMeta(UUID nodeId, int caseSort, String phase, Long budgetSeq) {
+        return unknownCaseMeta(nodeId == null ? null : nodeId.toString(), caseSort, phase, budgetSeq);
+    }
+
+    private static Map<String, Object> unknownCaseMeta(String nodeId, int caseSort, String phase, Long budgetSeq) {
+        if (nodeId == null || nodeId.isBlank()) {
+            return Map.of();
+        }
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("snapshotNodeId", nodeId);
+        item.put("caseSort", caseSort);
+        item.put("phase", phase);
+        if (budgetSeq != null) {
+            item.put("budgetSeq", budgetSeq);
+        }
+        return Map.of("unknownCaseIds", List.of(item));
     }
 
     private static List<Map<String, Object>> caseNodes(Map<?, ?> frozen) {

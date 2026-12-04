@@ -29,7 +29,16 @@ final class UiVerdictValidator {
 
     record Item(String expectation, Boolean met, Evidence evidence) {}
 
-    record ModelVerdict(Verdict verdict, List<Item> items) {}
+    record ModelVerdict(Verdict verdict, String reason, List<Item> items) {
+        ModelVerdict {
+            items = items == null ? List.of() : List.copyOf(items);
+            reason = reason == null ? "" : reason.trim().toLowerCase();
+        }
+
+        ModelVerdict(Verdict verdict, List<Item> items) {
+            this(verdict, "", items);
+        }
+    }
 
     record Result(Verdict verdict, Reason reason, List<Item> verifiedItems) {
         Result {
@@ -83,6 +92,13 @@ final class UiVerdictValidator {
         }
         if (invalidEvidence) {
             return new Result(Verdict.BLOCK, Reason.INVALID_EVIDENCE, verified);
+        }
+        if (model != null && model.verdict() == Verdict.SKIPPED) {
+            if (unsupported == UnsupportedCapability.FILE_UPLOAD
+                    && "unsupported_file_upload".equals(model.reason())) {
+                return new Result(Verdict.SKIPPED, Reason.UNSUPPORTED_FILE_UPLOAD, verified);
+            }
+            return new Result(Verdict.BLOCK, Reason.INSUFFICIENT_EVIDENCE, verified);
         }
         if (unsupported == UnsupportedCapability.FILE_UPLOAD) {
             return new Result(Verdict.SKIPPED, Reason.UNSUPPORTED_FILE_UPLOAD, verified);

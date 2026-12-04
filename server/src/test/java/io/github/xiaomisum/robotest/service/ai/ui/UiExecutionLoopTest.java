@@ -145,6 +145,34 @@ class UiExecutionLoopTest {
         verify(sessions).end(task.getId(), "aborted");
     }
 
+    @Test
+    void actionDispatchFailureRecordsUnknownCaseInAbortMeta() throws Exception {
+        when(decisions.call(eq(task), eq(execution), eq(model), eq(UiStepDecisionClient.DECISION_SCENE),
+                anyMap(), anyString(), isNull(), isNull(), any(ExecutionControl.class)))
+                .thenReturn("{\"action\":\"click\",\"params\":{\"ref\":\"e1\"}}");
+        when(sessions.executeAction(eq(dispatch), eq(task.getId()), anyLong(), eq("click"), anyMap(), any()))
+                .thenThrow(new IllegalStateException("runner lost"));
+
+        loop.run(task, execution.getId(), dispatch, Instant.now().plusSeconds(300));
+
+        verify(lifecycle).terminateWithAbortMeta(eq(task.getId()), eq(execution.getId()),
+                eq(ErrorCodeConstants.RUNNER_NOT_AVAILABLE.code()), contains("Runner 会话不可用"),
+                argThat(meta -> {
+                    if (!"runner_unavailable".equals(meta.get("reason"))) {
+                        return false;
+                    }
+                    Object raw = meta.get("unknownCaseIds");
+                    if (!(raw instanceof List<?> items) || items.size() != 1) {
+                        return false;
+                    }
+                    Object first = items.get(0);
+                    return first instanceof Map<?, ?> item
+                            && nodeId.toString().equals(item.get("snapshotNodeId"))
+                            && "action".equals(item.get("phase"));
+                }));
+        verify(sessions).end(task.getId(), "aborted");
+    }
+
     private static Map<String, Object> input(UUID planId, UUID environmentId, List<Object> cases) {
         Map<String, Object> frozen = new LinkedHashMap<>();
         frozen.put("planId", planId.toString());

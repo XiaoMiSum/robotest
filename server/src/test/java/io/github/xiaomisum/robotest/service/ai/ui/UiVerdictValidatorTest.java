@@ -112,6 +112,11 @@ class UiVerdictValidatorTest {
                     List.of(OBSERVATION), null);
             assertEquals(Verdict.BLOCK, result.verdict());
         }
+        Result skipped = validate(SCOPE, List.of(STATUS),
+                new ModelVerdict(Verdict.SKIPPED, "unsupported_file_upload", List.of()),
+                List.of(OBSERVATION), UnsupportedCapability.FILE_UPLOAD);
+        assertEquals(Verdict.SKIPPED, skipped.verdict());
+        assertEquals(Reason.UNSUPPORTED_FILE_UPLOAD, skipped.reason());
     }
 
     @Test

@@ -17,4 +17,12 @@ public interface AiTaskTraceEventMapper extends BaseMapperX<AiTaskTraceEvent> {
                 .orderByAsc(AiTaskTraceEvent::getSeq)
                 .last("LIMIT " + pageSize));
     }
+
+    /** 终止时回溯最近轨迹，提取运行中用例标记（unknownCaseIds 派生）。 */
+    default List<AiTaskTraceEvent> selectRecent(UUID executionId, int limit) {
+        return selectList(new LambdaQueryWrapperX<AiTaskTraceEvent>()
+                .eq(AiTaskTraceEvent::getExecutionId, executionId)
+                .orderByDesc(AiTaskTraceEvent::getSeq)
+                .last("LIMIT " + limit));
+    }
 }
