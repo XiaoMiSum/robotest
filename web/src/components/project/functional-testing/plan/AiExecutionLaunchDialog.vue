@@ -7,6 +7,7 @@ const props = defineProps<{ planId: string }>()
 const emit = defineEmits<{
   launched: [taskId: string]
   'view-running': [taskId: string]
+  'sync-cases': []
 }>()
 
 const {
@@ -98,6 +99,18 @@ defineExpose({ open })
               plain
               @click="emit('view-running', runningTaskId)"
             >查看进行中批次</el-button>
+            <el-button
+              v-if="precheck.blockReason === 'no_runner' || precheck.blockReason === 'runner_busy'"
+              size="small"
+              plain
+              @click="retry"
+            >重试</el-button>
+            <el-button
+              v-if="precheck.blockReason === 'no_plan_cases'"
+              size="small"
+              plain
+              @click="emit('sync-cases')"
+            >去同步用例</el-button>
             <router-link
               v-if="precheck.blockReason === 'environment_required'"
               to="/workspace/projects/functional-testing?tab=ft-environments"

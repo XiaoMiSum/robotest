@@ -335,6 +335,7 @@ function onViewRunning(taskId: string): void {
       :plan-id="planId"
       @launched="onAiLaunched"
       @view-running="onViewRunning"
+      @sync-cases="handleSync"
     />
   </div>
 </template>
