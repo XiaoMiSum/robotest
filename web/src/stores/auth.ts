@@ -11,6 +11,7 @@ import {
   setActiveProjectId,
 } from '@/services'
 import { fetchPermissions, revokeSession } from '@/services/auth'
+import { startDesktopRunner, stopDesktopRunner } from '@/utils/desktopRunner'
 
 const USER_KEY = 'robotest_user'
 const WORKSPACE_NAME_KEY = 'robotest_active_workspace_name'
@@ -63,6 +64,8 @@ export const useAuthStore = defineStore('auth', () => {
   // 纯系统管理员无 activeWorkspace，不能以其为前置条件，否则刷新后权限为空、菜单消失
   if (user.value) {
     loadPermissions()
+    // 桌面版在已登录状态下启动（含刷新 / 重启），需要立即恢复本机执行端托管。
+    void startDesktopRunner(getAccessToken())
   } else {
     // 没有远端拉取可等，否则依赖方的等待会永远停在未就绪
     permissionsLoaded.value = true
@@ -137,6 +140,8 @@ export const useAuthStore = defineStore('auth', () => {
       setActiveProject(null)
     }
     setActiveWorkspace(workspace)
+    // 桌面版登录后自动托管本机执行端，无需用户到设置面板手动启动。
+    void startDesktopRunner(accessToken)
   }
 
   function setActiveWorkspace(workspace: ActiveWorkspace | null) {
@@ -182,6 +187,8 @@ export const useAuthStore = defineStore('auth', () => {
 
   /** 退出登录：先撤销服务端令牌（best-effort），再清理本地会话状态 */
   async function logout(): Promise<void> {
+    // 先结束本机执行端，避免使用已被撤销的令牌继续心跳。
+    await stopDesktopRunner()
     const accessToken = getAccessToken()
     const refreshToken = getRefreshToken()
     if (accessToken || refreshToken) {

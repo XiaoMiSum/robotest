@@ -5,11 +5,18 @@ import { createPinia, setActivePinia } from 'pinia'
 const mocks = vi.hoisted(() => ({
   fetchPermissions: vi.fn<() => Promise<string[]>>(),
   revokeSession: vi.fn<(access: string | null, refresh: string | null) => Promise<void>>(),
+  startDesktopRunner: vi.fn<(accessToken: string | null | undefined) => Promise<void>>(),
+  stopDesktopRunner: vi.fn<() => Promise<void>>(),
 }))
 
 vi.mock('@/services/auth', () => ({
   fetchPermissions: mocks.fetchPermissions,
   revokeSession: mocks.revokeSession,
+}))
+
+vi.mock('@/utils/desktopRunner', () => ({
+  startDesktopRunner: mocks.startDesktopRunner,
+  stopDesktopRunner: mocks.stopDesktopRunner,
 }))
 
 import { useAuthStore } from './auth'
@@ -20,6 +27,8 @@ beforeEach(() => {
   vi.clearAllMocks()
   mocks.fetchPermissions.mockResolvedValue([])
   mocks.revokeSession.mockResolvedValue(undefined)
+  mocks.startDesktopRunner.mockResolvedValue(undefined)
+  mocks.stopDesktopRunner.mockResolvedValue(undefined)
   setActivePinia(createPinia())
 })
 
@@ -97,6 +106,8 @@ describe('auth store 活动上下文', () => {
     await auth.logout()
 
     expect(mocks.revokeSession).toHaveBeenCalledWith('access-1', 'refresh-1')
+    expect(mocks.startDesktopRunner).toHaveBeenCalledWith('access-1')
+    expect(mocks.stopDesktopRunner).toHaveBeenCalledTimes(1)
     expect(auth.user).toBeNull()
     expect(auth.activeWorkspace).toBeNull()
     expect(auth.activeProject).toBeNull()

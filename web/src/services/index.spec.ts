@@ -10,6 +10,14 @@ import api, {
 
 const TOKEN_KEY = 'robotest_access_token'
 
+const desktopRunnerMocks = vi.hoisted(() => ({
+  stopDesktopRunner: vi.fn<() => Promise<void>>(),
+}))
+
+vi.mock('@/utils/desktopRunner', () => ({
+  stopDesktopRunner: desktopRunnerMocks.stopDesktopRunner,
+}))
+
 // 运行环境为 node，无浏览器全局对象；以下仅内存实现，驱动拦截器所需的 sessionStorage/localStorage/window
 class MemoryStorage {
   private readonly store = new Map<string, string>()
@@ -61,6 +69,8 @@ beforeEach(async () => {
   windowLocation.href = ''
   windowReload.mockClear()
   vi.restoreAllMocks()
+  desktopRunnerMocks.stopDesktopRunner.mockResolvedValue(undefined)
+  desktopRunnerMocks.stopDesktopRunner.mockClear()
   // 通过一次成功响应把会话失效标记复位，保证用例相互隔离
   withAdapter((config) => okResponse(config, { code: 200, data: null }))
   await api.get('/__reset')
@@ -130,6 +140,7 @@ describe('services/index.ts 401 刷新流程', () => {
     expect(refreshSpy).toHaveBeenCalledTimes(1)
     expect(calls).toEqual(['/foo:false', '/bar:false'])
     expect(getAccessToken()).toBeNull()
+    expect(desktopRunnerMocks.stopDesktopRunner).toHaveBeenCalledTimes(1)
   })
 
   it('会话失效后任意成功响应复位标记，后续 401 重新走刷新（覆盖重新登录场景）', async () => {

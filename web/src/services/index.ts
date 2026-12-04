@@ -1,6 +1,7 @@
 import axios, { type AxiosRequestConfig } from 'axios'
 import type { Result } from '@/types'
 import { resolveServerUrl } from '@/utils/runtimeConfig'
+import { stopDesktopRunner } from '@/utils/desktopRunner'
 
 const api = axios.create({
   baseURL: resolveServerUrl('/api'),
@@ -262,6 +263,8 @@ export function handleStorageEvent(event: {
   if (event.key !== null && event.key !== TOKEN_KEY) return
   if (!getAccessToken()) {
     sessionInvalidated = true
+    // 其他标签页已登出：本页同样结束本机执行端，避免残留子进程继续持凭据连接。
+    void stopDesktopRunner()
     if (window.location.pathname !== '/login') {
       window.location.href = '/login'
     }
@@ -342,6 +345,8 @@ async function handleUnauthorized(
     pendingRequests = []
     clearTokens()
     clearActiveContext()
+    // 会话失效后登录态业务 token 不可再用，立即结束本机执行端。
+    void stopDesktopRunner()
     if (window.location.pathname !== '/login') {
       window.location.href = '/login'
     }
