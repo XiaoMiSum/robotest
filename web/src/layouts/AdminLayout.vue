@@ -3,12 +3,14 @@ import { computed, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useNavStore } from '@/stores/nav'
+import { isDesktopClient } from '@/utils/clientForm'
 import ChangePasswordDialog from '@/components/common/ChangePasswordDialog.vue'
 
 const router = useRouter()
 const route = useRoute()
 const authStore = useAuthStore()
 const navStore = useNavStore()
+const desktop = isDesktopClient()
 
 // 侧边栏菜单与业务顶栏动态菜单共享同一注册表（路由 meta.menu，nav store 按 section 分组并做权限过滤）
 // 嵌套子路由（如 /admin/ai/models → 「AI 配置」）取菜单项路径中最长前缀者，使子页面归属父菜单高亮
@@ -51,7 +53,7 @@ function goMyWorkspaces() {
 </script>
 
 <template>
-  <div class="admin-layout">
+  <div class="admin-layout" :class="{ 'admin-layout--desktop': desktop }">
     <header class="admin-layout__topbar">
       <div class="admin-layout__topbar-left">
         <span class="admin-layout__logo">
@@ -317,5 +319,20 @@ function goMyWorkspaces() {
   border: 1px solid var(--shell-border);
   border-radius: var(--radius-xl);
   box-shadow: var(--shadow-float);
+}
+
+/* 桌面版页面主体左右页边距归零，贴视口外缘去圆角/浮影（视觉设计 6.1） */
+.admin-layout--desktop {
+  .admin-layout__sidebar {
+    margin-left: 0;
+    border-radius: 0 var(--radius-xl) var(--radius-xl) 0;
+    box-shadow: none;
+  }
+
+  .admin-layout__content {
+    margin-right: 0;
+    border-radius: var(--radius-xl) 0 0 var(--radius-xl);
+    box-shadow: none;
+  }
 }
 </style>

@@ -222,7 +222,7 @@
   <!-- ============ 3 间距与圆角 ============ -->
   <section class="sg-section">
     <h2 class="sg-h2"><span class="idx">03</span>留白与间距</h2>
-    <p class="sg-desc">间距按 4px 基准递进（<span class="mono">--space-xs ~ --space-2xl</span>）；布局留白以变量为准：悬浮卡留白 16px（<span class="mono">--float-gap</span>）、内容白卡内边距 16px（<span class="mono">--page-pad</span>）、卡片内边距 24px（<span class="mono">--card-pad</span>）、区块间距 24px（<span class="mono">--block-gap</span>）。</p>
+    <p class="sg-desc">间距按 4px 基准递进（<span class="mono">--space-xs ~ --space-2xl</span>）；布局留白以变量为准：悬浮卡留白 16px（<span class="mono">--float-gap</span>）、内容白卡内边距 16px（<span class="mono">--page-pad</span>）、卡片内边距 24px（<span class="mono">--card-pad</span>）、区块间距 24px（<span class="mono">--block-gap</span>）。Web 版页面主体左右页边距取 16px；桌面版归零并移除贴视口外缘圆角/浮影，可在各原型页面 URL 追加 <span class="mono">?clientForm=desktop</span> 预览。</p>
     <div class="demo-pad mb-lg">
       <div class="space-demo">
         <div class="space-item"><div class="space-bar" style="width:4px;height:28px"></div>4 · xs</div>
@@ -269,9 +269,9 @@
         <thead><tr><th>令牌</th><th>取值</th><th>用途</th></tr></thead>
         <tbody>
           <tr><td class="mono">--header-height</td><td class="mono">52px</td><td>顶栏高（白底、底部 Neutral-200 描边）</td></tr>
-          <tr><td class="mono">--sidebar-width</td><td class="mono">180px</td><td>悬浮卡片侧栏宽（三边各留 16px）</td></tr>
+          <tr><td class="mono">--sidebar-width</td><td class="mono">180px</td><td>悬浮卡片侧栏宽（Web 版三边各留 16px；桌面版左缘贴视口）</td></tr>
           <tr><td class="mono">--sidebar-collapsed-width</td><td class="mono">48px</td><td>侧栏折叠后宽</td></tr>
-          <tr><td class="mono">--float-gap</td><td class="mono">16px</td><td>悬浮卡与视口 / 相邻卡的留白</td></tr>
+          <tr><td class="mono">--float-gap</td><td class="mono">16px</td><td>悬浮卡与视口 / 相邻卡的留白（桌面版页面主体左右取 0，并移除外缘圆角/浮影）</td></tr>
           <tr><td class="mono">--page-pad</td><td class="mono">16px</td><td>内容白卡内边距</td></tr>
           <tr><td class="mono">--card-pad</td><td class="mono">24px</td><td>卡片内边距</td></tr>
           <tr><td class="mono">--block-gap</td><td class="mono">24px</td><td>区块间距</td></tr>

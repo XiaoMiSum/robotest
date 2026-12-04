@@ -313,6 +313,50 @@ a:hover {
   margin-left: calc(var(--float-gap) * 2 + var(--sidebar-width));
 }
 
+/* 客户端形态（视觉设计 6.1）：桌面版页面主体左右页边距归零，贴视口外缘移除圆角与浮影，上下留白与卡内边距不变 */
+body[data-client-form="desktop"] .content {
+  margin-left: 0;
+  margin-right: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+body[data-client-form="desktop"] .content--admin {
+  margin-left: calc(var(--sidebar-width) + var(--float-gap));
+  border-radius: var(--radius-xl) 0 0 var(--radius-xl);
+}
+
+body[data-client-form="desktop"] .side {
+  left: 0;
+  border-radius: 0 var(--radius-xl) var(--radius-xl) 0;
+  box-shadow: none;
+}
+
+body[data-client-form="desktop"] .split__side {
+  border-radius: 0 var(--radius-xl) var(--radius-xl) 0;
+  box-shadow: none;
+}
+
+body[data-client-form="desktop"] .split__main {
+  border-radius: var(--radius-xl) 0 0 var(--radius-xl);
+  box-shadow: none;
+}
+
+/* 单栏页复用 .split 时主卡同时贴左右视口，两侧外缘都不应保留圆角 */
+body[data-client-form="desktop"] .split__main:first-child {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+body[data-client-form="desktop"] .split__main:only-child {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+body[data-client-form="desktop"] .split__side:only-child {
+  border-radius: 0;
+}
+
 /* 双栏页：容器让位（透明无框），卡片拆分为「模块侧栏卡 + 主内容卡」 */
 .content--flush {
   margin: calc(var(--header-height) + var(--float-gap)) var(--float-gap) var(--float-gap);

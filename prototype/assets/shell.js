@@ -7,6 +7,13 @@
  */
 (function () {
   const body = document.body;
+
+  // 客户端形态由查询参数模拟：?clientForm=desktop 预览桌面版页面主体左右页边距归零与外缘去圆角/浮影（视觉设计 6.1）
+  body.setAttribute(
+    'data-client-form',
+    new URLSearchParams(location.search).get('clientForm') === 'desktop' ? 'desktop' : 'web'
+  );
+
   const shell = body.getAttribute('data-shell');
 
   if (!shell || shell === 'bare' || !window.RTIcons) {
