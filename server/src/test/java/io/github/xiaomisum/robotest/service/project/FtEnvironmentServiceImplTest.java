@@ -144,6 +144,54 @@ class FtEnvironmentServiceImplTest {
         verify(environmentMapper, never()).deleteById(any());
     }
 
+    @Test
+    void testConnection_probesEveryEntryAndAggregatesResult() {
+        FtEnvironment env = existing("staging", "cipher");
+        FtEnvironment.EntryUrl web = entry("Web端", "https://ok.example.com");
+        FtEnvironment.EntryUrl admin = entry("管理后台", "https://bad.example.com");
+        env.setEntryUrls(List.of(web, admin));
+        when(environmentMapper.findByProjectIdAndId(projectId, envId)).thenReturn(env);
+        ReflectionTestUtils.setField(service, "connectionProbe",
+                (FtEnvironmentConnectionTester.HttpProbe) url -> {
+                    if (url.contains("bad")) {
+                        throw new java.net.ConnectException("Connection refused");
+                    }
+                    return 200;
+                });
+
+        var result = service.testConnection(projectId, UUID.randomUUID(), envId);
+
+        assertFalse(result.getSuccess());
+        assertEquals(2, result.getTotal());
+        assertEquals(1, result.getReachable());
+        assertEquals("连接成功", result.getItems().get(0).getMessage());
+        assertEquals(200, result.getItems().get(0).getStatusCode());
+        assertFalse(result.getItems().get(1).getSuccess());
+        assertNull(result.getItems().get(1).getStatusCode());
+        assertTrue(result.getItems().get(1).getMessage().contains("Connection refused"));
+        verify(projectAccessGuard).requireProjectMember(eq(projectId), any());
+    }
+
+    @Test
+    void testConnection_withoutEntriesReturnsEmptyResult() {
+        when(environmentMapper.findByProjectIdAndId(projectId, envId))
+                .thenReturn(existing("staging", "cipher"));
+
+        var result = service.testConnection(projectId, UUID.randomUUID(), envId);
+
+        assertFalse(result.getSuccess());
+        assertEquals(0, result.getTotal());
+        assertEquals(0, result.getReachable());
+        assertTrue(result.getItems().isEmpty());
+    }
+
+    private FtEnvironment.EntryUrl entry(String name, String url) {
+        FtEnvironment.EntryUrl entry = new FtEnvironment.EntryUrl();
+        entry.setName(name);
+        entry.setUrl(url);
+        return entry;
+    }
+
     private FtEnvironmentSaveReqDTO environmentRequest(String name, String alias, String password) {
         FtEnvironmentSaveReqDTO reqDTO = new FtEnvironmentSaveReqDTO();
         reqDTO.setName(name);

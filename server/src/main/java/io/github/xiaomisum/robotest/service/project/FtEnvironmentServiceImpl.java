@@ -5,6 +5,7 @@ import io.github.xiaomisum.robotest.framework.security.ProjectAccessGuard;
 import io.github.xiaomisum.robotest.framework.util.SecretCryptoUtil;
 import io.github.xiaomisum.robotest.model.dto.request.plan.FtPresetActionDTO;
 import io.github.xiaomisum.robotest.model.dto.request.plan.FtEnvironmentSaveReqDTO;
+import io.github.xiaomisum.robotest.model.dto.response.plan.FtEnvironmentConnectionTestRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.plan.FtEnvironmentDetailRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.plan.FtEnvironmentListItemRespDTO;
 import io.github.xiaomisum.robotest.model.entity.plan.FtEnvironment;
@@ -33,6 +34,7 @@ public class FtEnvironmentServiceImpl implements FtEnvironmentService {
 
     @Value("${robotest.env.secret-key:}")
     private String base64SecretKey;
+    private FtEnvironmentConnectionTester.HttpProbe connectionProbe = FtEnvironmentConnectionTester::httpGet;
     @Resource
     private FtEnvironmentMapper environmentMapper;
     @Resource
@@ -186,6 +188,13 @@ public class FtEnvironmentServiceImpl implements FtEnvironmentService {
         update.setId(id);
         update.setIsDefault(true);
         environmentMapper.updateById(update);
+    }
+
+    @Override
+    public FtEnvironmentConnectionTestRespDTO testConnection(UUID projectId, UUID userId, UUID id) {
+        projectAccessGuard.requireProjectMember(projectId, userId);
+        FtEnvironment env = requireEnv(projectId, id);
+        return FtEnvironmentConnectionTester.test(env.getEntryUrls(), connectionProbe);
     }
 
     private FtEnvironment requireEnv(UUID projectId, UUID id) {
