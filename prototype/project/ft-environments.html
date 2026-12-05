@@ -133,6 +133,7 @@
             <label><input type="radio" name="ft-demo" value="preset-error"> 预置动作加载失败</label>
             <label><input type="radio" name="ft-demo" value="legacy-select"> 历史选项值缺失</label>
             <label><input type="radio" name="ft-demo" value="save-error"> 保存失败</label>
+            <label><input type="radio" name="ft-demo" value="test-connect-error"> 测试连接失败</label>
           </div>
         </header>
 
@@ -191,6 +192,7 @@
               <span class="tag tag--info" id="form-dirty-tag" hidden>未保存</span>
               <div class="env-form-card__head-acts">
                 <button class="btn btn--default btn--sm" type="button" id="form-cancel" hidden>取消</button>
+                <button class="btn btn--default btn--sm" type="button" id="form-test" title="保存后可测试连接">测试连接</button>
                 <button class="btn btn--default btn--sm" type="button" id="form-delete">删除</button>
                 <button class="btn btn--primary btn--sm" type="button" id="form-save">保存</button>
               </div>
@@ -801,6 +803,10 @@
     byId('form-body').hidden = !show;
     byId('form-save').disabled = !show || demo === 'loading';
     byId('form-delete').disabled = !show || isNew;
+    byId('form-test').disabled = !show || isNew || demo === 'loading'
+      || !draft || !draft.entries || draft.entries.length === 0;
+    byId('form-test').title = isNew ? '保存后可测试连接'
+      : (!draft || !draft.entries || draft.entries.length === 0 ? '请先添加入口 URL' : '只读探测入口 URL 是否可达');
     byId('form-cancel').hidden = !isNew && !isCopy;
     if (!show || !draft) return;
     byId('form-title').textContent = isNew ? (isCopy ? '新建（复制填充）' : '新建环境') : draft.name;
@@ -1000,6 +1006,24 @@
     }
     return errs;
   }
+  byId('form-test').addEventListener('click', function () {
+    if (isNew || !draft || !selectedId) return;
+    var entries = draft.entries || [];
+    if (!entries.length) { RT.toast('请先添加入口 URL', { type: 'warning' }); return; }
+    var btn = byId('form-test');
+    var label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '测试中…';
+    window.setTimeout(function () {
+      btn.disabled = false;
+      btn.textContent = label;
+      if (demo === 'test-connect-error') {
+        RT.toast('连接失败：' + entries[0].name + ' 无法访问（原型演示）', { type: 'danger' });
+        return;
+      }
+      RT.toast('连接成功：' + entries.length + '/' + entries.length + ' 个入口可访问（耗时 128ms）', { type: 'success' });
+    }, 600);
+  });
   byId('form-save').addEventListener('click', function () {
     if (!draft || demo === 'loading') return;
     var errs = validateForm();

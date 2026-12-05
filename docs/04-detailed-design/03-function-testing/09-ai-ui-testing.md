@@ -364,10 +364,44 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 - **删除**：`DELETE /api/project/ft-environments/:id`（仅校验当前用户是否为当前项目成员，不新增 RBAC 权限码）——逻辑删除；**被计划引用不阻止删除**（计划侧展示降级为「已删除环境」，概设 3.3 改动清单 #1 口径）；正在执行中的批次不受影响。
 - **设默认**：`PUT /api/project/ft-environments/:id/default`（仅校验当前用户是否为当前项目成员，不新增 RBAC 权限码）——项目内单默认互斥更新，唯一索引兜底并发。
 
+### 3.5.1 环境连接测试
+
+- **路径**：`POST /api/project/ft-environments/:id/test-connection`（仅校验当前用户是否为当前项目成员，不新增 RBAC 权限码；无请求体，不落库、不修改环境）
+- **行为**：读取环境已保存的全部入口 URL，逐个以只读 GET 探测（连接超时 10s、响应超时 30s、最多跟随 5 次重定向，不携带账号 Cookie / Authorization）；响应状态码 2xx / 3xx 视为入口可加载，4xx / 5xx 与网络异常视为失败。任何失败只影响本次结果，不阻断保存或后续执行。
+- **响应**：
+
+```json
+{
+  "success": false,
+  "total": 2,
+  "reachable": 1,
+  "durationMs": 128,
+  "items": [
+    {
+      "name": "Web端",
+      "url": "https://app.staging.example.com",
+      "success": true,
+      "statusCode": 200,
+      "durationMs": 60,
+      "message": "连接成功"
+    },
+    {
+      "name": "管理后台",
+      "url": "https://admin.staging.example.com",
+      "success": false,
+      "statusCode": null,
+      "durationMs": 68,
+      "message": "Connection refused"
+    }
+  ]
+}
+```
+
+- **口径**：`success` 为全部入口成功；`reachable` 为成功入口数；`message` 为网络异常摘要或 `HTTP <status>`，成功固定「连接成功」；未配置入口 URL 时返回 `success=false`、`total=0`、`items=[]`。探测为同步顺序执行，入口较多时前端按钮保持 loading。该接口不读取账号凭据、不写 `ui_action_log`，不纳入 AI 预算。
+
 ### 3.6 项目级预置动作
 
-- **查询**：`GET /api/project/ft-preset-actions`（仅校验当前用户是否为当前项目成员，不新增 RBAC 权限码）→ `{ "steps": [...], "updatedAt" }`（无行返回空数组）。
-- **保存**：`PUT /api/project/ft-preset-actions`（仅校验当前用户是否为当前项目成员，不新增 RBAC 权限码）——全量覆盖式，`steps` 结构校验（4.4，失败 1000011033）；引用式参数（`entryName` / `credentialAlias`）须在项目内至少一个环境可解析（否则 1000011047），避免执行期才暴露失效引用。
+- **查询**：`GET /api/project/ft-preset-actions`（仅校验当前用户是否为当前项目成员，不新增 RBAC 权限码）→ `{ "steps": [...], "updatedAt" }`（无行返回空数组）。- **保存**：`PUT /api/project/ft-preset-actions`（仅校验当前用户是否为当前项目成员，不新增 RBAC 权限码）——全量覆盖式，`steps` 结构校验（4.4，失败 1000011033）；引用式参数（`entryName` / `credentialAlias`）须在项目内至少一个环境可解析（否则 1000011047），避免执行期才暴露失效引用。
 - **解析优先级**（服务端在 `session.start` 组装时执行，按环境 `preset_mode` 三态）：`override` → 本环境 `initial_actions`；`disabled` → 不下发 `initial_actions.execute`；`inherit` → 项目级 `steps`；继承且项目级为空 → 不下发，登录由 AI 自主决策（概设 4.9 三态）。
 
 ### 3.7 发起前置信息
@@ -643,7 +677,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 | 操作 | 行为 |
 | ---- | --- |
 | 新建 | 空表单；账号密码保存后仅回 `passwordSet`，编辑时留空=不改；`allowEvaluate` 默认关闭，开启时显示安全提示 |
-| **连通性测试** | 保存后提供 [测试连接]：只读探测入口 URL 可达与登录页可加载，结果 Toast 提示，不阻断保存 |
+| **连通性测试** | 保存后提供 [测试连接]（`POST /api/project/ft-environments/:id/test-connection`）：按已保存的全部入口 URL 只读探测可达与页面可加载，全部 2xx / 3xx 为成功；结果以 Toast 汇总（部分失败列出首个失败入口），不阻断保存、不修改配置；新建态与未配置入口时按钮置灰并给出提示 |
 | **复制** | 选中源环境 → [复制所选环境]：读既有详情填充**新建表单**（name 清空必填、`isDefault` 重置否、entryUrls/dataState/tips/presetMode/initialActions/execParams 带入、accounts 带入用户名/别名/角色/备注**密码全部留空**、id 类字段不带）→ 用户改名补密码后**走既有创建接口**（纯前端行为，无专用复制接口） |
 | 预置动作编辑 | 三态单选，见 5.2 |
 | 删除 | 二次确认；执行中批次不受影响，被引用条目删除 / 重命名由服务端 1000011041 拦截并提示 |
@@ -771,3 +805,4 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 | V1.0 | 2026-11-30 | 取消 UI 执行的图像能力前置：3.7 不产生 `image_capability_required`、`imageInput` 降为兼容字段，3.8 只校验模型可用性、1000011051 停用；4.2 判定改为纯文本且截图留证不入模，4.5 / 4.6 同步，5.3 移除改选视觉模型引导。 |
 | V1.0 | 2026-12-01 | 收敛执行端准入模型：删除 `ai_runner_admission` 准入表与按环境 / 账号 / 信任域的准入校验，公共 / 私有仅由 `mode` + `owner_id` 表达（2.1.4、2.3、3.8、4.1）；公共实例免鉴权、不强制只读，无 origin 白名单与导航拦截（3.8、4.1）；删除 `ownerToken` 签发端点，桌面壳复用登录态业务 `access token` 经 stdin 注入（4.1、6.4）；`readOnly` 仅保留关闭 `evaluate` 语义（2.1、4.1）；数据表由五张改四张（2.3、6.2）。 |
 | V1.0 | 2026-12-04 | 截图清理落表：新增 `ui_screenshot_cleanup` 记录批次终态登记、保留期与退避重试状态，补 DDL、索引、迁移脚本与归属口径（2.1.5、2.4、6.2）。 |
+| V1.0 | 2026-12-05 | 补齐测试环境连接测试接口与页面行为：已保存环境只读探测全部入口 URL，返回逐项状态与耗时，不落库、不阻断保存（3.5.1、5.1）。 |
