@@ -16,6 +16,7 @@ const props = defineProps<{
   loading: boolean
   error: string
   saving: boolean
+  testing: boolean
   dirty: boolean
   issues: FtFormIssue[]
   highlightGroup: FtFormGroup | ''
@@ -24,6 +25,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   save: []
+  test: []
   cancel: []
   delete: []
   change: []
@@ -38,6 +40,12 @@ const title = computed(() => {
   if (props.mode === 'create') return '新建环境'
   if (props.mode === 'copy') return '新建（复制填充）'
   return model.value.name || '环境详情'
+})
+
+const testHint = computed(() => {
+  if (props.mode !== 'edit') return '保存后可测试连接'
+  if (!model.value.entryUrls.length) return '请先添加入口 URL'
+  return ''
 })
 
 const timeoutSeconds = computed({
@@ -135,6 +143,18 @@ function removeAccount(index: number): void {
       <strong>{{ title }}</strong>
       <el-tag v-if="dirty" type="warning" size="small" effect="plain">未保存</el-tag>
       <div class="form-panel__actions">
+        <el-tooltip :content="testHint" :disabled="!testHint" placement="top">
+          <span>
+            <el-button
+              size="small"
+              :loading="testing"
+              :disabled="Boolean(testHint) || saving || loading"
+              @click="emit('test')"
+            >
+              测试连接
+            </el-button>
+          </span>
+        </el-tooltip>
         <el-button
           size="small"
           :disabled="saving || loading || mode !== 'edit'"

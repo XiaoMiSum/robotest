@@ -3296,6 +3296,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/project/ft-environments/{id}/test-connection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["testConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -7394,6 +7410,32 @@ export interface components {
             /** Format: int32 */
             code?: number;
             data?: components["schemas"]["PageResultAiActionLogRespDTO"];
+            msg?: string;
+        };
+        FtEnvironmentConnectionTestRespDTO: {
+            success?: boolean;
+            /** Format: int32 */
+            total?: number;
+            /** Format: int32 */
+            reachable?: number;
+            /** Format: int64 */
+            durationMs?: number;
+            items?: components["schemas"]["Item"][];
+        };
+        Item: {
+            name?: string;
+            url?: string;
+            success?: boolean;
+            /** Format: int32 */
+            statusCode?: number;
+            /** Format: int64 */
+            durationMs?: number;
+            message?: string;
+        };
+        ResultFtEnvironmentConnectionTestRespDTO: {
+            /** Format: int32 */
+            code?: number;
+            data?: components["schemas"]["FtEnvironmentConnectionTestRespDTO"];
             msg?: string;
         };
     };
@@ -14082,6 +14124,28 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ResultFileAccessUrlRespDTO"];
+                };
+            };
+        };
+    };
+    testConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ResultFtEnvironmentConnectionTestRespDTO"];
                 };
             };
         };

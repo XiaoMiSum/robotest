@@ -6,6 +6,7 @@ import {
   fetchFtEnvironment,
   fetchFtEnvironments,
   setFtEnvironmentDefault,
+  testFtEnvironmentConnection,
   updateFtEnvironment,
 } from '@/services/project/functional-testing/environment'
 import type {
@@ -66,6 +67,7 @@ export function useFtEnvironmentPage(options: { onEnvironmentChanged?: () => voi
   const envSteps = ref<FtPresetActionDTO[]>([])
   const dirty = ref(false)
   const saving = ref(false)
+  const testing = ref(false)
   const formIssues = ref<FtFormIssue[]>([])
   const highlightGroup = ref<FtFormGroup | ''>('')
 
@@ -243,6 +245,36 @@ export function useFtEnvironmentPage(options: { onEnvironmentChanged?: () => voi
     }
   }
 
+  async function testConnection(): Promise<boolean> {
+    if (isNew.value || !selectedId.value || testing.value) return false
+    if (!draft.value.entryUrls.length) {
+      ElMessage.warning('请先添加入口 URL')
+      return false
+    }
+    testing.value = true
+    try {
+      const result = await testFtEnvironmentConnection(selectedId.value)
+      if (result.success) {
+        ElMessage.success(
+          `连接成功：${result.reachable}/${result.total} 个入口可访问（耗时 ${result.durationMs}ms）`,
+        )
+      } else {
+        const failed = result.items.find((item) => !item.success)
+        ElMessage.error(
+          failed
+            ? `连接失败：${failed.name} ${failed.message}`
+            : '连接失败，请检查入口 URL 后重试',
+        )
+      }
+      return result.success
+    } catch (err) {
+      ElMessage.error(errorMessage(err, '连接测试失败，请重试'))
+      return false
+    } finally {
+      testing.value = false
+    }
+  }
+
   async function setDefault(id: string): Promise<boolean> {
     const target = list.value.find((item) => item.id === id)
     const confirmed = await confirmDiscard(
@@ -309,6 +341,7 @@ export function useFtEnvironmentPage(options: { onEnvironmentChanged?: () => voi
     envSteps,
     dirty,
     saving,
+    testing,
     formIssues,
     highlightGroup,
     isNew,
@@ -325,6 +358,7 @@ export function useFtEnvironmentPage(options: { onEnvironmentChanged?: () => voi
     startCopy,
     cancelCreate,
     save,
+    testConnection,
     setDefault,
     remove,
     confirmLeave,

@@ -37,6 +37,24 @@ export interface FtEntryUrl {
   url: string
 }
 
+export interface FtEnvironmentConnectionTestItem {
+  name: string
+  url: string
+  success: boolean
+  statusCode?: number | null
+  durationMs: number
+  message: string
+}
+
+/** 已保存环境的逐入口连通结果；任一失败仅影响本次探测 */
+export interface FtEnvironmentConnectionTestResult {
+  success: boolean
+  total: number
+  reachable: number
+  durationMs: number
+  items: FtEnvironmentConnectionTestItem[]
+}
+
 /** 详情响应只回密码是否设置，永不回明文 */
 export interface FtAccountInfo {
   username: string

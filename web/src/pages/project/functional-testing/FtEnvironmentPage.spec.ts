@@ -28,4 +28,9 @@ describe('FtEnvironmentPage wiring', () => {
     expect(pageSource).toContain('confirmEnvironmentLeave()')
     expect(pageSource).toContain('confirmPresetLeave()')
   })
+
+  it('测试连接按当前环境触发并回传 loading 与结果', () => {
+    expect(pageSource).toContain(':testing="environmentTesting"')
+    expect(pageSource).toContain('@test="testEnvironmentConnection"')
+  })
 })

@@ -27,6 +27,7 @@ const {
   envSteps,
   dirty: environmentDirty,
   saving: environmentSaving,
+  testing: environmentTesting,
   formIssues,
   highlightGroup,
   isNew,
@@ -39,6 +40,7 @@ const {
   startCopy,
   cancelCreate,
   save: saveEnvironment,
+  testConnection: testEnvironmentConnection,
   setDefault,
   remove,
   confirmLeave: confirmEnvironmentLeave,
@@ -172,11 +174,13 @@ defineExpose({ confirmLeave })
         :loading="detailLoading || listLoading"
         :error="detailError"
         :saving="environmentSaving"
+        :testing="environmentTesting"
         :dirty="environmentDirty"
         :issues="formIssues"
         :highlight-group="highlightGroup"
         :project-steps="presetSteps"
         @save="saveEnvironment"
+        @test="testEnvironmentConnection"
         @cancel="cancelCreate"
         @delete="remove"
         @change="markDirty"

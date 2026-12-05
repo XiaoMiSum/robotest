@@ -51,6 +51,7 @@ function render(model: FtEnvironmentDraft, overrides: Record<string, unknown> = 
       loading: false,
       error: '',
       saving: false,
+      testing: false,
       dirty: false,
       issues: [],
       highlightGroup: '',
@@ -70,6 +71,7 @@ function render(model: FtEnvironmentDraft, overrides: Record<string, unknown> = 
         'el-input-number': { template: '<input />' },
         'el-switch': { template: '<span><slot /></span>' },
         'el-tag': { template: '<span><slot /></span>' },
+        'el-tooltip': { template: '<span><slot /></span>', props: ['content', 'disabled'] },
         'el-radio-group': { template: '<div><slot /></div>' },
         'el-radio': { template: '<label><slot /></label>' },
         PresetActionEditor: { template: '<div class="editor-stub">环境级编辑器</div>' },
@@ -149,5 +151,24 @@ describe('EnvironmentFormPanel', () => {
     const remove = wrapper.findAll('button').find((button) => button.text() === '删除')
     expect(remove?.attributes('disabled')).toBeDefined()
     wrapper.unmount()
+  })
+
+  it('测试连接仅已保存且有入口时可用，点击发出事件', () => {
+    const wrapper = render(draft())
+    const test = wrapper.findAll('button').find((button) => button.text() === '测试连接')
+    expect(test?.attributes('disabled')).toBeUndefined()
+    test?.trigger('click')
+    expect(wrapper.emitted('test')).toHaveLength(1)
+    wrapper.unmount()
+
+    const creating = render(draft({ name: '' }), { mode: 'create' })
+    const createTest = creating.findAll('button').find((button) => button.text() === '测试连接')
+    expect(createTest?.attributes('disabled')).toBeDefined()
+    creating.unmount()
+
+    const noEntry = render(draft({ entryUrls: [] }))
+    const emptyTest = noEntry.findAll('button').find((button) => button.text() === '测试连接')
+    expect(emptyTest?.attributes('disabled')).toBeDefined()
+    noEntry.unmount()
   })
 })
