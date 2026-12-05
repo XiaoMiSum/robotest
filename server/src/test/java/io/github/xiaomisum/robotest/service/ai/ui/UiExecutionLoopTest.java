@@ -48,6 +48,7 @@ class UiExecutionLoopTest {
     @Mock private UiVerdictWritebackService writeback;
     @Mock private UiActionLogRecorder actionLogs;
     @Mock private BudgetGuard budgetGuard;
+    @Mock private UiScreenshotCleanupService screenshotCleanup;
     @InjectMocks private UiExecutionLoop loop;
 
     private AiTask task;
@@ -124,6 +125,7 @@ class UiExecutionLoopTest {
                 any(), eq(false));
         verify(sessions).end(task.getId(), "done");
         verify(instances).release("runner", task.getId());
+        verify(screenshotCleanup).scheduleForExecution(task.getProjectId(), execution.getId());
     }
 
     @Test
@@ -143,6 +145,7 @@ class UiExecutionLoopTest {
                 argThat(meta -> "consecutive_blocked".equals(meta.get("reason"))));
         verify(writeback, never()).appendVerifiedVerdict(any(), any(), any(), any(), any());
         verify(sessions).end(task.getId(), "aborted");
+        verify(screenshotCleanup).scheduleForExecution(task.getProjectId(), execution.getId());
     }
 
     @Test

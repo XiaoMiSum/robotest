@@ -4,11 +4,14 @@ import io.github.xiaomisum.robotest.framework.common.ErrorCodeConstants;
 import io.minio.BucketExistsArgs;
 import io.minio.GetPresignedObjectUrlArgs;
 import io.minio.GetObjectArgs;
+import io.minio.ListObjectsArgs;
 import io.minio.MakeBucketArgs;
 import io.minio.MinioClient;
 import io.minio.PutObjectArgs;
 import io.minio.RemoveObjectArgs;
+import io.minio.Result;
 import io.minio.http.Method;
+import io.minio.messages.Item;
 import jakarta.annotation.Resource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -18,6 +21,9 @@ import org.springframework.util.StringUtils;
 import xyz.migoo.framework.common.exception.ServiceExceptionUtil;
 
 import java.io.InputStream;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * S3 对象存储封装（文件管理详设 3）：上传 / 下载 / 删除 / presigned 签名统一经 MinIO Java SDK 的标准 S3 操作，
@@ -79,8 +85,7 @@ public class S3StorageService {
         }
     }
 
-    public void remove(String objectKey) {
-        try {
+    public void remove(String objectKey) {        try {
             ensureBucket();
             client().removeObject(RemoveObjectArgs.builder()
                     .bucket(bucket)
@@ -90,6 +95,31 @@ public class S3StorageService {
             log.warn("对象存储删除失败 key={}", objectKey, e);
             throw ServiceExceptionUtil.get(ErrorCodeConstants.FILE_DELETE_FAILED);
         }
+    }
+
+    /** 列举前缀下全部对象（含创建时间），供截图保留期与孤儿回收扫描。 */
+    public List<StoredObject> list(String prefix) {
+        try {
+            ensureBucket();
+            List<StoredObject> objects = new ArrayList<>();
+            Iterable<Result<Item>> results = client().listObjects(ListObjectsArgs.builder()
+                    .bucket(bucket)
+                    .prefix(prefix)
+                    .recursive(true)
+                    .build());
+            for (Result<Item> result : results) {
+                Item item = result.get();
+                objects.add(new StoredObject(item.objectName(), item.lastModified().toInstant()));
+            }
+            return objects;
+        } catch (Exception e) {
+            log.warn("对象存储列举失败 prefix={}", prefix, e);
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.FILE_DOWNLOAD_FAILED);
+        }
+    }
+
+    /** 对象 key 与最后修改时间（S3 语义下可视为创建时间）。 */
+    public record StoredObject(String key, Instant lastModified) {
     }
 
     /** 以浏览器可达地址签发 presigned URL（详设 3.3），时效取 presign-ttl-seconds */

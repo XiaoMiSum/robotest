@@ -180,6 +180,51 @@ COMMENT ON COLUMN ui_action_log.tokens_in IS '动作级用量明细，不参与 
 
 > 公共实例不限制可访问的环境与账号，也不强制只读；写操作与脚本执行的风险由目标账号自身权限与环境级 `allowEvaluate` / `readOnly` 开关承担（4.1）。这是全信任执行环境假设：执行端部署在可信网络、目标系统为测试副本属于部署前提，不是服务端准入约束。
 
+#### 2.1.5 截图清理任务表（ui_screenshot_cleanup）
+
+批次进入 `closed` / `aborted` 时按 `ui_action_log.screenshot_ref` 登记清理任务，不在终态同步删除证据对象；`verdict` 行引用的截图保留 30 天、其他动作截图保留 7 天，由每日扫描按 `due_at` 删除。删除失败按指数退避重试 3 次，超过上限置 `failed` 并告警人工介入；无任何轨迹与清理任务引用且创建超过 24 小时的对象按孤儿清理。
+
+| 字段 | 类型 | 约束 | 说明 |
+| ---- | ---- | ---- | ---- |
+| id | uuid | PK | 框架默认策略 |
+| project_id | uuid | NOT NULL | 归属项目（隔离过滤） |
+| execution_id | uuid | NOT NULL | `ai_task_execution.id`，批次去重登记 |
+| screenshot_ref | varchar(500) | NOT NULL | 文件域对象 key |
+| retention_days | int | NOT NULL | `verdict` 截图 30、其他动作截图 7 |
+| due_at | timestamp | NOT NULL | 到期删除时间（登记时间 + 保留期） |
+| status | varchar(10) | NOT NULL, DEFAULT 'pending' | `pending` / `succeeded` / `failed` |
+| attempts | int | NOT NULL, DEFAULT 0 | 已失败重试次数 |
+| last_error | varchar(500) | NULL | 最近一次失败原因 |
+| next_retry_at | timestamp | NULL | 指数退避下次重试时间 |
+| created_at / updated_at / is_deleted | — | 公共字段 | C5 |
+
+**索引**（3 个，C9）：`uk_ui_screenshot_cleanup_ref` UNIQUE (screenshot_ref)（同一对象只登记一次）；`idx_ui_screenshot_cleanup_due (status, due_at)`（每日到期扫描）；`idx_ui_screenshot_cleanup_execution (execution_id)`（按批次核对登记完整性）。
+
+```sql
+CREATE TABLE ui_screenshot_cleanup (
+    id                 uuid PRIMARY KEY,
+    project_id         uuid NOT NULL,
+    execution_id       uuid NOT NULL,
+    screenshot_ref     varchar(500) NOT NULL,
+    retention_days     int NOT NULL,
+    due_at             timestamp NOT NULL,
+    status             varchar(10) NOT NULL DEFAULT 'pending',
+    attempts           int NOT NULL DEFAULT 0,
+    last_error         varchar(500) NULL,
+    next_retry_at      timestamp NULL,
+    created_at         timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at         timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    is_deleted         boolean NOT NULL DEFAULT FALSE
+);
+CREATE UNIQUE INDEX uk_ui_screenshot_cleanup_ref ON ui_screenshot_cleanup (screenshot_ref);
+CREATE INDEX idx_ui_screenshot_cleanup_due ON ui_screenshot_cleanup (status, due_at);
+CREATE INDEX idx_ui_screenshot_cleanup_execution ON ui_screenshot_cleanup (execution_id);
+COMMENT ON TABLE ui_screenshot_cleanup IS 'AI 执行截图清理任务（批次终态登记，按保留期删除对象）';
+COMMENT ON COLUMN ui_screenshot_cleanup.retention_days IS 'verdict 截图 30 天、其他动作截图 7 天';
+COMMENT ON COLUMN ui_screenshot_cleanup.status IS 'pending / succeeded / failed；failed 表示重试耗尽转人工介入';
+COMMENT ON COLUMN ui_screenshot_cleanup.next_retry_at IS '指数退避下次重试时间；为空表示不等待退避';
+```
+
 ### 2.2 既有表改造
 
 | 表 | 变更 | DDL |
@@ -237,7 +282,7 @@ COMMENT ON COLUMN ai_runner_instance.current_task_id IS '当前占用批次；�
 COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，为后续多批次调度预留';
 ```
 
-同步更新 `server/src/main/resources/db/schema.sql` 全量基线（新增表至此共四张：`ft_environment`、`ft_preset_actions`、`ui_action_log`、`ai_runner_instance`），并交付版本化迁移脚本（数据库规范 §5）：`server/src/main/resources/db/migration/V<yyyyMMddHHmmss>__ai_ui_testing.sql`，存量库按序执行、附回滚说明（6.2）。
+同步更新 `server/src/main/resources/db/schema.sql` 全量基线（新增表至此共五张：`ft_environment`、`ft_preset_actions`、`ui_action_log`、`ui_screenshot_cleanup`、`ai_runner_instance`），并交付版本化迁移脚本（数据库规范 §5）：`server/src/main/resources/db/migration/V<yyyyMMddHHmmss>__ai_ui_testing.sql`，存量库按序执行、附回滚说明（6.2）。
 
 **归属口径**：`ai_runner_instance` 为**部署级注册表，不归属工作空间**（无 `workspace_id`、不附加数据隔离过滤）——执行端是运维侧资源，任意工作空间的批次均可分派到同一实例，实例类型与归属由 `mode` + `owner_id` 表达（`cli` 公共、`desktop-hosted` 私有）。注册时机：`desktop-hosted` 实例由桌面壳复用登录态业务 `access token` 注册；`cli` 实例进程启动即注册、不带注册凭据。**下线触发**（两类实例同规则）：进程主动退出（desktop-hosted 用户登出 / 关闭桌面版，cli 进程退出）→ 断连即置 `offline`；**超时未连接**（断连或 60s 心跳缺失）→ 心跳清扫置 `offline` 摘除出分派池。
 
@@ -245,7 +290,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 
 ### 2.4 数据隔离与生命周期
 
-- 新增表中 `ft_environment`、`ft_preset_actions`、`ui_action_log` 经 `project_id` 归属项目 → 工作空间，查询层自动附加上下文过滤（沿用数据与接口设计分册 1.3）；`ai_runner_instance` 为部署级注册表，不做工作空间过滤（归属口径见 2.3）；批次可用的环境账号由提交人在批次载荷内下发，环境本身的项目归属仍由批次任务上下文保证。
+- 新增表中 `ft_environment`、`ft_preset_actions`、`ui_action_log`、`ui_screenshot_cleanup` 经 `project_id` 归属项目 → 工作空间，查询层自动附加上下文过滤（沿用数据与接口设计分册 1.3）；`ai_runner_instance` 为部署级注册表，不做工作空间过滤（归属口径见 2.3）；批次可用的环境账号由提交人在批次载荷内下发，环境本身的项目归属仍由批次任务上下文保证。
 - `ui_action_log` 为追加式，批次结束后只读；计划删除时级联删除轨迹（事务显式处理，无物理外键）。
 - 截图对象生命周期：服务端按 `docs/04-detailed-design/09-runner/02-runner-core.md` 3.3 验证独立上传授权，登记成功对象与会话、用例及待处理请求的绑定。Runner 在 `session.closed` 时清理本地临时文件；服务端在批次进入 `closed` / `aborted` 时写入清理任务，`verdict` 行引用的截图保留 30 天、其他动作截图保留 7 天，清理任务每日扫描并按保留期删除对象；失败删除重试 3 次（指数退避）后告警人工介入；无任何 `ui_action_log.screenshot_ref` 引用且创建超过 24 小时的对象按孤儿清理。计划删除时轨迹逻辑删除后仍按上述保留期回收，不立即删除证据对象。
 
@@ -668,7 +713,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 
 判定回写升级使用 `server/src/main/resources/db/migration/V20261129000000__ui_verdict_writeback.sql`，在基础迁移之后、启用新版后端之前执行。`execution_id` 不回填，旧版后端仍可写入人工记录。添加可空列和创建索引需要表锁，存量大表应安排维护窗口并提前评估锁等待和扫描时长。仅在确认无需保留执行关联时才按迁移注释回滚；只移除索引和关联列，保留执行记录。
 
-1. 新增 `ft_environment`、`ft_preset_actions`、`ui_action_log`、`ai_runner_instance`（2.1、2.3，含索引）；
+1. 新增 `ft_environment`、`ft_preset_actions`、`ui_action_log`、`ui_screenshot_cleanup`、`ai_runner_instance`（2.1、2.3，含索引）；
 2. `ft_plan_execution_record` 加 `source` 列（2.2）；
 3. `ai_task` 加 `abort_meta` 列与同计划运行中批次部分唯一索引 `uk_ai_task_ui_running_plan`（2.2）；
 4. `ft_plan` 保留历史列 `environment varchar(200)` 原样，新增 `environment_id uuid` 与索引 `idx_ft_plan_environment_id`（2.2，存量历史值不改写、不回填）；
@@ -679,7 +724,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
    - 已有环境升级路径：存量库按版本号升序执行 `db/migration` 下全部脚本，执行记录表由框架迁移工具维护；新库直接以 `schema.sql` 初始化并登记基线版本为当前最大版本；
    - **版本比对口径**：新库全量建库结果与「上一版全量基线 + 本版全部增量脚本顺序执行」结果做结构与数据字典比对，两路必须一致；出现分叉以本版全量基线为准修正增量脚本，比对覆盖 `ft_plan`「保留历史列 + 新增列」两路一致；
    - CI 迁移测试：CI 增加「空库跑 `schema.sql` → 与「空库跑全量迁移脚本」结构比对一致」与「存量库升级后跑一遍本模块接口冒烟」两个检查项，任一处结构漂移即失败；
-8. 回滚：按迁移脚本逆序执行对应回滚说明（`DROP` 四张新表 + `DROP COLUMN source` + `DROP COLUMN abort_meta` + `DROP INDEX uk_ai_task_ui_running_plan` + `DROP INDEX idx_ft_plan_environment_id` + `DROP COLUMN ft_plan.environment_id`），**历史列 `environment` 不删不改**，应用回退后旧值原样保留、不丢数据；新功能未上线即回滚、无业务数据损失。
+8. 回滚：按迁移脚本逆序执行对应回滚说明（`DROP` 五张新表 + `DROP COLUMN source` + `DROP COLUMN abort_meta` + `DROP INDEX uk_ai_task_ui_running_plan` + `DROP INDEX idx_ft_plan_environment_id` + `DROP COLUMN ft_plan.environment_id`），**历史列 `environment` 不删不改**，应用回退后旧值原样保留、不丢数据；新功能未上线即回滚、无业务数据损失。
 
 ### 6.3 错误码与契约
 
@@ -725,3 +770,4 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 | V1.0 | 2026-11-30 | 补齐桌面版注册凭据签发端点与受控注入口径：短时 `ownerToken` 由登录态换取、经壳进程注入子进程，重连重签、登出撤销（3.13、4.1、6.3–6.4）。 |
 | V1.0 | 2026-11-30 | 取消 UI 执行的图像能力前置：3.7 不产生 `image_capability_required`、`imageInput` 降为兼容字段，3.8 只校验模型可用性、1000011051 停用；4.2 判定改为纯文本且截图留证不入模，4.5 / 4.6 同步，5.3 移除改选视觉模型引导。 |
 | V1.0 | 2026-12-01 | 收敛执行端准入模型：删除 `ai_runner_admission` 准入表与按环境 / 账号 / 信任域的准入校验，公共 / 私有仅由 `mode` + `owner_id` 表达（2.1.4、2.3、3.8、4.1）；公共实例免鉴权、不强制只读，无 origin 白名单与导航拦截（3.8、4.1）；删除 `ownerToken` 签发端点，桌面壳复用登录态业务 `access token` 经 stdin 注入（4.1、6.4）；`readOnly` 仅保留关闭 `evaluate` 语义（2.1、4.1）；数据表由五张改四张（2.3、6.2）。 |
+| V1.0 | 2026-12-04 | 截图清理落表：新增 `ui_screenshot_cleanup` 记录批次终态登记、保留期与退避重试状态，补 DDL、索引、迁移脚本与归属口径（2.1.5、2.4、6.2）。 |

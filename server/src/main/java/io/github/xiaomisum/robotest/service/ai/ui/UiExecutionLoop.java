@@ -16,6 +16,8 @@ import io.github.xiaomisum.robotest.service.websocket.runner.RunnerBatchSessions
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerInstanceService;
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerObserveResult;
 import jakarta.annotation.Resource;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import xyz.migoo.framework.common.util.JsonUtils;
 
@@ -37,6 +39,8 @@ import java.util.UUID;
  */
 @Component
 public class UiExecutionLoop {
+
+    private static final Logger log = LoggerFactory.getLogger(UiExecutionLoop.class);
 
     private static final int RETRIES = 2;
     private static final int RECENT_ACTIONS = 8;
@@ -68,6 +72,8 @@ public class UiExecutionLoop {
     private UiActionLogRecorder actionLogs;
     @Resource
     private BudgetGuard budgetGuard;
+    @Resource
+    private UiScreenshotCleanupService screenshotCleanup;
 
     public void run(AiTask task, UUID executionId, RunnerInstanceService.DispatchResult dispatch, Instant deadline) {
         AiTaskExecution execution = executionMapper.selectById(executionId);
@@ -370,6 +376,7 @@ public class UiExecutionLoop {
     private void finishSuccess(AiTask task, UUID executionId, RunnerInstanceService.DispatchResult dispatch,
                                Map<String, Object> resultMeta, ExecutionLifecycle.Usage usage) {
         lifecycle.succeed(task.getId(), executionId, List.of(), resultMeta, usage, false);
+        scheduleScreenshotCleanup(task, executionId);
         sessions.end(task.getId(), "done");
         instances.release(dispatch.runnerId(), task.getId());
     }
@@ -385,8 +392,19 @@ public class UiExecutionLoop {
         abortMeta.put("tokensOut", usage.tokensOut());
         abortMeta.put("cost", usage.cost());
         lifecycle.terminateWithAbortMeta(task.getId(), executionId, code, message, abortMeta);
+        scheduleScreenshotCleanup(task, executionId);
         sessions.end(task.getId(), "aborted");
         instances.release(dispatch.runnerId(), task.getId());
+    }
+
+    /** 截图不随批次终态立即删除：登记保留期任务，由每日扫描按 verdict / 动作区分回收。 */
+    private void scheduleScreenshotCleanup(AiTask task, UUID executionId) {
+        try {
+            screenshotCleanup.scheduleForExecution(task.getProjectId(), executionId);
+        } catch (RuntimeException e) {
+            // 清理登记失败不能影响执行终态落库，留待孤儿扫描兜底。
+            log.warn("UI 截图清理任务登记失败 executionId={}", executionId, e);
+        }
     }
 
     private void recordStatus(UUID executionId, String summary, Map<String, Object> detail) {

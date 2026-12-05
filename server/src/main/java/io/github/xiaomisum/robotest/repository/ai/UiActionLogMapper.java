@@ -44,4 +44,17 @@ public interface UiActionLogMapper extends BaseMapperX<UiActionLog> {
                 .eq(UiActionLog::getTaskId, taskId)
                 .eq(UiActionLog::getScreenshotRef, ref)) > 0;
     }
+
+    /** 批次进入终态时登记截图清理任务：按执行汇总每个对象及其是否被 verdict 行引用。 */
+    default List<UiActionLog> selectScreenshotsByExecution(UUID executionId) {
+        return selectList(new LambdaQueryWrapperX<UiActionLog>()
+                .eq(UiActionLog::getExecutionId, executionId)
+                .isNotNull(UiActionLog::getScreenshotRef));
+    }
+
+    /** 孤儿判定：任意轨迹仍引用该对象时不按孤儿清理。 */
+    default boolean existsByScreenshotRef(String ref) {
+        return selectCount(new LambdaQueryWrapperX<UiActionLog>()
+                .eq(UiActionLog::getScreenshotRef, ref)) > 0;
+    }
 }
