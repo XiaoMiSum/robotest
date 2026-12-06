@@ -1,7 +1,7 @@
 # 软件测试平台——AI 执行与功能测试环境管理
 
 **文档版本**：V1.0  
-**日期**：2026-12-05
+**日期**：2026-12-06
 **状态**：已发布
 
 ---
@@ -223,6 +223,59 @@ COMMENT ON TABLE ui_screenshot_cleanup IS 'AI 执行截图清理任务（批次�
 COMMENT ON COLUMN ui_screenshot_cleanup.retention_days IS 'verdict 截图 30 天、其他动作截图 7 天';
 COMMENT ON COLUMN ui_screenshot_cleanup.status IS 'pending / succeeded / failed；failed 表示重试耗尽转人工介入';
 COMMENT ON COLUMN ui_screenshot_cleanup.next_retry_at IS '指数退避下次重试时间；为空表示不等待退避';
+```
+
+#### 2.1.6 判定复核表（ui_verdict_review）
+
+批次进入 `closed` / `aborted` 时，从本批次 `source='ai'` 的执行记录中抽取不低于 10%（至少 1 条）登记待复核行；同一执行记录只登记一次，复核结论用于 6.2 判定可信度评测与提示词回归。复核不修改 AI 判定、执行记录与快照状态，仅新增复核留痕。
+
+| 字段 | 类型 | 约束 | 说明 |
+| ---- | ---- | ---- | ---- |
+| id | uuid | PK | 框架默认策略 |
+| project_id | uuid | NOT NULL | 归属项目（隔离过滤） |
+| task_id | uuid | NOT NULL | `ai_task.id`（批次） |
+| execution_id | uuid | NOT NULL | `ai_task_execution.id`（执行实例） |
+| record_id | uuid | NOT NULL | `ft_plan_execution_record.id`（被复核的 AI 判定） |
+| snapshot_node_id | uuid | NOT NULL | 用例快照节点 |
+| case_sort | int | NOT NULL | 用例在批次内的顺序（1..N） |
+| ai_result | varchar(20) | NOT NULL | 抽样时的 AI 判定快照（`pass/fail/block/skipped`） |
+| ai_note | text | NULL | 抽样时的判定备注与证据摘要快照 |
+| screenshot_ref | varchar(500) | NULL | 判定截图文件资源 UUID（无截图时为空） |
+| review_result | varchar(20) | NULL | `consistent` / `inconsistent`；为空表示待复核 |
+| review_note | varchar(1000) | NULL | 复核说明；`inconsistent` 时必填 |
+| reviewer_id | uuid | NULL | 复核人 `sys_user.id` |
+| reviewed_at | timestamp | NULL | 复核提交时间 |
+| created_at / updated_at / is_deleted | — | 公共字段 | C5 |
+
+**索引**（3 个，C9）：`uk_ui_verdict_review_record` UNIQUE (record_id) WHERE `is_deleted = FALSE`（同一执行记录只登记一次）；`idx_ui_verdict_review_execution (execution_id, review_result)`（按批次统计待复核 / 已复核）；`idx_ui_verdict_review_task (project_id, task_id)`（项目隔离 + 任务详情查询）。
+
+```sql
+CREATE TABLE ui_verdict_review (
+    id                 uuid PRIMARY KEY,
+    project_id         uuid NOT NULL,
+    task_id            uuid NOT NULL,
+    execution_id       uuid NOT NULL,
+    record_id          uuid NOT NULL,
+    snapshot_node_id   uuid NOT NULL,
+    case_sort          int NOT NULL,
+    ai_result          varchar(20) NOT NULL,
+    ai_note            text NULL,
+    screenshot_ref     varchar(500) NULL,
+    review_result      varchar(20) NULL,
+    review_note        varchar(1000) NULL,
+    reviewer_id        uuid NULL,
+    reviewed_at        timestamp NULL,
+    created_at         timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at         timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    is_deleted         boolean NOT NULL DEFAULT FALSE
+);
+CREATE UNIQUE INDEX uk_ui_verdict_review_record ON ui_verdict_review (record_id) WHERE is_deleted = FALSE;
+CREATE INDEX idx_ui_verdict_review_execution ON ui_verdict_review (execution_id, review_result);
+CREATE INDEX idx_ui_verdict_review_task ON ui_verdict_review (project_id, task_id);
+COMMENT ON TABLE ui_verdict_review IS 'AI 判定人工抽样复核（每批次 ≥10%，至少 1 条，结论用于判定可信度评测）';
+COMMENT ON COLUMN ui_verdict_review.ai_result IS '抽样时的 AI 判定快照，复核不覆盖原执行记录';
+COMMENT ON COLUMN ui_verdict_review.review_result IS 'consistent / inconsistent；为空表示待复核';
+COMMENT ON COLUMN ui_verdict_review.review_note IS '复核说明，inconsistent 时必填并进入提示词回归';
 ```
 
 ### 2.2 既有表改造
@@ -516,6 +569,40 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 - **校验**：任务归属可见 + 当前项目成员 + 任务类型 `ui_execution`；`ref` 必须为合法文件资源 UUID、对应文件存在，且命中本任务 `ui_action_log.screenshot_ref`，防止跨任务 / 跨项目探测任意文件，未命中返回 1000011052；换签复用文件域 `FileResourceService` 的访问通道。
 - **响应**（仅展示 `data`）：`{ "url": "<presigned URL>", "expiresIn": 900 }`，结构复用文件域 `FileAccessUrlRespDTO`，URL 不持久化。
 
+### 3.10.1 判定复核
+
+**查询待复核抽样**：
+
+- **路径**：`GET /api/ai/tasks/{taskId}/verdict-reviews`
+- **参数**：`executionId`（缺省为最新执行；指定时须属于本任务）。
+- **校验**：任务归属可见 + 当前项目成员 + 任务类型 `ui_execution`；非 UI 任务或未产生 AI 判定时返回空集合。
+- **响应**（仅展示 `data`）：
+
+```json
+{
+  "list": [
+    {
+      "id": "…", "recordId": "…", "snapshotNodeId": "…", "caseSort": 1,
+      "caseTitle": "用户登录", "aiResult": "pass",
+      "aiNote": "[AI判定] 通过；证据：首页可见（观察：12；截图：…）",
+      "screenshotRef": "b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3",
+      "reviewResult": null, "reviewNote": null,
+      "reviewerId": null, "reviewedAt": null
+    }
+  ],
+  "total": 3,
+  "requiredCount": 3,
+  "reviewedCount": 0
+}
+```
+
+**提交复核结论**：
+
+- **路径**：`POST /api/ai/tasks/{taskId}/verdict-reviews/{recordId}`
+- **请求体**：`{ "result": "consistent|inconsistent", "note": "复核说明" }`。`result` 必填且只能取两值；`inconsistent` 时 `note` 必填（≤1000 字），`consistent` 时可选。
+- **校验**：同查询；`recordId` 必须命中本任务当前执行已登记的复核行，否则 1000011053；复核人记当前登录用户，提交后不可由原复核人二次覆盖（重复提交返回 1000011053），避免同一结论被反复改写。
+- **响应**（仅展示 `data`）：返回更新后的单条复核项，结构同查询列表项。
+
 ### 3.11 错误码（10 位，号段 1000011031–1000011060，登记 `docs/04-detailed-design/02-project-module.md` 6.3）
 
 | 错误码 | 说明 | 触发点 |
@@ -542,6 +629,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 | 1000011050 | 无可发起用例（计划无用例，或 `scope=selected` 时 `caseIds` 缺失或为空） | 3.7 / 3.8 |
 | 1000011051 | 所选模型不支持图像输入（存量兼容码，UI 执行已不再触发） | — |
 | 1000011052 | 截图引用无效（不属于当前任务轨迹） | 3.10 |
+| 1000011053 | 判定复核记录无效（不属于当前任务执行 / 已被复核） | 3.10.1 |
 
 ### 3.12 本机执行端状态查询
 
@@ -604,7 +692,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 - 判定结果直接写入执行记录，不属 AI 生成物 / 提案，不适用待采纳；失败 / 终止时已写判定保留不回滚（见 4.2）。
 - 人工改判走既有 `POST /api/project/plans/:id/records`，新增一条 `source='manual'` 记录，不覆盖原 AI 判定与证据；事务内同步把快照 `last_result` 派生为最新有效记录的 `result`，进度与通过率自动重算。较新的人工记录按 4.2 时序规则阻止进行中的 AI 回写，用户核实后可在重发时手选该用例。
 - 节点状态图标五态与 skipped 统计分支在进度聚合查询中实现（`last_result='skipped'` → 已执行计数 +1、passed 不加）。
-- 每批次按不低于 10%（至少 1 条）抽样人工复核，复核结论进入判定可信度评测（需求 6.2）。
+- **判定复核抽样**：批次进入 `closed` / `aborted` 时，以本批次 `source='ai'` 的执行记录为总体（含 `skipped`），按 `k = max(1, ceil(n × 10%))` 等距抽取（第 i 条取 `floor(i × n / k)`，i 从 0 起），登记 `ui_verdict_review` 待复核行；无 AI 记录时不登记。复核人须为当前项目成员，提交「一致 / 不一致」与说明（不一致必填），结论计入判定可信度评测与提示词回归（需求 6.2），不覆盖 AI 判定、执行记录与快照状态。
 
 ### 4.4 预置动作结构与校验（两级共用）
 
@@ -726,6 +814,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 - **执行详情**：复用任务详情页，`ui_execution` 类型渲染：
   - **轨迹列表**（按用例 → 阶段分组的时间线，排序 `(caseSort, seq)`）：`kind=action` 行显示「动作 + 目标 + 摘要」，`action_failed` 红色标原因码中文映射，`verdict` 行显示四值徽标与证据文字，`note` 行灰字；`action_failed` / `verdict` 行可展开完整观察（元素表折叠）；截图引用经签名 URL 渲染缩略图点开大图；`evaluate` 的 `params` 源码等宽展示逐字可查；密码位置显示占位符原文。
   - **批次汇总**：pass/fail/block/skipped 四色计数（取自任务 `result_meta`，`untested` 单列）。
+  - **判定复核**：批次进入终态后在详情页展示「判定复核」区（独立于提案区），显示抽样进度「已复核 X / 应复核 Y」；每条列出用例标题、AI 判定四值徽标、判定证据摘要与截图缩略图；待复核行提供「一致 / 不一致」单选与说明输入，选择「不一致」时说明必填；提交后行内展示复核结论、复核时间与说明，不支持覆盖已提交结论；无 AI 判定或非 `ui_execution` 任务时整区不渲染。
   - **改判**：跳转计划详情既有执行记录入口（无新代码）。
 - **状态分支**：轨迹 loading/空态（未产生轨迹）/加载失败消息；失败 / 终止时展示过程补充记录（`abort_meta`：中断阶段、已处理用例、已写记录清单、token 与成本消耗、原因），已写判定与轨迹保留；本能力不产生提案，不展示提案区；断线导致批次终止时提示「连接中断，批次已终止，可重新发起（默认仅重跑未执行与阻塞用例）」。
 - **通知**：V1 不做批次完成 / 停批通知（既有完成通知规则以本批次为唯一例外），状态在页面可见。
@@ -745,9 +834,9 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 
 ### 6.2 数据库变更清单
 
-判定回写升级使用 `server/src/main/resources/db/migration/V20261129000000__ui_verdict_writeback.sql`，在基础迁移之后、启用新版后端之前执行。`execution_id` 不回填，旧版后端仍可写入人工记录。添加可空列和创建索引需要表锁，存量大表应安排维护窗口并提前评估锁等待和扫描时长。仅在确认无需保留执行关联时才按迁移注释回滚；只移除索引和关联列，保留执行记录。
+判定回写升级使用 `server/src/main/resources/db/migration/V20261129000000__ui_verdict_writeback.sql`，在基础迁移之后、启用新版后端之前执行。判定复核表升级使用 `server/src/main/resources/db/migration/V20261206000000__ui_verdict_review.sql`，在判定回写迁移之后执行。`execution_id` 不回填，旧版后端仍可写入人工记录。添加可空列和创建索引需要表锁，存量大表应安排维护窗口并提前评估锁等待和扫描时长。仅在确认无需保留执行关联时才按迁移注释回滚；只移除索引和关联列，保留执行记录。
 
-1. 新增 `ft_environment`、`ft_preset_actions`、`ui_action_log`、`ui_screenshot_cleanup`、`ai_runner_instance`（2.1、2.3，含索引）；
+1. 新增 `ft_environment`、`ft_preset_actions`、`ui_action_log`、`ui_screenshot_cleanup`、`ui_verdict_review`、`ai_runner_instance`（2.1、2.3，含索引）；
 2. `ft_plan_execution_record` 加 `source` 列（2.2）；
 3. `ai_task` 加 `abort_meta` 列与同计划运行中批次部分唯一索引 `uk_ai_task_ui_running_plan`（2.2）；
 4. `ft_plan` 保留历史列 `environment varchar(200)` 原样，新增 `environment_id uuid` 与索引 `idx_ft_plan_environment_id`（2.2，存量历史值不改写、不回填）；
@@ -758,12 +847,12 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
    - 已有环境升级路径：存量库按版本号升序执行 `db/migration` 下全部脚本，执行记录表由框架迁移工具维护；新库直接以 `schema.sql` 初始化并登记基线版本为当前最大版本；
    - **版本比对口径**：新库全量建库结果与「上一版全量基线 + 本版全部增量脚本顺序执行」结果做结构与数据字典比对，两路必须一致；出现分叉以本版全量基线为准修正增量脚本，比对覆盖 `ft_plan`「保留历史列 + 新增列」两路一致；
    - CI 迁移测试：CI 增加「空库跑 `schema.sql` → 与「空库跑全量迁移脚本」结构比对一致」与「存量库升级后跑一遍本模块接口冒烟」两个检查项，任一处结构漂移即失败；
-8. 回滚：按迁移脚本逆序执行对应回滚说明（`DROP` 五张新表 + `DROP COLUMN source` + `DROP COLUMN abort_meta` + `DROP INDEX uk_ai_task_ui_running_plan` + `DROP INDEX idx_ft_plan_environment_id` + `DROP COLUMN ft_plan.environment_id`），**历史列 `environment` 不删不改**，应用回退后旧值原样保留、不丢数据；新功能未上线即回滚、无业务数据损失。
+8. 回滚：按迁移脚本逆序执行对应回滚说明（`DROP` 六张新表 + `DROP COLUMN source` + `DROP COLUMN abort_meta` + `DROP INDEX uk_ai_task_ui_running_plan` + `DROP INDEX idx_ft_plan_environment_id` + `DROP COLUMN ft_plan.environment_id`），**历史列 `environment` 不删不改**，应用回退后旧值原样保留、不丢数据；新功能未上线即回滚、无业务数据损失。
 
 ### 6.3 错误码与契约
 
-- `ErrorCodeConstants` 登记 1000011031–1000011051（3.11），号段 1000011031–1000011060 已同步 `docs/04-detailed-design/02-project-module.md` 6.3 号段表。
-- OpenAPI：新接口（3.1–3.8、3.10、3.12）与改造接口（3.9）均补注解与模型，`pnpm run contract:gen` 重新生成基线；前端类型由基线生成。
+- `ErrorCodeConstants` 登记 1000011031–1000011053（3.11），号段 1000011031–1000011060 已同步 `docs/04-detailed-design/02-project-module.md` 6.3 号段表。
+- OpenAPI：新接口（3.1–3.8、3.10、3.10.1、3.12）与改造接口（3.9）均补注解与模型，`pnpm run contract:gen` 重新生成基线；前端类型由基线生成。
 - 任务类型 `ui_execution` 与两提示词场景登记 AI 底座详设（单一事实源联动）；场景由处理器在模型调用时传入，执行行 `promptScene` 沿用任务类型；本类型判定不生成提案，失败 / 终止只写 `abort_meta` 过程补充记录，任务详情不展示提案区。
 
 ### 6.4 依赖与组件
@@ -807,3 +896,4 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 | V1.0 | 2026-12-04 | 截图清理落表：新增 `ui_screenshot_cleanup` 记录批次终态登记、保留期与退避重试状态，补 DDL、索引、迁移脚本与归属口径（2.1.5、2.4、6.2）。 |
 | V1.0 | 2026-12-05 | 补齐测试环境连接测试接口与页面行为：已保存环境只读探测全部入口 URL，返回逐项状态与耗时，不落库、不阻断保存（3.5.1、5.1）。 |
 | V1.0 | 2026-12-05 | 截图上传改用既有文件上传 `POST /api/files` 与登录态 JWT，`screenshot_ref` 改为文件资源 UUID，删除 `uploadGrant` 与等待项强绑定（2.1、2.3、2.4、3.10、4.1–4.3、4.7、6.4）；Runner 通道表述改为 WebSocket（`ws://` / `wss://`）。 |
+| V1.0 | 2026-12-06 | 判定复核落地：新增 `ui_verdict_review` 表与 3.10.1 查询 / 提交接口，批次终态按 ≥10%（至少 1 条）等距抽样，复核结论不覆盖 AI 判定并计入 6.2 评测；补错误码 1000011053、执行详情复核区与迁移清单（2.1.6、3.10.1、3.11、4.3、5.4、6.2–6.3）。 |

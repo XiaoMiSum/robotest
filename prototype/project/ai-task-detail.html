@@ -166,6 +166,29 @@
   .ui-verdict--block { background: var(--n-100); color: var(--n-600); }
   .ui-verdict--skip { background: var(--n-50); color: var(--node-case); }
   .ui-shot-dialog img { display: block; max-width: 100%; max-height: 70vh; margin: 0 auto; border-radius: var(--radius-sm); }
+
+  /* 判定复核：批次终态后按 ≥10%（至少 1 条）抽样，复核结论不覆盖 AI 判定（详设 09 §3.10.1、§5.4） */
+  .verdict-review { padding: 12px 16px; background: var(--n-0); border: 1px solid var(--n-200); border-radius: var(--radius-md); }
+  .verdict-review__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+  .verdict-review__progress { color: var(--n-500); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
+  .verdict-review__progress--done { color: var(--st-success-strong); }
+  .verdict-review__hint { margin: 4px 0 12px; color: var(--n-500); font-size: var(--font-size-xs); }
+  .verdict-item { padding: 10px 0; border-top: 1px solid var(--n-200); }
+  .verdict-item:first-child { padding-top: 0; border-top: 0; }
+  .verdict-item__head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .verdict-item__case { color: var(--n-900); font-size: var(--font-size-sm); font-weight: 650; }
+  .verdict-item__state { color: var(--n-400); font-size: var(--font-size-xs); }
+  .verdict-item__note { margin: 6px 0; color: var(--n-600); font-size: var(--font-size-xs); overflow-wrap: anywhere; }
+  .verdict-item__evidence { display: flex; align-items: center; gap: 8px; }
+  .verdict-item__form { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; margin-top: 8px; }
+  .verdict-item__radios { display: inline-flex; gap: 12px; flex-shrink: 0; padding-top: 7px; }
+  .verdict-item__radios label { display: inline-flex; align-items: center; gap: 4px; color: var(--n-700); font-size: var(--font-size-sm); cursor: pointer; }
+  .verdict-item__form .textarea { flex: 1; min-width: 220px; min-height: 56px; font-size: var(--font-size-sm); }
+  .verdict-item__error { flex-basis: 100%; color: var(--st-danger); font-size: var(--font-size-xs); }
+  .verdict-item__result { margin-top: 8px; padding: 8px 10px; background: var(--n-50); border-radius: var(--radius-sm); }
+  .verdict-item__result-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: var(--font-size-xs); color: var(--n-500); }
+  .verdict-item__result-note { margin: 6px 0 0; color: var(--n-700); font-size: var(--font-size-xs); overflow-wrap: anywhere; }
+  .verdict-item__locked { margin-left: auto; color: var(--n-400); font-size: var(--font-size-xs); }
 </style>
 </head>
 <body data-shell="business" data-mode="project" data-workspace="质量中台" data-project="电商核心系统">
@@ -242,6 +265,17 @@
             <span class="ui-summary__chip ui-summary__chip--fail" id="dt-ui-fail">失败 0</span>
             <span class="ui-summary__chip ui-summary__chip--block" id="dt-ui-block">阻塞 0</span>
             <span class="ui-summary__chip ui-summary__chip--skip" id="dt-ui-skip">跳过 0</span>
+          </div>
+        </section>
+
+        <section class="task-section" id="dt-verdict-review-section" hidden>
+          <h2 class="task-section__title">判定复核</h2>
+          <div class="verdict-review">
+            <div class="verdict-review__head">
+              <span class="verdict-review__progress" id="dt-vr-progress"></span>
+            </div>
+            <p class="verdict-review__hint">批次终态后按 ≥10%（至少 1 条）抽样；复核结论仅用于判定可信度评测与提示词回归，不覆盖 AI 判定、执行记录与快照状态。</p>
+            <div id="dt-vr-list"></div>
           </div>
         </section>
 
@@ -895,6 +929,55 @@
     }).join('');
   }
 
+  function renderVerdictReview(scene) {
+    var section = byId('dt-verdict-review-section');
+    var items = (scene.verdictReviews && scene.verdictReviews.items) || [];
+    if (scene.type !== 'ui_execution' || !items.length) {
+      section.hidden = true;
+      return;
+    }
+    section.hidden = false;
+    var reviewed = items.filter(function (it) { return !!it.reviewResult; }).length;
+    var progress = byId('dt-vr-progress');
+    progress.textContent = '已复核 ' + reviewed + ' / 应复核 ' + items.length;
+    progress.className = 'verdict-review__progress' + (reviewed === items.length ? ' verdict-review__progress--done' : '');
+    var reviewerName = scene.reviewer || '张明';
+    byId('dt-vr-list').innerHTML = items.map(function (it, idx) {
+      var vm = VERDICT_META[it.aiResult] || VERDICT_META.block;
+      var head = '<div class="verdict-item__head">' +
+        '<span class="verdict-item__case">' + (idx + 1) + '. ' + esc(it.caseTitle || '用例') + '</span>' +
+        '<span class="ui-verdict ' + vm.cls + '">AI ' + esc(vm.label) + '</span>' +
+        '<span class="verdict-item__state">' + (it.reviewResult ? '已复核' : '待复核') + '</span></div>' +
+        '<p class="verdict-item__note">AI 依据：' + esc(it.aiNote || '—') + '</p>' +
+        (it.screenshotRef
+          ? '<div class="verdict-item__evidence"><img class="ui-trace__shot" src="' + esc(it.screenshotRef) + '" alt="判定截图" data-op="shot"><span class="ui-trace__note">判定截图</span></div>'
+          : '<div class="verdict-item__evidence"><span class="ui-trace__note">无判定截图</span></div>');
+      var body;
+      if (it.reviewResult) {
+        var rm = it.reviewResult === 'consistent'
+          ? { label: '一致', cls: 'ui-verdict--pass' }
+          : { label: '不一致', cls: 'ui-verdict--fail' };
+        body = '<div class="verdict-item__result">' +
+          '<div class="verdict-item__result-row"><span class="ui-verdict ' + rm.cls + '">' + rm.label + '</span>' +
+          '<span>' + esc(reviewerName) + ' · ' + esc(fmtTime(it.reviewedAt)) + '</span>' +
+          '<span class="verdict-item__locked">已提交，不可覆盖</span></div>' +
+          (it.reviewNote ? '<p class="verdict-item__result-note">说明：' + esc(it.reviewNote) + '</p>' : '') +
+          '</div>';
+      } else {
+        body = '<div class="verdict-item__form" data-vr-form="' + esc(it.recordId) + '">' +
+          '<div class="verdict-item__radios">' +
+          '<label><input type="radio" name="vr-' + esc(it.recordId) + '" value="consistent" data-vr-radio checked> 一致</label>' +
+          '<label><input type="radio" name="vr-' + esc(it.recordId) + '" value="inconsistent" data-vr-radio> 不一致</label>' +
+          '</div>' +
+          '<textarea class="textarea" data-vr-note maxlength="1000" placeholder="复核说明（可选，≤1000 字）"></textarea>' +
+          '<button class="btn btn--primary btn--sm" type="button" data-op="vr-submit">提交复核</button>' +
+          '<span class="verdict-item__error" hidden>选择「不一致」时请填写复核说明</span>' +
+          '</div>';
+      }
+      return '<div class="verdict-item" data-vr-item="' + esc(it.recordId) + '">' + head + body + '</div>';
+    }).join('');
+  }
+
   function render(sceneKey, opts) {
     opts = opts || {};
     var scene = scenes[sceneKey] || scenes.proposals_ready;
@@ -975,6 +1058,7 @@
     renderTrace(scene);
     renderProposal(scene);
     renderUiExecution(scene);
+    renderVerdictReview(scene);
 
     var showEmpty = scene.status === 'proposals_ready' && !(scene.proposals && scene.proposals.length);
     byId('dt-empty-proposals').hidden = !showEmpty;
@@ -1040,6 +1124,44 @@
       var uiSeqNo = Number(uiSeq.getAttribute('data-ui-seq'));
       openUiSeq = openUiSeq === uiSeqNo ? null : uiSeqNo;
       renderUiExecution(scenes[currentScene]);
+      return;
+    }
+    var vrRadio = e.target.closest('[data-vr-radio]');
+    if (vrRadio) {
+      var vrItem = vrRadio.closest('[data-vr-item]');
+      var vrErr = vrItem && vrItem.querySelector('.verdict-item__error');
+      if (vrErr) vrErr.hidden = true;
+      var vrTa = vrItem && vrItem.querySelector('[data-vr-note]');
+      if (vrTa) {
+        vrTa.classList.remove('input--error');
+        vrTa.placeholder = vrRadio.value === 'inconsistent' ? '复核说明（不一致时必填，≤1000 字）' : '复核说明（可选，≤1000 字）';
+      }
+      return;
+    }
+    var vrSubmit = e.target.closest('[data-op="vr-submit"]');
+    if (vrSubmit) {
+      var vrForm = vrSubmit.closest('[data-vr-form]');
+      var vrRow = vrSubmit.closest('[data-vr-item]');
+      var vrScene = scenes[currentScene];
+      var vrRecordId = vrForm.getAttribute('data-vr-form');
+      var vrChecked = vrForm.querySelector('[data-vr-radio]:checked');
+      var vrResult = vrChecked ? vrChecked.value : 'consistent';
+      var vrNoteEl = vrForm.querySelector('[data-vr-note]');
+      var vrNote = vrNoteEl ? vrNoteEl.value.trim() : '';
+      var vrError = vrRow.querySelector('.verdict-item__error');
+      if (vrResult === 'inconsistent' && !vrNote) {
+        if (vrError) vrError.hidden = false;
+        if (vrNoteEl) vrNoteEl.classList.add('input--error');
+        return;
+      }
+      var vrTarget = (vrScene.verdictReviews.items || []).filter(function (it) { return it.recordId === vrRecordId; })[0];
+      if (!vrTarget || vrTarget.reviewResult) return;
+      vrTarget.reviewResult = vrResult;
+      vrTarget.reviewNote = vrNote;
+      vrTarget.reviewerId = 'u-1';
+      vrTarget.reviewedAt = new Date().toISOString();
+      renderVerdictReview(vrScene);
+      window.RTUX.toast('复核已提交');
       return;
     }
     var shot = e.target.closest('[data-op="shot"]');
@@ -1130,6 +1252,31 @@
   addUiSample('ui_execution_failed', 'task-ui-004', '结算对账冒烟 · AI 执行', 'failed', 'failed', '执行端返回异常；已写入的执行结果保留');
   addUiSample('ui_execution_budget', 'task-ui-006', '履约链路回归 · AI 执行', 'aborted', 'aborted', '预算耗尽；已写入的执行结果保留');
   addUiSample('ui_execution_canceled', 'task-ui-005', '优惠券规则冒烟 · AI 执行', 'canceled', 'canceled', '用户取消，已写入的执行结果保留');
+  // 终态批次：3 条抽样（1 条待复核 + 1 条一致 + 1 条不一致），演示三种行内状态
+  scenes.ui_execution_completed.verdictReviews = {
+    items: [
+      {
+        recordId: 'rec-101', caseTitle: '订单新建-正常流程', aiResult: 'fail',
+        aiNote: '逐项预期取证完毕：出现反证判失败（观察：提交后提示「库存不足」；截图已留证）',
+        screenshotRef: SHOT_PLACEHOLDER,
+        reviewResult: null, reviewNote: '', reviewerId: null, reviewedAt: null
+      },
+      {
+        recordId: 'rec-102', caseTitle: '支付回调幂等', aiResult: 'pass',
+        aiNote: '重复回调仅生成一笔订单，必要预期均有证据（观察：订单列表仅 1 条记录）',
+        screenshotRef: SHOT_PLACEHOLDER,
+        reviewResult: 'consistent', reviewNote: '与人工复核一致，判定依据充分。',
+        reviewerId: 'u-1', reviewedAt: '2026-11-20T10:12:00Z'
+      },
+      {
+        recordId: 'rec-103', caseTitle: '退款金额校验', aiResult: 'block',
+        aiNote: '未见退款金额字段，证据不足判阻塞（观察：页面停留在订单详情）',
+        screenshotRef: null,
+        reviewResult: 'inconsistent', reviewNote: '退款金额在详情页折叠区可见，AI 未展开导致误判，建议补充观察规则。',
+        reviewerId: 'u-1', reviewedAt: '2026-11-20T10:15:00Z'
+      }
+    ]
+  };
   if (params.get('sample') === 'running') {
     addUiSample('ui_execution_canceled', 'task-ui-001', '电商下单回归 · AI 执行', 'canceled', 'canceled', '用户取消，已写入的执行结果保留');
   }
