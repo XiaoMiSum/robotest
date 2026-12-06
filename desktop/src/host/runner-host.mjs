@@ -82,16 +82,28 @@ export function toLifecycleEvent(status) {
   }
 }
 
+/** http(s) origin 与 WebSocket 同源地址一一对应，ws/wss 都允许。 */
+function toWsOrigin(origin) {
+  const trimmed = origin.replace(/\/$/, '');
+  if (trimmed.startsWith('https://')) return `wss://${trimmed.slice('https://'.length)}`;
+  if (trimmed.startsWith('http://')) return `ws://${trimmed.slice('http://'.length)}`;
+  return null;
+}
+
 /**
- * 部署级参数来源：WSS 通道地址由冻结 HTTPS origin 派生，批次验签配置来自受控环境变量。
- * 缺失部署配置不臆造占位值，start 会以脱敏失败态拒绝，待部署负责人注入后再启用。
+ * 部署级参数来源：WebSocket 通道地址与截图上传 API 基础地址由冻结 HTTP(S) origin 派生，
+ * 批次验签配置来自受控环境变量。缺失部署配置不臆造占位值，start 会以脱敏失败态拒绝。
  */
 export function resolveRunnerHostConfig({ runtimeConfig = null, env = process.env, configDir = null, runnerEntry = null } = {}) {
   const origin = isRecord(runtimeConfig) && typeof runtimeConfig.serverOrigin === 'string'
     ? runtimeConfig.serverOrigin
     : null;
-  const fromOrigin = origin !== null ? `${origin.replace(/^https:/, 'wss:').replace(/\/$/, '')}/ws/runner` : null;
+  const wsOrigin = origin !== null ? toWsOrigin(origin) : null;
+  const fromOrigin = wsOrigin !== null ? `${wsOrigin}/ws/runner` : null;
   const fromEnv = typeof env['ROBOTEST_RUNNER_WS_URL'] === 'string' ? env['ROBOTEST_RUNNER_WS_URL'] : null;
+  const apiBaseUrl = typeof env['ROBOTEST_RUNNER_API_BASE_URL'] === 'string' && env['ROBOTEST_RUNNER_API_BASE_URL'] !== ''
+    ? env['ROBOTEST_RUNNER_API_BASE_URL']
+    : origin;
 
   let publicKeys = null;
   const rawKeys = env['ROBOTEST_RUNNER_BATCH_PUBLIC_KEYS'];
@@ -109,6 +121,7 @@ export function resolveRunnerHostConfig({ runtimeConfig = null, env = process.en
 
   return Object.freeze({
     serverUrl: fromEnv ?? fromOrigin,
+    apiBaseUrl,
     batchTokenIssuer: typeof env['ROBOTEST_RUNNER_BATCH_ISSUER'] === 'string'
       ? env['ROBOTEST_RUNNER_BATCH_ISSUER']
       : null,
@@ -120,8 +133,13 @@ export function resolveRunnerHostConfig({ runtimeConfig = null, env = process.en
 
 export function validateRunnerHostConfig(config) {
   if (!isRecord(config)) return '执行端配置缺失';
-  if (typeof config.serverUrl !== 'string' || !config.serverUrl.startsWith('wss://')) {
-    return '缺少合法的 wss:// 通道地址';
+  if (typeof config.serverUrl !== 'string'
+    || (!config.serverUrl.startsWith('ws://') && !config.serverUrl.startsWith('wss://'))) {
+    return '缺少合法的 ws:// 或 wss:// 通道地址';
+  }
+  if (typeof config.apiBaseUrl !== 'string'
+    || (!config.apiBaseUrl.startsWith('http://') && !config.apiBaseUrl.startsWith('https://'))) {
+    return '缺少合法的 http:// 或 https:// API 基础地址';
   }
   if (typeof config.batchTokenIssuer !== 'string' || config.batchTokenIssuer === '') {
     return '缺少批次令牌签发方配置';
@@ -141,6 +159,7 @@ function writeRunnerConfig(configDir, config) {
   // 配置只含部署级通道与验签参数，绝不含 accessToken 或其他业务凭据。
   const content = {
     serverUrl: config.serverUrl,
+    apiBaseUrl: config.apiBaseUrl,
     mode: 'desktop-hosted',
     batchTokenIssuer: config.batchTokenIssuer,
     batchTokenPublicKeys: config.batchTokenPublicKeys,

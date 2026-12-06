@@ -1,6 +1,6 @@
 # RoboTest Desktop（P0 安全壳与未签名测试打包）
 
-本目录交付桌面版应用壳：Electron 主进程、沙箱 preload、窄 IPC 桥、开发期本机 Vite 加载、生产期 `app://robotest` 受控协议与同一次构建的 `web/dist` 打包。已包含真实 Runner 子进程托管：`process.execPath` 受控拉起 Runner CLI，登录态业务 `access token` 仅经 stdin 注入，不落配置文件、不进命令行、不写日志；桌面与 Runner 不直接交互，注册与心跳一律走服务端 WSS。
+本目录交付桌面版应用壳：Electron 主进程、沙箱 preload、窄 IPC 桥、开发期本机 Vite 加载、生产期 `app://robotest` 受控协议与同一次构建的 `web/dist` 打包。已包含真实 Runner 子进程托管：`process.execPath` 受控拉起 Runner CLI，登录态业务 `access token` 仅经 stdin 注入，不落配置文件、不进命令行、不写日志；桌面与 Runner 不直接交互，注册与心跳一律走服务端 WebSocket（`ws://` / `wss://`）。截图上传由 Runner 使用同一登录态 JWT 调用既有 `POST /api/files`，API 基础地址由壳显式注入。
 
 ## 依赖决议与版本
 
@@ -37,7 +37,7 @@
 
 | 来源 | 用途 | 说明 |
 | ---- | ---- | ---- |
-| `runtime-config.json` 的 `serverOrigin` | 派生 Runner 的 `wss://…/ws/runner` 地址 | 生产配置必须为冻结 HTTPS origin；`ROBOTEST_RUNNER_WS_URL` 可显式覆盖，仅接受 `wss://` |
+| `runtime-config.json` 的 `serverOrigin` | 派生 Runner 的 WebSocket 地址与 API 基础地址 | 生产配置必须为冻结 HTTPS origin；WebSocket 按 `https→wss` / `http→ws` 派生，`ROBOTEST_RUNNER_WS_URL` 可显式覆盖，接受 `ws://` / `wss://`；`ROBOTEST_RUNNER_API_BASE_URL` 可显式覆盖截图上传 API 基础地址 |
 | `ROBOTEST_RUNNER_BATCH_ISSUER` | 批次令牌签发方 | 缺失时启动以 `DESKTOP_HOST_FAILURE` 拒绝，不臆造部署值 |
 | `ROBOTEST_RUNNER_BATCH_PUBLIC_KEYS` | 批次令牌验签公钥 JSON 对象 | 键为 kid、值为 PEM 字符串；配置文件以 `0600` 写入临时目录并在退出时清理 |
 | `ROBOTEST_RUNNER_ENTRY` / 内置路径 | Runner CLI 入口 | 开发期指向 `../runner/dist/src/cli/bin.js`，打包期指向 `Resources/runner/dist/src/cli/bin.js` |

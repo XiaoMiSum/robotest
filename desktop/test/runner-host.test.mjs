@@ -40,6 +40,7 @@ function setup({ config = {}, writeConfig } = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), 'robotest-host-test-'));
   const validConfig = {
     serverUrl: 'wss://api.example.com/ws/runner',
+    apiBaseUrl: 'https://api.example.com',
     batchTokenIssuer: 'robotest',
     batchTokenPublicKeys: { k1: 'pem' },
     runnerEntry: path.join(dir, 'runner', 'bin.js'),
@@ -56,6 +57,7 @@ function setup({ config = {}, writeConfig } = {}) {
     const file = path.join(configDir, 'runner.config.json');
     writeFileSync(file, JSON.stringify({
       serverUrl: cfg.serverUrl,
+      apiBaseUrl: cfg.apiBaseUrl,
       mode: 'desktop-hosted',
       batchTokenIssuer: cfg.batchTokenIssuer,
       batchTokenPublicKeys: cfg.batchTokenPublicKeys,
@@ -117,7 +119,7 @@ test('日志尾部按容量滚动且只返回副本', () => {
   assert.equal(buffer.tail(1)[0].message, 'line 4');
 });
 
-test('部署配置从 HTTPS origin 派生 WSS 地址，验签公钥仅接受合法对象', () => {
+test('部署配置从 HTTP(S) origin 派生 ws/wss 与 API 基础地址，验签公钥仅接受合法对象', () => {
   const resolved = resolveRunnerHostConfig({
     runtimeConfig: { serverOrigin: 'https://api.example.com/' },
     env: {
@@ -126,15 +128,28 @@ test('部署配置从 HTTPS origin 派生 WSS 地址，验签公钥仅接受合�
     },
   });
   assert.equal(resolved.serverUrl, 'wss://api.example.com/ws/runner');
+  assert.equal(resolved.apiBaseUrl, 'https://api.example.com/');
   assert.equal(resolved.batchTokenIssuer, 'robotest');
   assert.deepEqual(resolved.batchTokenPublicKeys, { k1: 'pem' });
+
+  const local = resolveRunnerHostConfig({
+    runtimeConfig: { serverOrigin: 'http://127.0.0.1:58080' },
+    env: { ROBOTEST_RUNNER_API_BASE_URL: 'http://127.0.0.1:58080' },
+  });
+  assert.equal(local.serverUrl, 'ws://127.0.0.1:58080/ws/runner');
+  assert.equal(local.apiBaseUrl, 'http://127.0.0.1:58080');
 
   const invalid = resolveRunnerHostConfig({
     env: { ROBOTEST_RUNNER_BATCH_PUBLIC_KEYS: '{"k1":123}' },
   });
   assert.equal(invalid.batchTokenPublicKeys, null);
   assert.equal(invalid.serverUrl, null);
-  assert.equal(validateRunnerHostConfig(invalid), '缺少合法的 wss:// 通道地址');
+  assert.equal(validateRunnerHostConfig(invalid), '缺少合法的 ws:// 或 wss:// 通道地址');
+
+  assert.equal(
+    validateRunnerHostConfig({ ...resolved, apiBaseUrl: null }),
+    '缺少合法的 http:// 或 https:// API 基础地址',
+  );
 });
 
 test('启动只经 stdin 注入 accessToken，命令行与配置文件均不含凭据', async () => {
@@ -153,6 +168,7 @@ test('启动只经 stdin 注入 accessToken，命令行与配置文件均不含�
     const written = readFileSync(path.join(dir, 'runner.config.json'), 'utf8');
     assert.equal(written.includes('one-time-token'), false);
     assert.ok(written.includes('"mode":"desktop-hosted"'));
+    assert.ok(written.includes('"apiBaseUrl":"https://api.example.com"'));
 
     const allCalls = JSON.stringify(calls);
     assert.equal(allCalls.includes('one-time-token'), false);
