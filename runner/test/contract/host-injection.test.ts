@@ -35,6 +35,7 @@ function writeConfig(config: Record<string, unknown>): string {
 function baseConfig(extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     serverUrl: 'wss://robotest.example.com/ws/runner',
+    apiBaseUrl: 'https://robotest.example.com',
     mode: 'desktop-hosted',
     batchTokenIssuer: 'robotest',
     batchTokenPublicKeys: { k1: '-----BEGIN PUBLIC KEY-----\nx\n-----END PUBLIC KEY-----' },
@@ -64,6 +65,25 @@ describe('desktop-hosted 凭据受控注入', () => {
     assert.throws(
       () => loadConfig(writeConfig(baseConfig({ batchTokenPublicKeys: undefined }))),
       /batchTokenIssuer 与 batchTokenPublicKeys/,
+    );
+  });
+
+  it('通道同时接受 ws/wss，截图上传要求显式 http(s) API 基础地址', () => {
+    assert.equal(loadConfig(writeConfig(baseConfig({ serverUrl: 'ws://127.0.0.1:58081/ws/runner' }))).serverUrl,
+      'ws://127.0.0.1:58081/ws/runner');
+    assert.equal(loadConfig(writeConfig(baseConfig({ apiBaseUrl: 'http://127.0.0.1:58080' }))).apiBaseUrl,
+      'http://127.0.0.1:58080');
+    assert.throws(
+      () => loadConfig(writeConfig(baseConfig({ apiBaseUrl: undefined }))),
+      /desktop-hosted 模式必须配置 apiBaseUrl/,
+    );
+    assert.throws(
+      () => loadConfig(writeConfig(baseConfig({ apiBaseUrl: 'ws://robotest.example.com' }))),
+      /apiBaseUrl 必须是 http/,
+    );
+    assert.throws(
+      () => loadConfig(writeConfig(baseConfig({ serverUrl: 'https://robotest.example.com/ws/runner' }))),
+      /serverUrl 必须是 ws/,
     );
   });
 
@@ -111,7 +131,6 @@ describe('desktop-hosted 凭据受控注入', () => {
       url: server.url,
       mode: 'desktop-hosted',
       accessToken,
-      allowInsecureLocal: true,
       heartbeatIntervalMs: 30,
       onStatus: (status) => statuses.push(status as unknown as Record<string, unknown>),
     });
@@ -138,7 +157,6 @@ describe('desktop-hosted 凭据受控注入', () => {
       url: server.url,
       mode: 'desktop-hosted',
       accessToken: 'wrong-token',
-      allowInsecureLocal: true,
       initialBackoffMs: 10,
       maxBackoffMs: 10,
       onStatus: (status) => statuses.push(status.event),

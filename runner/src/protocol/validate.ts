@@ -97,7 +97,6 @@ export function validateSessionStart(payload: SessionStartPayload): Validation<R
       leaseTtlSec,
       caseCount: payload.caseCount,
       execParams: resolveExecParams(payload.execParams ?? {}),
-      uploadGrant: payload.uploadGrant,
       budgetSeq: payload.budgetSeq,
     },
   };

@@ -8,8 +8,6 @@ import { redactForLog } from '../cli/redaction.js';
 export interface WsChannelOptions {
   url: string;
   headers?: Record<string, string>;
-  /** 仅测试内部回环 fixture 注入；正式 CLI 不得传入。 */
-  allowInsecureLocal?: boolean;
   connectTimeoutMs?: number;
   signal?: AbortSignal;
 }
@@ -28,18 +26,15 @@ export function isAuthRejectedHandshake(err: unknown): boolean {
   return err instanceof WsHandshakeError && (err.statusCode === 401 || err.statusCode === 403);
 }
 
-function assertAllowedUrl(url: string, allowInsecureLocal: boolean): URL {
+function assertAllowedUrl(url: string): URL {
   let parsed: URL;
   try {
     parsed = new URL(url);
   } catch {
     throw new Error('invalid runner url');
   }
-  const secure = parsed.protocol === 'wss:';
-  const localInsecure = parsed.protocol === 'ws:' && allowInsecureLocal
-    && (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost' || parsed.hostname === '::1');
-  if (!secure && !localInsecure) {
-    throw new Error('runner control channel requires wss:// (ws:// only for internal loopback tests)');
+  if (parsed.protocol !== 'ws:' && parsed.protocol !== 'wss:') {
+    throw new Error('runner control channel requires ws:// or wss://');
   }
   if (parsed.username || parsed.password) {
     throw new Error('runner url must not contain credentials');
@@ -58,7 +53,7 @@ export class WsRunnerChannel implements RunnerChannel {
 
   async connect(): Promise<void> {
     if (this.closed) throw new Error('channel closed');
-    const url = assertAllowedUrl(this.options.url, this.options.allowInsecureLocal === true);
+    const url = assertAllowedUrl(this.options.url);
     const timeoutMs = this.options.connectTimeoutMs ?? 10_000;
     const signal = this.options.signal;
 

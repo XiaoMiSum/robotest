@@ -33,7 +33,7 @@ describe('CLI v2 批次接线（本地回环 WSS）', () => {
       });
       const executor = new StubExecutor();
       client = new RunnerControlClient({
-        url: server.url, mode: 'cli', allowInsecureLocal: true,
+        url: server.url, mode: 'cli',
         protocolVersion: BATCH_PROTOCOL_VERSION, heartbeatIntervalMs: 60_000,
       });
       controller = new SessionController(client, executor, {

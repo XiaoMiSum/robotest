@@ -3,6 +3,7 @@ import type { RunnerMode } from '../protocol/frames.js';
 
 const ALLOWED_KEYS = new Set([
   'serverUrl',
+  'apiBaseUrl',
   'mode',
   'runnerId',
   'logLevel',
@@ -16,6 +17,8 @@ const LOG_LEVELS = new Set(['debug', 'info', 'warn', 'error']);
 
 export interface RunnerConfig {
   serverUrl: string;
+  /** 截图上传使用的平台 API 基础地址；由桌面壳显式注入，不从 ws(s) 地址推导。 */
+  apiBaseUrl?: string;
   mode: RunnerMode;
   runnerId?: string;
   logLevel?: 'debug' | 'info' | 'warn' | 'error';
@@ -46,8 +49,8 @@ export function loadConfig(filePath: string): RunnerConfig {
   }
 
   const serverUrl = parsed['serverUrl'];
-  if (typeof serverUrl !== 'string' || !serverUrl.startsWith('wss://')) {
-    throw new Error('serverUrl 必须是 wss:// 通道地址');
+  if (typeof serverUrl !== 'string' || (!serverUrl.startsWith('ws://') && !serverUrl.startsWith('wss://'))) {
+    throw new Error('serverUrl 必须是 ws:// 或 wss:// 通道地址');
   }
   try {
     const u = new URL(serverUrl);
@@ -57,8 +60,31 @@ export function loadConfig(filePath: string): RunnerConfig {
     throw new Error('serverUrl 不是合法 URL');
   }
 
+  const rawApiBaseUrl = parsed['apiBaseUrl'];
+  let apiBaseUrl: string | undefined;
+  if (rawApiBaseUrl !== undefined) {
+    if (typeof rawApiBaseUrl !== 'string' || rawApiBaseUrl.length === 0) {
+      throw new Error('apiBaseUrl 必须是非空字符串');
+    }
+    try {
+      const u = new URL(rawApiBaseUrl);
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') {
+        throw new Error('apiBaseUrl 必须是 http:// 或 https:// 地址');
+      }
+      if (u.username || u.password) throw new Error('apiBaseUrl 不允许包含凭据');
+      if (u.search || u.hash) throw new Error('apiBaseUrl 不允许包含查询或片段');
+    } catch (e) {
+      if (e instanceof Error && e.message.startsWith('apiBaseUrl')) throw e;
+      throw new Error('apiBaseUrl 不是合法 URL');
+    }
+    apiBaseUrl = rawApiBaseUrl;
+  }
+
   const mode = parsed['mode'];
   if (mode !== 'cli' && mode !== 'desktop-hosted') throw new Error('mode 必须是 cli 或 desktop-hosted');
+  if (mode === 'desktop-hosted' && apiBaseUrl === undefined) {
+    throw new Error('desktop-hosted 模式必须配置 apiBaseUrl');
+  }
 
   // desktop-hosted 的业务 access token 由桌面壳经 stdin 注入，配置中不接受任何注册凭据（详设 2 / 5）。
 
@@ -90,6 +116,7 @@ export function loadConfig(filePath: string): RunnerConfig {
 
   const config: RunnerConfig = {
     serverUrl,
+    apiBaseUrl,
     mode,
     runnerId: optionalString(parsed['runnerId'], 'runnerId'),
     logLevel: logLevel as RunnerConfig['logLevel'],

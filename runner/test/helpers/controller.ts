@@ -9,8 +9,7 @@ import { CONNECTION_NONCE, FIXED_NOW_MS, OWNER_ID, RUNNER_ID } from './ids.js';
 import { LoopbackChannel } from './loopback-channel.js';
 import { StubExecutor } from './stub-executor.js';
 
-export const TEST_SCREENSHOT_REF = 'ai-ui/70d00cf4-5fe6-47c5-922c-f59c33c78826/'
-  + 'c543da03-748f-4619-962a-e984d072898c/b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3.png';
+export const TEST_SCREENSHOT_REF = 'b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3';
 
 export class RecordingUploader implements ScreenshotUploader {
   readonly requests: ScreenshotUploadRequest[] = [];

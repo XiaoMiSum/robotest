@@ -35,7 +35,6 @@ describe('WP-3.1 注册控制面（本端受控合约）', () => {
     const client = new RunnerControlClient({
       url: server.url,
       mode: 'cli',
-      allowInsecureLocal: true,
       heartbeatIntervalMs: 60_000,
     });
     clients.push(client);
@@ -70,7 +69,6 @@ describe('WP-3.1 注册控制面（本端受控合约）', () => {
       url: `ws://127.0.0.1:${port}/ws/runner`,
       mode: 'desktop-hosted',
       accessToken: 'wrong-access-token',
-      allowInsecureLocal: true,
       initialBackoffMs: 10,
       maxBackoffMs: 10,
       logger: { info: () => {}, warn: (m) => warnings.push(String(m)), error: () => {} },
@@ -106,7 +104,6 @@ describe('WP-3.1 注册控制面（本端受控合约）', () => {
     const client = new RunnerControlClient({
       url: `ws://127.0.0.1:${port}/ws/runner`,
       mode: 'cli',
-      allowInsecureLocal: true,
       initialBackoffMs: 10,
       maxBackoffMs: 10,
       logger: { info: () => {}, warn: () => {}, error: () => {} },
@@ -138,7 +135,6 @@ describe('WP-3.1 注册控制面（本端受控合约）', () => {
     const client = new RunnerControlClient({
       url: `ws://127.0.0.1:${port}/ws/runner`,
       mode: 'cli',
-      allowInsecureLocal: true,
       initialBackoffMs: 10,
       maxBackoffMs: 20,
       logger: { info: () => {}, warn: () => {}, error: () => {} },
@@ -165,7 +161,6 @@ describe('WP-3.1 注册控制面（本端受控合约）', () => {
     const client = new RunnerControlClient({
       url: server.url,
       mode: 'cli',
-      allowInsecureLocal: true,
       heartbeatIntervalMs: 30,
     });
     clients.push(client);
@@ -195,7 +190,6 @@ describe('WP-3.1 注册控制面（本端受控合约）', () => {
     const client = new RunnerControlClient({
       url: server.url,
       mode: 'cli',
-      allowInsecureLocal: true,
       heartbeatIntervalMs: 60_000,
       initialBackoffMs: 20,
       maxBackoffMs: 40,
@@ -225,7 +219,6 @@ describe('WP-3.1 注册控制面（本端受控合约）', () => {
     const client = new RunnerControlClient({
       url: server.url,
       mode: 'cli',
-      allowInsecureLocal: true,
       initialBackoffMs: 20,
       maxBackoffMs: 20,
     });
@@ -249,7 +242,7 @@ describe('WP-3.1 注册控制面（本端受控合约）', () => {
     servers.push(server);
     const client = new RunnerControlClient({
       url: server.url, mode: 'desktop-hosted', accessToken: 'business-access-token',
-      allowInsecureLocal: true, heartbeatIntervalMs: 60_000,
+      heartbeatIntervalMs: 60_000,
     });
     clients.push(client);
     void client.start();
@@ -278,7 +271,6 @@ describe('WP-3.1 注册控制面（本端受控合约）', () => {
     const client = new RunnerControlClient({
       url: server.url,
       mode: 'cli',
-      allowInsecureLocal: true,
       initialBackoffMs: 20,
       maxBackoffMs: 20,
     });

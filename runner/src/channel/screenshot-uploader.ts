@@ -1,24 +1,20 @@
+import { randomUUID } from 'node:crypto';
+import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
-import { isCorrelationId } from '../protocol/correlation.js';
 
-const UPLOAD_PATH = '/api/ai/runner/screenshots';
+const UPLOAD_PATH = '/api/files';
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const MAX_PNG_BYTES = 307_200;
 const MAX_RESPONSE_BYTES = 64 * 1024;
+const MAX_TOKEN_LENGTH = 8192;
 const UPLOAD_TIMEOUT_MS = 10_000;
-const SCREENSHOT_REF = /^ai-ui\/[0-9a-f-]{36}\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.png$/i;
-
-export type ScreenshotAssociation =
-  | { kind: 'observe'; requestId: string }
-  | { kind: 'action'; budgetSeq: number };
+const FILE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface ScreenshotUploadRequest {
-  grant: string;
   png: Uint8Array;
-  association: ScreenshotAssociation;
 }
 
-/** 返回值只能是服务端响应中的对象 key，回执之外的引用一律不生成。 */
+/** 返回值只能是文件上传响应中的文件资源 UUID，回执之外的引用一律不生成。 */
 export interface ScreenshotUploader {
   upload(request: ScreenshotUploadRequest): Promise<string>;
 }
@@ -31,7 +27,7 @@ export interface ScreenshotResponse {
 export type ScreenshotTransport = (
   url: URL,
   headers: Record<string, string>,
-  png: Uint8Array,
+  body: Uint8Array,
 ) => Promise<ScreenshotResponse>;
 
 export class ScreenshotUploadError extends Error {
@@ -48,31 +44,32 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** 上传地址只由配置的 WSS 服务同源推导，绝不取页面或帧载荷。 */
-export function deriveUploadUrl(serverUrl: string): URL {
+/** 上传地址只由桌面壳显式注入的 API 基础地址推导，绝不取页面或帧载荷。 */
+export function deriveUploadUrl(apiBaseUrl: string): URL {
   let parsed: URL;
   try {
-    parsed = new URL(serverUrl);
+    parsed = new URL(apiBaseUrl);
   } catch {
-    throw new Error('invalid runner server url');
+    throw new Error('invalid runner api base url');
   }
-  if (parsed.protocol !== 'wss:' || parsed.host.length === 0) {
-    throw new Error('screenshot upload requires the configured wss service');
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error('screenshot upload requires an http(s) api base url');
   }
-  if (parsed.username || parsed.password) throw new Error('runner server url must not contain credentials');
-  return new URL(UPLOAD_PATH, `https://${parsed.host}`);
+  if (parsed.username || parsed.password) throw new Error('runner api base url must not contain credentials');
+  if (parsed.search || parsed.hash) throw new Error('runner api base url must not contain query or fragment');
+  return new URL(`${parsed.toString().replace(/\/$/, '')}${UPLOAD_PATH}`);
 }
 
 function defaultTransport(
   url: URL,
   headers: Record<string, string>,
-  png: Uint8Array,
+  body: Uint8Array,
 ): Promise<ScreenshotResponse> {
+  const send = url.protocol === 'http:' ? httpRequest : httpsRequest;
   return new Promise((resolve, reject) => {
-    const req = httpsRequest(url, {
+    const req = send(url, {
       method: 'POST',
       headers,
-      rejectUnauthorized: true,
       timeout: UPLOAD_TIMEOUT_MS,
     }, (res) => {
       const chunks: Buffer[] = [];
@@ -90,46 +87,49 @@ function defaultTransport(
     });
     req.on('error', reject);
     req.on('timeout', () => req.destroy(new ScreenshotUploadError('upload timeout')));
-    req.end(png);
+    req.end(Buffer.from(body));
   });
 }
 
-/** HTTPS 截图上传：固定路径、固定鉴权头、每次上传仅一个等待项关联头、不跟随重定向。 */
+function multipartBody(png: Buffer): { body: Buffer; boundary: string } {
+  const boundary = `----robotest${randomUUID()}`;
+  const head = Buffer.from(
+    `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="ai-ui-screenshot.png"\r\n`
+      + 'Content-Type: image/png\r\n\r\n',
+    'utf8',
+  );
+  const tail = Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8');
+  return { body: Buffer.concat([head, png, tail]), boundary };
+}
+
+/** 登录态文件上传：固定路径、Bearer JWT、multipart 字段 file、不跟随重定向。 */
 export class HttpScreenshotUploader implements ScreenshotUploader {
   readonly url: URL;
+  private readonly accessToken: string | undefined;
   private readonly transport: ScreenshotTransport;
 
-  constructor(serverUrl: string, options: { transport?: ScreenshotTransport } = {}) {
-    this.url = deriveUploadUrl(serverUrl);
+  constructor(apiBaseUrl: string, options: { accessToken?: string; transport?: ScreenshotTransport } = {}) {
+    this.url = deriveUploadUrl(apiBaseUrl);
+    this.accessToken = options.accessToken;
     this.transport = options.transport ?? defaultTransport;
   }
 
   async upload(request: ScreenshotUploadRequest): Promise<string> {
-    if (!isCorrelationId(request.grant) || /[\r\n]/.test(request.grant)) {
-      throw new ScreenshotUploadError('invalid upload grant');
+    const token = this.accessToken;
+    if (typeof token !== 'string' || token.length === 0 || token.length > MAX_TOKEN_LENGTH || /[\r\n]/.test(token)) {
+      throw new ScreenshotUploadError('missing or invalid access token');
     }
     const png = Buffer.from(request.png);
     if (png.length === 0 || png.length > MAX_PNG_BYTES || !png.subarray(0, PNG_MAGIC.length).equals(PNG_MAGIC)) {
       throw new ScreenshotUploadError('invalid png payload');
     }
 
-    const headers: Record<string, string> = {
-      Authorization: `Bearer ${request.grant}`,
-      'Content-Type': 'image/png',
-      'Content-Length': String(png.length),
-    };
-    const { association } = request;
-    if (association.kind === 'observe') {
-      if (!isCorrelationId(association.requestId)) throw new ScreenshotUploadError('invalid request id');
-      headers['X-Runner-Request-Id'] = association.requestId;
-    } else {
-      if (!Number.isInteger(association.budgetSeq) || association.budgetSeq < 0) {
-        throw new ScreenshotUploadError('invalid budget seq');
-      }
-      headers['X-Runner-Budget-Seq'] = String(association.budgetSeq);
-    }
-
-    const response = await this.transport(this.url, headers, png);
+    const { body, boundary } = multipartBody(png);
+    const response = await this.transport(this.url, {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': `multipart/form-data; boundary=${boundary}`,
+      'Content-Length': String(body.length),
+    }, body);
     const status = response.statusCode;
     if (status >= 300 && status < 400) throw new ScreenshotUploadError('upload redirect refused', status);
     if (status < 200 || status >= 300) throw new ScreenshotUploadError(`upload rejected (${status})`, status);
@@ -141,8 +141,15 @@ export class HttpScreenshotUploader implements ScreenshotUploader {
       throw new ScreenshotUploadError('invalid upload response');
     }
     if (!isRecord(parsed) || !isRecord(parsed['data'])) throw new ScreenshotUploadError('invalid upload response');
-    const ref = parsed['data']['screenshotRef'];
-    if (typeof ref !== 'string' || !SCREENSHOT_REF.test(ref)) throw new ScreenshotUploadError('invalid screenshot ref');
+    const ref = parsed['data']['id'];
+    if (typeof ref !== 'string' || !FILE_ID.test(ref)) throw new ScreenshotUploadError('invalid file id');
     return ref;
+  }
+}
+
+/** 无登录态 token 的 CLI 联调模式：明确失败，不生成假引用。 */
+export class UnavailableScreenshotUploader implements ScreenshotUploader {
+  async upload(_request?: ScreenshotUploadRequest): Promise<string> {
+    throw new ScreenshotUploadError('screenshot upload unavailable without access token');
   }
 }

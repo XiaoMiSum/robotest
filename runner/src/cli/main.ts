@@ -6,7 +6,7 @@ import { formatHostStatus, type RunnerHostStatus } from './host-status.js';
 import { readAccessTokenFromStdin } from './access-token.js';
 import { BATCH_PROTOCOL_VERSION } from '../protocol/version.js';
 import { RunnerControlClient } from '../channel/control-client.js';
-import { HttpScreenshotUploader } from '../channel/screenshot-uploader.js';
+import { HttpScreenshotUploader, UnavailableScreenshotUploader } from '../channel/screenshot-uploader.js';
 import { BrowserActionExecutor } from '../browser/executor.js';
 import { createBatchTokenVerifier } from '../session/batch-token.js';
 import { SessionController } from '../session/controller.js';
@@ -46,7 +46,10 @@ export async function main(argv: readonly string[], deps: MainDependencies = {})
     : await (deps.readAccessToken ?? readAccessTokenFromStdin)(deps.input ?? process.stdin);
 
   const verifier = createBatchTokenVerifier(config.batchTokenIssuer, config.batchTokenPublicKeys);
-  const uploader = new HttpScreenshotUploader(config.serverUrl);
+  // 截图复用登录态文件上传：有显式 API 基础地址才构造上传器，无地址时明确不上传。
+  const uploader = config.apiBaseUrl === undefined
+    ? new UnavailableScreenshotUploader()
+    : new HttpScreenshotUploader(config.apiBaseUrl, accessToken === undefined ? {} : { accessToken });
   const browser = await chromium.launch({ headless: config.headless ?? true });
   try {
     const executor = new BrowserActionExecutor(browser, { proxy: config.proxy });

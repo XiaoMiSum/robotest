@@ -12,7 +12,6 @@ export {
   RUNNER_ID,
   SESSION_ID,
   TASK_ID,
-  UPLOAD_GRANT,
 } from './ids.js';
 
 const TS = '2026-11-28T00:00:00.000Z';

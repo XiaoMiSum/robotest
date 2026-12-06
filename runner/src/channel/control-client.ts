@@ -18,8 +18,6 @@ export interface ControlClientOptions {
   protocolVersion?: ProtocolVersion;
   /** 心跳状态由会话控制器提供，忙时带批次归属；缺省为空闲。 */
   heartbeatState?: () => { status: 'idle' | 'busy'; sessionId?: string };
-  /** 仅测试内部回环 fixture 注入；正式 CLI 不得传入。 */
-  allowInsecureLocal?: boolean;
   heartbeatIntervalMs?: number;
   connectTimeoutMs?: number;
   registerTimeoutMs?: number;
@@ -125,9 +123,6 @@ export class RunnerControlClient implements RunnerChannel {
     if (this.options.mode === 'desktop-hosted' && !this.options.accessToken) {
       throw new Error('desktop-hosted mode requires access token');
     }
-    if (!this.options.allowInsecureLocal && !this.options.url.startsWith('wss://')) {
-      throw new Error('formal CLI requires wss://');
-    }
     this.stopped = false;
     this.unrecoverable = null;
     this.failureEmitted = false;
@@ -184,7 +179,6 @@ export class RunnerControlClient implements RunnerChannel {
     const channel = new WsRunnerChannel({
       url: this.options.url,
       headers,
-      allowInsecureLocal: this.options.allowInsecureLocal,
       connectTimeoutMs: this.options.connectTimeoutMs ?? 10_000,
       signal: this.abort.signal,
     } satisfies WsChannelOptions);

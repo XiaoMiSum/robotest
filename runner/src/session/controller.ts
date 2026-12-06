@@ -1,5 +1,5 @@
 import type { RunnerChannel } from '../channel/channel.js';
-import type { ScreenshotAssociation, ScreenshotUploader } from '../channel/screenshot-uploader.js';
+import type { ScreenshotUploader } from '../channel/screenshot-uploader.js';
 import { Redactor, redactObservation } from '../cli/redaction.js';
 import { guardEvaluate } from '../guards/evaluate-guard.js';
 import type { ActionParams } from '../protocol/action.js';
@@ -151,15 +151,11 @@ export class SessionController {
     return binding;
   }
 
-  private async uploadScreenshot(
-    config: ResolvedSessionStart,
-    png: Uint8Array | undefined,
-    association: ScreenshotAssociation,
-  ): Promise<string | undefined> {
-    if (config.uploadGrant === undefined || png === undefined) return undefined;
+  private async uploadScreenshot(png: Uint8Array | undefined): Promise<string | undefined> {
+    if (png === undefined) return undefined;
     try {
-      // 只有上传响应中的对象 key 可作为引用；失败时留空由服务端按证据不足处理。
-      return await this.options.uploader.upload({ grant: config.uploadGrant, png, association });
+      // 只有上传响应中的文件资源 UUID 可作为引用；失败时留空由服务端按证据不足处理。
+      return await this.options.uploader.upload({ png });
     } catch {
       return undefined;
     }
@@ -349,7 +345,7 @@ export class SessionController {
         const params: ActionParams = { ...payload.params, value: this.injectedValue(payload.params.value) };
         const outcome = await this.executor.execute(payload.action, params, config);
         if (!this.state.isCurrent(epoch, sessionId)) return;
-        const screenshotRef = await this.uploadScreenshot(config, outcome.screenshot, { kind: 'action', budgetSeq });
+        const screenshotRef = await this.uploadScreenshot(outcome.screenshot);
         if (!this.state.isCurrent(epoch, sessionId)) return;
         let ok = outcome.ok;
         let reasonCode = outcome.reasonCode;
@@ -381,7 +377,7 @@ export class SessionController {
         const capture = await this.executor.observe(payload.reason, config);
         if (!this.state.isCurrent(epoch, sessionId)) return;
         const screenshotRef = payload.reason === 'verify'
-          ? await this.uploadScreenshot(config, capture.screenshot, { kind: 'observe', requestId })
+          ? await this.uploadScreenshot(capture.screenshot)
           : undefined;
         if (!this.state.isCurrent(epoch, sessionId)) return;
         this.send('observe.result', {
