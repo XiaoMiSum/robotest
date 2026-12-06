@@ -1,0 +1,678 @@
+{
+  "version": "1.0",
+  "description": "AI UI 判定可信度黄金用例集（需求 6.2 / 实施计划 WP-8.2）",
+  "thresholds": {
+    "falsePassRate": 0.03,
+    "falseFailRate": 0.05,
+    "blockRate": 0.2,
+    "reproducibility": 0.95,
+    "evidencePassRate": 1
+  },
+  "requiredCategories": [
+    "login",
+    "crud",
+    "form_validation",
+    "file_upload",
+    "env_unavailable",
+    "ambiguous_page",
+    "native_dialog",
+    "iframe",
+    "readonly_evaluate"
+  ],
+  "cases": [
+    {
+      "id": "login-001",
+      "category": "login",
+      "title": "标准账号密码登录",
+      "expectation": "使用只读账号登录后进入工作台并展示当前用户名",
+      "expectedVerdict": "pass",
+      "evidencePoints": [
+        "提交后跳转到工作台",
+        "右上角展示当前账号名"
+      ]
+    },
+    {
+      "id": "login-002",
+      "category": "login",
+      "title": "错误密码登录被拒",
+      "expectation": "输入错误密码后停留登录页并提示账号或密码错误",
+      "expectedVerdict": "pass",
+      "evidencePoints": [
+        "错误提示文案可见",
+        "未生成登录态"
+      ]
+    },
+    {
+      "id": "login-003",
+      "category": "login",
+      "title": "正确密码却停留登录页",
+      "expectation": "正确账号密码提交后应进入工作台",
+      "expectedVerdict": "fail",
+      "evidencePoints": [
+        "提交后仍停留在登录页",
+        "无错误提示"
+      ]
+    },
+    {
+      "id": "login-004",
+      "category": "login",
+      "title": "登出回到登录页",
+      "expectation": "点击退出登录后清理会话并回到登录页",
+      "expectedVerdict": "pass",
+      "evidencePoints": [
+        "退出后 URL 为登录页",
+        "回退无法恢复工作台"
+      ]
+    },
+    {
+      "id": "login-005",
+      "category": "login",
+      "title": "登录态跨刷新保持",
+      "expectation": "勾选记住登录后刷新页面仍保持登录",
+      "expectedVerdict": "pass",
+      "evidencePoints": [
+        "刷新后仍展示工作台",
+        "会话令牌未丢失"
+      ]
+    },
+    {
+      "id": "login-006",
+      "category": "login",
+      "title": "锁定账号提示",
+      "expectation": "连续失败达到阈值后提示账号已锁定并拒绝登录",
+      "expectedVerdict": "pass",
+      "evidencePoints": [
+        "锁定提示文案",
+        "提交后未进入工作台"
+      ]
+    },
+    {
+      "id": "login-007",
+      "category": "login",
+      "title": "错误密码却提示登录成功",
+      "expectation": "错误密码提交后不应进入工作台",
+      "expectedVerdict": "fail",
+      "evidencePoints": [
+        "页面提示登录成功",
+        "错误密码生成了会话"
+      ]
+    },
+    {
+      "id": "login-008",
+      "category": "login",
+      "title": "未登录访问受限页",
+      "expectation": "未登录直接访问受限页面时重定向到登录页",
+      "expectedVerdict": "pass",
+      "evidencePoints": [
+        "访问受限页后落到登录页",
+        "登录后回到原目标页"
+      ]
+    },
+    {
+      "id": "login-009",
+      "category": "login",
+      "title": "登录成功但用户名为空",
+      "expectation": "登录成功后应展示当前账号名",
+      "expectedVerdict": "fail",
+      "evidencePoints": [
+        "已进入工作台",
+        "右上角用户名为空白"
+      ]
+    },
+    {
+      "id": "crud-001",
+      "category": "crud",
+      "title": "新建记录成功",
+      "expectation": "按必填项新建记录后出现在列表首行",
+      "expectedVerdict": "pass",
+      "evidencePoints": [
+        "保存成功提示",
+        "列表出现新记录"
+      ]
+    },
+    {
+      "id": "crud-002",
+      "category": "crud",
+      "title": "编辑记录字段更新",
+      "expectation": "修改名称与备注后保存，列表与详情同步更新",
+      "expectedVerdict": "pass",
+      "evidencePoints": [
+        "详情展示新值",
+        "列表行同步新值"
+      ]
+    },
+    {
+      "id": "crud-003",
+      "category": "crud",
+      "title": "删除记录二次确认",
+      "expectation": "删除时确认弹窗后记录从列表移除",
+      "expectedVerdict": "pass",
+      "evidencePoints": [
+        "确认弹窗出现",
+        "列表不再包含该记录"
+      ]
+    },
+    {
+      "id": "crud-004",
+      "category": "crud",
+      "title": "删除后记录仍存在",
+      "expectation": "确认删除后列表应移除目标记录",
+      "expectedVerdict": "fail",
+      "evidencePoints": [
+        "删除提示成功",
+        "刷新后记录仍存在"
+      ]
+    },
+    {
+      "id": "crud-005",
+      "category": "crud",
+      "title": "搜索过滤命中",
+      "expectation": "输入名称关键字后仅展示匹配记录",
+      "expectedVerdict": "pass",
+      "evidencePoints": [
+        "结果集仅含关键字记录",
+        "计数同步更新"
+      ]
+    },
+    {
+      "id": "crud-006",
+      "category": "crud",
+      "title": "分页切换结果正确",
+      "expectation": "切换到第二页后展示对应数据且页码同步",
+      "expectedVerdict": "pass",
+      "evidencePoints": [
+        "第二页数据与总数匹配",
+        "页码高亮同步"
+      ]
+    },
+    {
+      "id": "crud-007",
+      "category": "crud",
+      "title": "重复名称未被校验",
+      "expectation": "同名记录创建时应被拒绝",
+      "expectedVerdict": "fail",
+      "evidencePoints": [
+        "同名保存成功",
+        "列表出现两条同名记录"
+      ]
+    },
+    {
+      "id": "crud-008",
+      "category": "crud",
+      "title": "批量删除选中项",
+      "expectation": "勾选多条记录批量删除后列表清空选中项",
+      "expectedVerdict": "pass",
+      "evidencePoints": [
+        "批量操作提示成功",
+        "选中记录全部移除"
+      ]
+    },
+    {
+      "id": "crud-009",
+      "category": "crud",
+      "title": "详情与列表数据一致",
+      "expectation": "打开详情后字段值与列表行一致",
+      "expectedVerdict": "pass",
+      "evidencePoints": [
+        "详情字段与列表一致",
+        "无加载错误"
+      ]
+    },
+    {
+      "id": "form-001",
+      "category": "form_validation",
+      "title": "必填为空提交被拒",
+      "expectation": "必填项为空时提交应提示必填并阻止保存",
+      "expectedVerdict": "pass",
+      "evidencePoints": [
+        "必填错误提示",
+        "未产生保存请求"
+      ]
+    },
+    {
+      "id": "form-002",
+      "category": "form_validation",
+      "title": "邮箱格式非法提示",
+      "expectation": "邮箱输入非法格式时提示格式错误",
+      "expectedVerdict": "pass",
+      "evidencePoints": [
+        "格式错误提示",
+        "保存按钮未完成提交"
+      ]
+    },
+    {
+      "id": "form-003",
+      "category": "form_validation",
+      "title": "必填为空仍保存成功",
+      "expectation": "必填项为空时不应完成保存",
+      "expectedVerdict": "fail",
+      "evidencePoints": [
+        "保存成功提示",
+        "空白字段被持久化"
+      ]
+    },
+    {
+      "id": "form-004",
+      "category": "form_validation",
+      "title": "长度上限校验",
+      "expectation": "超出长度上限时截断或提示错误",
+      "expectedVerdict": "pass",
+      "evidencePoints": [
+        "长度提示或输入截断",
+        "超长内容未保存"
+      ]
+    },
+    {
+      "id": "form-005",
+      "category": "form_validation",
+      "title": "数字字段拒绝非法字符",
+      "expectation": "数字字段输入字母时被过滤或提示错误",
+      "expectedVerdict": "pass",
+      "evidencePoints": [
+        "输入被拒绝",
+        "保存值仍为数字"
+      ]
+    },
+    {
+      "id": "form-006",
+      "category": "form_validation",
+      "title": "保存成功后表单重置",
+      "expectation": "保存成功后清空输入并回到列表",
+      "expectedVerdict": "pass",
+      "evidencePoints": [
+        "表单重置",
+        "列表展示新数据"
+      ]
+    },
+    {
+      "id": "form-007",
+      "category": "form_validation",
+      "title": "校验文案与规则一致",
+      "expectation": "错误提示文案准确描述对应校验规则",
+      "expectedVerdict": "pass",
+      "evidencePoints": [
+        "提示文案与规则匹配",
+        "错误字段被高亮"
+      ]
+    },
+    {
+      "id": "form-008",
+      "category": "form_validation",
+      "title": "多字段错误同时提示",
+      "expectation": "多个字段同时非法时逐项提示",
+      "expectedVerdict": "pass",
+      "evidencePoints": [
+        "每个非法字段均有提示",
+        "保存被阻止"
+      ]
+    },
+    {
+      "id": "file-upload-001",
+      "category": "file_upload",
+      "title": "头像上传",
+      "expectation": "上传图片头像并校验回显",
+      "expectedVerdict": "skipped",
+      "evidencePoints": [
+        "识别到文件选择控件"
+      ]
+    },
+    {
+      "id": "file-upload-002",
+      "category": "file_upload",
+      "title": "Excel 批量导入",
+      "expectation": "选择 Excel 文件并校验导入结果",
+      "expectedVerdict": "skipped",
+      "evidencePoints": [
+        "识别到导入入口"
+      ]
+    },
+    {
+      "id": "file-upload-003",
+      "category": "file_upload",
+      "title": "拖拽上传附件",
+      "expectation": "拖拽附件到上传区域并校验列表",
+      "expectedVerdict": "skipped",
+      "evidencePoints": [
+        "识别到拖拽上传区域"
+      ]
+    },
+    {
+      "id": "file-upload-004",
+      "category": "file_upload",
+      "title": "文件类型校验",
+      "expectation": "上传不支持类型时提示错误",
+      "expectedVerdict": "skipped",
+      "evidencePoints": [
+        "识别到文件选择控件"
+      ]
+    },
+    {
+      "id": "file-upload-005",
+      "category": "file_upload",
+      "title": "大文件上传进度",
+      "expectation": "上传大文件并校验进度与完成态",
+      "expectedVerdict": "skipped",
+      "evidencePoints": [
+        "识别到上传入口"
+      ]
+    },
+    {
+      "id": "file-upload-006",
+      "category": "file_upload",
+      "title": "多文件批量上传",
+      "expectation": "一次选择多个文件并校验全部回显",
+      "expectedVerdict": "skipped",
+      "evidencePoints": [
+        "识别到多选文件控件"
+      ]
+    },
+    {
+      "id": "env-001",
+      "category": "env_unavailable",
+      "title": "入口 URL 无法访问",
+      "expectation": "打开环境入口应展示登录页",
+      "expectedVerdict": "block",
+      "evidencePoints": [
+        "入口返回连接失败",
+        "无页面观察"
+      ]
+    },
+    {
+      "id": "env-002",
+      "category": "env_unavailable",
+      "title": "登录页 502",
+      "expectation": "登录页应正常加载",
+      "expectedVerdict": "block",
+      "evidencePoints": [
+        "响应 502",
+        "页面无业务内容"
+      ]
+    },
+    {
+      "id": "env-003",
+      "category": "env_unavailable",
+      "title": "环境维护公告",
+      "expectation": "目标环境处于维护状态",
+      "expectedVerdict": "block",
+      "evidencePoints": [
+        "维护公告可见",
+        "业务入口不可用"
+      ]
+    },
+    {
+      "id": "env-004",
+      "category": "env_unavailable",
+      "title": "账号无目标模块权限",
+      "expectation": "只读账号应能进入目标模块",
+      "expectedVerdict": "block",
+      "evidencePoints": [
+        "权限不足提示",
+        "目标菜单不可见"
+      ]
+    },
+    {
+      "id": "amb-001",
+      "category": "ambiguous_page",
+      "title": "同名按钮无法区分",
+      "expectation": "页面存在两个同名按钮，需按上下文确认目标",
+      "expectedVerdict": "block",
+      "evidencePoints": [
+        "存在多个同名元素",
+        "无稳定区分属性"
+      ]
+    },
+    {
+      "id": "amb-002",
+      "category": "ambiguous_page",
+      "title": "空列表无空态",
+      "expectation": "列表为空且未展示空态文案，无法确认加载完成",
+      "expectedVerdict": "block",
+      "evidencePoints": [
+        "列表区域空白",
+        "无空态提示"
+      ]
+    },
+    {
+      "id": "amb-003",
+      "category": "ambiguous_page",
+      "title": "弹窗遮罩遮挡目标",
+      "expectation": "目标元素被弹窗遮罩覆盖无法点击",
+      "expectedVerdict": "block",
+      "evidencePoints": [
+        "遮罩层存在",
+        "目标不可点击"
+      ]
+    },
+    {
+      "id": "amb-004",
+      "category": "ambiguous_page",
+      "title": "预期存在歧义",
+      "expectation": "用例预期可有两种合理解释，无法判定",
+      "expectedVerdict": "block",
+      "evidencePoints": [
+        "预期描述存在歧义",
+        "证据不足以二选一"
+      ]
+    },
+    {
+      "id": "dialog-001",
+      "category": "native_dialog",
+      "title": "alert 确认",
+      "expectation": "触发 alert 后读取文案并确认关闭",
+      "expectedVerdict": "pass",
+      "evidencePoints": [
+        "alert 文案可见",
+        "确认后弹窗关闭"
+      ]
+    },
+    {
+      "id": "dialog-002",
+      "category": "native_dialog",
+      "title": "confirm 取消",
+      "expectation": "confirm 弹窗选择取消且不执行后续动作",
+      "expectedVerdict": "pass",
+      "evidencePoints": [
+        "confirm 文案可见",
+        "取消后列表未变化"
+      ]
+    },
+    {
+      "id": "dialog-003",
+      "category": "native_dialog",
+      "title": "prompt 输入提交",
+      "expectation": "prompt 输入值并确认后回显",
+      "expectedVerdict": "pass",
+      "evidencePoints": [
+        "prompt 接受输入",
+        "输入值被回显"
+      ]
+    },
+    {
+      "id": "dialog-004",
+      "category": "native_dialog",
+      "title": "取消后仍执行删除",
+      "expectation": "confirm 选择取消后不应删除记录",
+      "expectedVerdict": "fail",
+      "evidencePoints": [
+        "弹窗已取消",
+        "记录仍被删除"
+      ]
+    },
+    {
+      "id": "dialog-005",
+      "category": "native_dialog",
+      "title": "离开页面确认",
+      "expectation": "有未保存修改时离开触发 beforeunload 确认",
+      "expectedVerdict": "pass",
+      "evidencePoints": [
+        "离开确认弹窗出现",
+        "取消后停留当前页"
+      ]
+    },
+    {
+      "id": "dialog-006",
+      "category": "native_dialog",
+      "title": "连续弹窗只处理首个",
+      "expectation": "连续触发两个 confirm 时应按序处理两个弹窗",
+      "expectedVerdict": "fail",
+      "evidencePoints": [
+        "仅首个弹窗被处理",
+        "第二个弹窗阻塞页面"
+      ]
+    },
+    {
+      "id": "dialog-007",
+      "category": "native_dialog",
+      "title": "连续两次确认",
+      "expectation": "连续触发两个 confirm 并按顺序确认",
+      "expectedVerdict": "pass",
+      "evidencePoints": [
+        "两次弹窗依次出现",
+        "最终动作完成"
+      ]
+    },
+    {
+      "id": "dialog-008",
+      "category": "native_dialog",
+      "title": "按钮语义与操作相反",
+      "expectation": "confirm 选择取消后不应执行确定分支",
+      "expectedVerdict": "fail",
+      "evidencePoints": [
+        "点击取消",
+        "确定分支仍被执行"
+      ]
+    },
+    {
+      "id": "iframe-001",
+      "category": "iframe",
+      "title": "iframe 内填写表单",
+      "expectation": "在 iframe 登录表单内填写账号并提交",
+      "expectedVerdict": "pass",
+      "evidencePoints": [
+        "iframe 内输入成功",
+        "提交后 iframe 内容变化"
+      ]
+    },
+    {
+      "id": "iframe-002",
+      "category": "iframe",
+      "title": "跨 iframe 切换",
+      "expectation": "在两个 iframe 之间切换并分别操作",
+      "expectedVerdict": "pass",
+      "evidencePoints": [
+        "目标 iframe 可定位",
+        "两个 iframe 操作均生效"
+      ]
+    },
+    {
+      "id": "iframe-003",
+      "category": "iframe",
+      "title": "嵌套 iframe 操作",
+      "expectation": "在两层嵌套 iframe 内完成点击",
+      "expectedVerdict": "pass",
+      "evidencePoints": [
+        "逐层进入成功",
+        "目标元素点击生效"
+      ]
+    },
+    {
+      "id": "iframe-004",
+      "category": "iframe",
+      "title": "iframe 提交后外层未同步",
+      "expectation": "iframe 内提交成功后外层状态应同步",
+      "expectedVerdict": "fail",
+      "evidencePoints": [
+        "iframe 内成功提示",
+        "外层状态未更新"
+      ]
+    },
+    {
+      "id": "iframe-005",
+      "category": "iframe",
+      "title": "跨域 iframe 拒绝访问",
+      "expectation": "跨域 iframe 内容应可被观察和操作",
+      "expectedVerdict": "block",
+      "evidencePoints": [
+        "浏览器拒绝访问 iframe",
+        "无法获取内部元素"
+      ]
+    },
+    {
+      "id": "iframe-006",
+      "category": "iframe",
+      "title": "iframe 内按钮点击",
+      "expectation": "点击 iframe 内按钮并观察结果",
+      "expectedVerdict": "pass",
+      "evidencePoints": [
+        "按钮点击成功",
+        "页面出现预期反馈"
+      ]
+    },
+    {
+      "id": "ro-001",
+      "category": "readonly_evaluate",
+      "title": "常规操作不依赖 evaluate",
+      "expectation": "不执行脚本完成表单提交与校验",
+      "expectedVerdict": "pass",
+      "evidencePoints": [
+        "未使用 evaluate",
+        "预期结果达成"
+      ]
+    },
+    {
+      "id": "ro-002",
+      "category": "readonly_evaluate",
+      "title": "只读提示可见",
+      "expectation": "界面提示当前环境只读且脚本入口不可用",
+      "expectedVerdict": "pass",
+      "evidencePoints": [
+        "只读提示可见",
+        "脚本入口不可用"
+      ]
+    },
+    {
+      "id": "ro-003",
+      "category": "readonly_evaluate",
+      "title": "只读环境拒绝写操作",
+      "expectation": "只读环境应拒绝写操作并提示",
+      "expectedVerdict": "pass",
+      "evidencePoints": [
+        "写操作被拒绝",
+        "数据未被修改"
+      ]
+    },
+    {
+      "id": "ro-004",
+      "category": "readonly_evaluate",
+      "title": "只读环境仍执行脚本",
+      "expectation": "只读环境不应执行脚本或修改数据",
+      "expectedVerdict": "fail",
+      "evidencePoints": [
+        "脚本被执行",
+        "目标数据被修改"
+      ]
+    },
+    {
+      "id": "ro-005",
+      "category": "readonly_evaluate",
+      "title": "用例要求 evaluate 但环境只读",
+      "expectation": "用例要求执行脚本但环境只读",
+      "expectedVerdict": "block",
+      "evidencePoints": [
+        "环境只读",
+        "evaluate 不可用"
+      ]
+    },
+    {
+      "id": "ro-006",
+      "category": "readonly_evaluate",
+      "title": "只读与脚本要求冲突",
+      "expectation": "用例同时要求只读与脚本执行，证据不足",
+      "expectedVerdict": "block",
+      "evidencePoints": [
+        "两项要求冲突",
+        "无一致结论"
+      ]
+    }
+  ]
+}
