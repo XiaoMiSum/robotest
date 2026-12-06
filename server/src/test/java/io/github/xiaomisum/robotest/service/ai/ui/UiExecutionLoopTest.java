@@ -11,6 +11,7 @@ import io.github.xiaomisum.robotest.service.ai.task.core.BudgetGuard;
 import io.github.xiaomisum.robotest.service.ai.task.core.ExecutionControl;
 import io.github.xiaomisum.robotest.service.ai.task.core.ExecutionLifecycle;
 import io.github.xiaomisum.robotest.service.ai.task.core.TraceRecorder;
+import io.github.xiaomisum.robotest.service.websocket.runner.RunnerActionResult;
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerBatchSessions;
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerInstanceService;
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerObserveResult;
@@ -49,6 +50,7 @@ class UiExecutionLoopTest {
     @Mock private UiActionLogRecorder actionLogs;
     @Mock private BudgetGuard budgetGuard;
     @Mock private UiScreenshotCleanupService screenshotCleanup;
+    @Mock private UiPresetCredentials caseCredentials;
     @InjectMocks private UiExecutionLoop loop;
 
     private AiTask task;
@@ -126,6 +128,53 @@ class UiExecutionLoopTest {
         verify(sessions).end(task.getId(), "done");
         verify(instances).release("runner", task.getId());
         verify(screenshotCleanup).scheduleForExecution(task.getProjectId(), execution.getId());
+    }
+
+    @Test
+    void fillPlaceholderGrantsCaseScopedCredentialsAndClearsAfterCase() throws Exception {
+        UUID environmentId = UUID.randomUUID();
+        Map<String, Object> input = input(UUID.randomUUID(), environmentId, List.of(caseNode(nodeId, "登录用例", "首页可见")));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> frozen = (Map<String, Object>) input.get("frozen");
+        frozen.put("environment", Map.of("id", environmentId.toString(),
+                "entryUrls", List.of(Map.of("name", "Web端", "url", "https://example.test/login")),
+                "dataState", "已初始化", "tips", "注意只读",
+                "accounts", List.of(Map.of("alias", "admin", "role", "管理员")),
+                "execParams", Map.of("readOnly", true)));
+        task.setInput(input);
+        when(caseCredentials.grant(any(), any(), anySet(), any())).thenReturn(Map.of(
+                "expiresAt", Instant.now().plusSeconds(300).toString(),
+                "credentials", Map.of("admin", "secret")));
+        when(decisions.call(eq(task), eq(execution), eq(model), eq(UiStepDecisionClient.DECISION_SCENE),
+                anyMap(), anyString(), isNull(), isNull(), any(ExecutionControl.class)))
+                .thenReturn("{\"action\":\"fill\",\"params\":{\"refHint\":\"placeholder=密码\",\"value\":\"{{admin}}\"}}",
+                        "{\"stepDone\":true}");
+        when(sessions.executeAction(eq(dispatch), eq(task.getId()), anyLong(), eq("fill"), anyMap(), any()))
+                .thenReturn(new RunnerActionResult(1L, true, null, false, Map.of("title", "首页"), null));
+        when(decisions.verdictVariables(anyString(), anyString(), anyString()))
+                .thenAnswer(invocation -> Map.of("caseContext", invocation.getArgument(0),
+                        "evidence", invocation.getArgument(1), "hints", invocation.getArgument(2)));
+        when(decisions.call(eq(task), eq(execution), eq(model), eq(UiStepDecisionClient.VERDICT_SCENE),
+                anyMap(), anyString(), isNull(), isNull(), any(ExecutionControl.class)))
+                .thenReturn("""
+                        {"verdict":"pass","items":[{"expectation":"首页可见","met":true,
+                        "evidence":{"observationSeq":1,"screenshotRef":"b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3"}}]}
+                        """);
+        when(sessions.observe(eq(dispatch), eq(task.getId()), any(UUID.class), eq("verify"), any()))
+                .thenAnswer(invocation -> new RunnerObserveResult(invocation.getArgument(2),
+                        Map.of("title", "首页"), "b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3"));
+
+        loop.run(task, execution.getId(), dispatch, Instant.now().plusSeconds(300));
+
+        verify(sessions).grantCaseCredentials(eq(dispatch), eq(task.getId()), eq(nodeId.toString()),
+                any(), eq(Map.of("admin", "secret")));
+        verify(sessions).grantCaseCredentials(eq(dispatch), eq(task.getId()), eq(nodeId.toString()),
+                any(), eq(Map.of()));
+        verify(decisions, atLeastOnce()).decisionVariables(
+                argThat(context -> context.contains("https://example.test/login")
+                        && context.contains("已初始化") && context.contains("注意只读")
+                        && context.contains("{{admin}}")),
+                anyString(), anyString(), anyString(), any());
     }
 
     @Test

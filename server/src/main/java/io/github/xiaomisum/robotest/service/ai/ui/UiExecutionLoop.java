@@ -21,6 +21,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import xyz.migoo.framework.common.util.JsonUtils;
 
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
@@ -29,9 +30,13 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Deque;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * WP-5.2 独立步进主循环：冻结用例 → 单步决策 → Runner 动作 → 验证取证 → 证据判定 → 回写。
@@ -48,6 +53,7 @@ public class UiExecutionLoop {
     private static final long MAX_BATCH_MILLIS = 4L * 60 * 60 * 1000;
     private static final Duration ACTION_WAIT = Duration.ofSeconds(30);
     private static final Duration OBSERVE_WAIT = Duration.ofSeconds(30);
+    private static final Pattern CREDENTIAL_PLACEHOLDER = Pattern.compile("\\{\\{([^{}]{1,100})\\}\\}");
     private static final String REPAIR_HINT = "仅输出一个 JSON 对象，不要解释、不要代码块。";
     private static final String VERDICT_REPAIR_HINT =
             "仅输出一个 JSON 对象，verdict 取 pass/fail/block/skipped，items 逐项引用本次观察序号。";
@@ -74,6 +80,8 @@ public class UiExecutionLoop {
     private BudgetGuard budgetGuard;
     @Resource
     private UiScreenshotCleanupService screenshotCleanup;
+    @Resource
+    private UiPresetCredentials caseCredentials;
 
     public void run(AiTask task, UUID executionId, RunnerInstanceService.DispatchResult dispatch, Instant deadline) {
         AiTaskExecution execution = executionMapper.selectById(executionId);
@@ -163,6 +171,21 @@ public class UiExecutionLoop {
                            int caseSort, ExecutionControl control, int[] actions, Instant deadline, long started)
             throws CaseBlockSignal {
         UUID nodeId = parseUuid(caseNode.get("nodeId"));
+        Set<String> grantedAliases = new LinkedHashSet<>();
+        try {
+            return runCaseInner(task, execution, model, dispatch, frozen, config, input, caseNode, nodeId,
+                    caseSort, control, actions, deadline, started, grantedAliases);
+        } finally {
+            revokeCaseCredentials(task, execution, dispatch, nodeId, grantedAliases);
+        }
+    }
+
+    private String runCaseInner(AiTask task, AiTaskExecution execution, AiModelConfig model,
+                           RunnerInstanceService.DispatchResult dispatch, Map<?, ?> frozen,
+                           UiActionPolicy.Config config, UiExecutionInput input, Map<String, Object> caseNode,
+                           UUID nodeId, int caseSort, ExecutionControl control, int[] actions, Instant deadline,
+                           long started, Set<String> grantedAliases)
+            throws CaseBlockSignal {
         UUID planId = parseUuid(frozen.get("planId"));
         String caseContext = buildCaseContext(frozen, caseNode);
         List<Map<String, Object>> children = children(caseNode);
@@ -214,6 +237,8 @@ public class UiExecutionLoop {
                 }
                 actions[0]++;
                 long budgetSeq = actions[0];
+                ensureCaseCredentials(task, execution, dispatch, frozen, nodeId, decision.action(), params,
+                        grantedAliases, deadline);
                 RunnerActionResult result;
                 try {
                     result = sessions.executeAction(dispatch, task.getId(), budgetSeq, decision.action(), params,
@@ -506,15 +531,23 @@ public class UiExecutionLoop {
     }
 
     private static List<Map<String, Object>> syntheticSteps(List<String> expectations) {
-        List<Map<String, Object>> steps = new ArrayList<>(expectations.size());
-        for (int i = 0; i < expectations.size(); i++) {
-            steps.add(Map.of("title", "验证：" + expectations.get(i)));
+        // 需求 3.3/3.4：无步骤用例拆解至多 10 步，超出部分并入第 10 步以免单用例步骤膨胀。
+        int size = Math.min(expectations.size(), 10);
+        List<Map<String, Object>> steps = new ArrayList<>(size);
+        for (int i = 0; i < size; i++) {
+            String title = "验证：" + expectations.get(i);
+            if (i == size - 1 && expectations.size() > size) {
+                List<String> rest = expectations.subList(i, expectations.size());
+                title = "验证：" + String.join("、", rest);
+            }
+            steps.add(Map.of("title", title));
         }
         return steps;
     }
 
     private static String buildCaseContext(Map<?, ?> frozen, Map<String, Object> caseNode) {
         StringBuilder text = new StringBuilder();
+        appendEnvironment(text, frozen);
         text.append("# 用例：").append(clip(String.valueOf(caseNode.getOrDefault("title", "")), 300)).append('\n');
         String modulePath = modulePath(frozen, caseNode);
         if (!modulePath.isBlank()) {
@@ -525,6 +558,145 @@ public class UiExecutionLoop {
         appendTitles(text, "步骤", titlesOf(children, Constants.NodeType.STEP));
         appendTitles(text, "必要预期", titlesOf(children, Constants.NodeType.EXPECTED));
         return clip(text.toString(), 16 * 1024);
+    }
+
+    /**
+     * 按用例最小化授予凭据：只在模型确实使用 {{别名}} 占位符时下发，并累计到当前用例的授权集合。
+     * 明文仅经 Runner 帧传递，不进轨迹、日志或冻结结构。
+     */
+    private void ensureCaseCredentials(AiTask task, AiTaskExecution execution,
+                                       RunnerInstanceService.DispatchResult dispatch, Map<?, ?> frozen, UUID nodeId,
+                                       String action, Map<String, Object> params, Set<String> grantedAliases,
+                                       Instant deadline) throws CaseBlockSignal {
+        if (!"fill".equals(action) || !(params.get("value") instanceof String value)) {
+            return;
+        }
+        Set<String> needed = new LinkedHashSet<>();
+        Matcher matcher = CREDENTIAL_PLACEHOLDER.matcher(value);
+        while (matcher.find()) {
+            String alias = matcher.group(1).trim();
+            if (!alias.isEmpty()) {
+                needed.add(alias);
+            }
+        }
+        if (needed.isEmpty()) {
+            return;
+        }
+        if (!accountAliases(frozen).containsAll(needed)) {
+            throw new CaseBlockSignal("unknown_credential_alias");
+        }
+        if (grantedAliases.containsAll(needed)) {
+            return;
+        }
+        if (!(frozen.get("environment") instanceof Map<?, ?> env)
+                || !(env.get("id") instanceof String environmentId)) {
+            throw new CaseBlockSignal("credential_unavailable");
+        }
+        Set<String> union = new LinkedHashSet<>(grantedAliases);
+        union.addAll(needed);
+        Map<String, Object> grant;
+        try {
+            grant = caseCredentials.grant(task.getProjectId(), UUID.fromString(environmentId), union, deadline);
+        } catch (UiPresetCredentials.Unavailable | IllegalArgumentException e) {
+            throw new CaseBlockSignal("credential_unavailable");
+        }
+        if (!(grant.get("expiresAt") instanceof String expiresAt)
+                || !(grant.get("credentials") instanceof Map<?, ?> secrets)) {
+            throw new CaseBlockSignal("credential_unavailable");
+        }
+        Map<String, String> plain = new LinkedHashMap<>();
+        secrets.forEach((alias, secret) -> {
+            if (alias instanceof String key && secret instanceof String text) {
+                plain.put(key, text);
+            }
+        });
+        try {
+            sessions.grantCaseCredentials(dispatch, task.getId(), nodeId == null ? "" : nodeId.toString(),
+                    Instant.parse(expiresAt), plain);
+        } catch (IOException | RuntimeException e) {
+            throw new CaseBlockSignal("credential_grant_failed");
+        }
+        grantedAliases.clear();
+        grantedAliases.addAll(union);
+        credentialEvent(execution.getId(), nodeId, "authorized", union.size());
+    }
+
+    private void revokeCaseCredentials(AiTask task, AiTaskExecution execution,
+                                       RunnerInstanceService.DispatchResult dispatch, UUID nodeId,
+                                       Set<String> grantedAliases) {
+        if (grantedAliases.isEmpty() || nodeId == null) {
+            return;
+        }
+        try {
+            sessions.grantCaseCredentials(dispatch, task.getId(), nodeId.toString(),
+                    Instant.now().plusSeconds(60), Map.of());
+            credentialEvent(execution.getId(), nodeId, "closed", grantedAliases.size());
+        } catch (IOException | RuntimeException ignored) {
+            // 清理失败不改变用例终态；Runner 到期与批次结束仍会清零。
+        }
+    }
+
+    private void credentialEvent(UUID executionId, UUID nodeId, String event, int accountCount) {
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("kind", "ui_credential_scope");
+        detail.put("event", event);
+        if (nodeId != null) {
+            detail.put("caseId", nodeId.toString());
+        }
+        detail.put("accountCount", accountCount);
+        traces.recordIfActive(executionId, Constants.AiTraceEventType.STATUS_CHANGE, "凭据按用例授权范围", detail);
+    }
+
+    private static Set<String> accountAliases(Map<?, ?> frozen) {
+        if (!(frozen.get("environment") instanceof Map<?, ?> env)
+                || !(env.get("accounts") instanceof List<?> accounts)) {
+            return Set.of();
+        }
+        Set<String> aliases = new LinkedHashSet<>();
+        for (Object raw : accounts) {
+            if (raw instanceof Map<?, ?> account && account.get("alias") instanceof String alias && !alias.isBlank()) {
+                aliases.add(alias);
+            }
+        }
+        return aliases;
+    }
+
+    /** 环境内容按冻结结构拼装：入口供导航、提示供决策、账号仅暴露别名/角色与占位符。 */
+    private static void appendEnvironment(StringBuilder text, Map<?, ?> frozen) {
+        if (!(frozen.get("environment") instanceof Map<?, ?> env)) {
+            return;
+        }
+        text.append("# 环境：").append(clip(string(env, "name", ""), 200)).append('\n');
+        if (env.get("entryUrls") instanceof List<?> entries && !entries.isEmpty()) {
+            text.append("## 入口\n");
+            for (Object raw : entries) {
+                if (raw instanceof Map<?, ?> entry) {
+                    text.append("- ").append(clip(string(entry, "name", ""), 100))
+                            .append("：").append(clip(string(entry, "url", ""), 500))
+                            .append('\n');
+                }
+            }
+        }
+        String dataState = env.get("dataState") == null ? "" : String.valueOf(env.get("dataState"));
+        if (!dataState.isBlank()) {
+            text.append("## 已知数据状态\n- ").append(clip(dataState, 1000)).append('\n');
+        }
+        String tips = env.get("tips") == null ? "" : String.valueOf(env.get("tips"));
+        if (!tips.isBlank()) {
+            text.append("## 操作提示 / 已知问题\n- ").append(clip(tips, 1000)).append('\n');
+        }
+        if (env.get("accounts") instanceof List<?> accounts && !accounts.isEmpty()) {
+            text.append("## 可用账号（密码一律使用占位符，禁止输出明文）\n");
+            for (Object raw : accounts) {
+                if (raw instanceof Map<?, ?> account) {
+                    String alias = string(account, "alias", "");
+                    String role = string(account, "role", "");
+                    text.append("- 别名 ").append(clip(alias, 100))
+                            .append(role.isBlank() ? "" : "（角色：" + clip(role, 100) + "）")
+                            .append("，密码占位符 {{").append(clip(alias, 100)).append("}}\n");
+                }
+            }
+        }
     }
 
     private static void appendTitles(StringBuilder target, String heading, List<String> titles) {
@@ -575,7 +747,17 @@ public class UiExecutionLoop {
         if (observation == null || observation.isEmpty()) {
             return "（无最新观察）";
         }
-        return clip(JsonUtils.toJsonString(observation), 4000);
+        String json = JsonUtils.toJsonString(observation);
+        if (json.length() <= 4000) {
+            return json;
+        }
+        // 截断必须显式告知模型，避免把省略号当作页面真实内容参与判定。
+        return json.substring(0, 4000) + "…（观察已截断，仅展示前 4000 字符，必要时重新观察或缩小范围）";
+    }
+
+    private static String string(Map<?, ?> source, String key, String fallback) {
+        Object value = source.get(key);
+        return value == null ? fallback : String.valueOf(value);
     }
 
     private static String clip(String value, int max) {

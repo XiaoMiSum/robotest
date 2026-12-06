@@ -98,6 +98,42 @@ class UiExecutionSupportTest {
     }
 
     @Test
+    void freezeCarriesEnvironmentPriorWithoutCredentials() {
+        FtEnvironment.EntryUrl entryUrl = new FtEnvironment.EntryUrl();
+        entryUrl.setName("Web端");
+        entryUrl.setUrl("https://example.test/login");
+        FtEnvironment.Account account = new FtEnvironment.Account();
+        account.setAlias("admin");
+        account.setRole("管理员");
+        account.setUsername("root");
+        account.setPassword("cipher");
+        FtEnvironment environment = new FtEnvironment();
+        environment.setId(ENV_ID);
+        environment.setName("staging");
+        environment.setEntryUrls(List.of(entryUrl));
+        environment.setAccounts(List.of(account));
+        environment.setDataState("已初始化基础数据");
+        environment.setTips("不要在正式环境执行");
+        when(environmentMapper.findByProjectIdAndId(PROJECT_ID, ENV_ID)).thenReturn(environment);
+        when(revisionCalculator.calculate(any(), any())).thenReturn("rev");
+        when(uiExecutionPresets.freeze(environment)).thenReturn(Map.of());
+        when(modelMapper.selectById(MODEL_ID)).thenReturn(model(true));
+
+        UiExecutionSupport.Validated validated = support.validate(input(MODEL_ID.toString()), PROJECT_ID);
+        Map<String, Object> frozen = (Map<String, Object>) support.freeze(validated, Map.of()).get("frozen");
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> env = (Map<String, Object>) frozen.get("environment");
+        assertEquals("staging", env.get("name"));
+        assertEquals(List.of(Map.of("name", "Web端", "url", "https://example.test/login")), env.get("entryUrls"));
+        assertEquals("已初始化基础数据", env.get("dataState"));
+        assertEquals("不要在正式环境执行", env.get("tips"));
+        assertEquals(List.of(Map.of("alias", "admin", "role", "管理员")), env.get("accounts"));
+        assertEquals(false, env.toString().contains("cipher"));
+        assertEquals(false, env.toString().contains("root"));
+    }
+
+    @Test
     void unavailableSelectedModel_isRejectedWithModelUnavailable() {
         AiModelConfig disabled = model(false);
         disabled.setEnabled(false);

@@ -96,6 +96,32 @@ class RunnerBatchSessionsTest {
     }
 
     @Test
+    void caseCredentialsAreSentOnlyForCurrentLockedSession() throws Exception {
+        doAnswer(call -> {
+            var frame = RunnerProtocol.parse(call.<TextMessage>getArgument(0).getPayload());
+            if ("session.start".equals(frame.type())) {
+                assertTrue(replies.accept("runner", "selected", ready(frame.payload().get("sessionId").asText())));
+            }
+            return null;
+        }).when(socket).sendMessage(any(TextMessage.class));
+        assertTrue(start());
+        var dispatch = new RunnerInstanceService.DispatchResult("runner", "desktop-hosted", owner,
+                lease.getLeaseExpiresAt(), "selected");
+
+        sessions.grantCaseCredentials(dispatch, taskId, "case-1", Instant.now().plusSeconds(60),
+                Map.of("admin", "secret"));
+
+        var captor = org.mockito.ArgumentCaptor.forClass(TextMessage.class);
+        verify(socket, org.mockito.Mockito.atLeast(2)).sendMessage(captor.capture());
+        var frame = RunnerProtocol.parse(captor.getValue().getPayload());
+        assertEquals("credential.grant", frame.type());
+        assertEquals("case-1", frame.payload().get("caseId").asText());
+        assertEquals("secret", frame.payload().path("credentials").path("admin").asText());
+        assertThrows(IllegalArgumentException.class, () -> sessions.grantCaseCredentials(dispatch, taskId,
+                " ", Instant.now().plusSeconds(60), Map.of()));
+    }
+
+    @Test
     void malformedPresetResultCannotAdvanceExecution() {
         var payload = RunnerProtocol.parse(RunnerProtocol.frame("initial_actions.result", Map.of(
                 "ok", true, "stepResults", List.of(Map.of("stepIndex", 1, "ok", true))))).payload();

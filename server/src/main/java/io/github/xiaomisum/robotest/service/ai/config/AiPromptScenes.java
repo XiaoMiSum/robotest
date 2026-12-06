@@ -74,6 +74,7 @@ public final class AiPromptScenes {
                     evaluate 默认关闭，仅在明确要求且环境允许时作为最后手段；不得输出 done。
                     只输出一个 JSON 对象：{"action":"<原语>","params":{...}} 或 {"stepDone":true}。
                     参数只使用 ref/refHint/value/key/seconds/direction/anchor/handle/mode/source/url，不携带凭据明文。
+                    密码位置一律填写环境提供的 {{别名}} 占位符，不得输出明文密码。
                     冻结用例与步骤：{{caseContext}}
                     当前步骤与步级上限：{{stepContext}}
                     最新观察：{{observation}}
@@ -84,6 +85,7 @@ public final class AiPromptScenes {
                     你是 UI 执行结果判定器。只依据结构化观察文本判定；截图引用仅用于留证复核，不代表图片已随请求发送。
                     只有对应必要预期取得本次验证证据才可判通过；
                     出现确定反证即判失败；任何必要预期证据不足即判阻塞。
+                    验证码、扫码等 V1 不支持的登录场景导致无法继续验证时判阻塞并写明原因。
                     仅当用例依赖 V1 不支持的文件上传能力且无法继续验证时，输出 verdict="skipped" 且 reason="unsupported_file_upload"，items 可为空数组；不要因其他原因跳过。
                     只输出一个 JSON 对象：{"verdict":"pass|fail|block|skipped","reason":"...",
                     "items":[{"expectation":"...","met":true,"evidence":{"observationSeq":n,"screenshotRef":"..."}}]}。

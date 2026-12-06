@@ -132,6 +132,24 @@ public class RunnerBatchSessions {
                 "execParams", params, "budgetSeq", 0);
     }
 
+    /**
+     * 按用例最小化授予凭据；credentials 为空表示清除当前用例映射。帧不落日志、不等回执，
+     * Runner 在下一用例授权或批次结束时立即清零（Runner 详设 4.6）。
+     */
+    public void grantCaseCredentials(RunnerInstanceService.DispatchResult dispatch, UUID taskId, String caseId,
+                                     Instant expiresAt, Map<String, String> credentials) throws IOException {
+        if (caseId == null || caseId.isBlank() || expiresAt == null || credentials == null) {
+            throw new IllegalArgumentException("Invalid credential grant");
+        }
+        Session session = requireSession(dispatch, taskId);
+        synchronized (session.socket) {
+            requireRunnable(session);
+            session.socket.sendMessage(new TextMessage(RunnerProtocol.frame("credential.grant",
+                    Map.of("sessionId", session.id, "caseId", caseId,
+                            "expiresAt", expiresAt.toString(), "credentials", credentials))));
+        }
+    }
+
     public RunnerPresetResult executePresets(RunnerInstanceService.DispatchResult dispatch, UUID taskId,
                                              String source, List<Map<String, Object>> steps, Duration timeout)
             throws IOException, ExecutionException, InterruptedException {

@@ -102,6 +102,17 @@ public class UiExecutionSupport {
         Map<String, Object> env = new LinkedHashMap<>();
         env.put("id", environment.getId().toString());
         env.put("name", environment.getName());
+        env.put("entryUrls", environment.getEntryUrls() == null ? List.of()
+                : environment.getEntryUrls().stream().map(entry -> Map.of(
+                        "name", entry.getName() == null ? "" : entry.getName(),
+                        "url", entry.getUrl() == null ? "" : entry.getUrl())).toList());
+        env.put("dataState", environment.getDataState());
+        env.put("tips", environment.getTips());
+        // 模型上下文只含别名与角色；用户名与密码密文一律不进入冻结结构。
+        env.put("accounts", environment.getAccounts() == null ? List.of()
+                : environment.getAccounts().stream().map(account -> Map.of(
+                        "alias", account.getAlias() == null ? "" : account.getAlias(),
+                        "role", account.getRole() == null ? "" : account.getRole())).toList());
         if (environment.getExecParams() != null) {
             Map<String, Object> params = new LinkedHashMap<>();
             var source = environment.getExecParams();
