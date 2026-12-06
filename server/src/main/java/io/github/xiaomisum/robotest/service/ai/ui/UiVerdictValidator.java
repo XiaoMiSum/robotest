@@ -11,7 +11,9 @@ import java.util.regex.Pattern;
 
 final class UiVerdictValidator {
 
-    private static final Pattern OBJECT_KEY = Pattern.compile("[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*");
+    /** 截图引用是通用文件资源 UUID（详设 3.3.2），不再接受对象 key。 */
+    private static final Pattern FILE_RESOURCE_ID = Pattern.compile(
+            "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
 
     enum Verdict { PASS, FAIL, BLOCK, SKIPPED }
 
@@ -133,14 +135,6 @@ final class UiVerdictValidator {
     }
 
     private static boolean validKey(String key) {
-        if (key == null || key.length() > 500 || !OBJECT_KEY.matcher(key).matches()) {
-            return false;
-        }
-        for (String segment : key.split("/")) {
-            if (".".equals(segment) || "..".equals(segment)) {
-                return false;
-            }
-        }
-        return true;
+        return key != null && key.length() <= 500 && FILE_RESOURCE_ID.matcher(key).matches();
     }
 }

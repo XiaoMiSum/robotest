@@ -35,10 +35,10 @@ class RunnerActionResultTest {
     void observeResultRequiresMatchingRequestId() {
         UUID requestId = UUID.randomUUID();
         var payload = JsonUtils.valueToTree(Map.of("requestId", requestId.toString(),
-                "observation", Map.of("title", "验证页"), "screenshotRef", "ai-ui/a/b.png"));
+                "observation", Map.of("title", "验证页"), "screenshotRef", "b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3"));
         var result = RunnerObserveResult.parse(payload, requestId);
         assertEquals(requestId, result.requestId());
-        assertEquals("ai-ui/a/b.png", result.screenshotRef());
+        assertEquals("b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3", result.screenshotRef());
         assertThrows(IllegalArgumentException.class,
                 () -> RunnerObserveResult.parse(payload, UUID.randomUUID()));
     }

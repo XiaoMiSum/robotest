@@ -29,6 +29,7 @@ import io.github.xiaomisum.robotest.model.entity.ai.AiTaskExecution;
 import io.github.xiaomisum.robotest.model.entity.ai.AiTaskProposal;
 import io.github.xiaomisum.robotest.model.entity.ai.AiTaskTraceEvent;
 import io.github.xiaomisum.robotest.model.entity.ai.UiActionLog;
+import io.github.xiaomisum.robotest.model.entity.file.FileResource;
 import io.github.xiaomisum.robotest.repository.ai.AiRunnerInstanceMapper;
 import io.github.xiaomisum.robotest.repository.ai.AiTaskAdoptionMapper;
 import io.github.xiaomisum.robotest.repository.ai.AiTaskExecutionMapper;
@@ -36,6 +37,7 @@ import io.github.xiaomisum.robotest.repository.ai.AiTaskMapper;
 import io.github.xiaomisum.robotest.repository.ai.AiTaskProposalMapper;
 import io.github.xiaomisum.robotest.repository.ai.AiTaskTraceEventMapper;
 import io.github.xiaomisum.robotest.repository.ai.UiActionLogMapper;
+import io.github.xiaomisum.robotest.repository.file.FileResourceMapper;
 import io.github.xiaomisum.robotest.service.ai.config.AiSettingsReader;
 import io.github.xiaomisum.robotest.service.ai.task.core.BudgetGuard;
 import io.github.xiaomisum.robotest.service.ai.task.core.ExecutionLifecycle;
@@ -161,6 +163,8 @@ public class AiTaskServiceImpl implements AiTaskService {
     private UiExecutionSessionStarter uiExecutionSessionStarter;
     @Resource
     private RunnerBatchSessions runnerBatchSessions;
+    @Resource
+    private FileResourceMapper fileResourceMapper;
     @Resource
     private S3StorageService storageService;
 
@@ -530,15 +534,35 @@ public class AiTaskServiceImpl implements AiTaskService {
     public FileAccessUrlRespDTO screenshotAccessUrl(UUID taskId, String ref, LoginUser loginUser) {
         AiTask task = requireVisible(taskId, loginUser);
         projectAccessGuard.requireProjectMember(task.getProjectId(), loginUser.getId());
+        UUID fileId = parseFileRef(ref);
         if (!Constants.AiTaskType.UI_EXECUTION.equals(task.getType())
-                || ref == null || ref.isBlank()
                 || !uiActionLogMapper.existsByTaskAndRef(task.getProjectId(), task.getId(), ref)) {
             throw ServiceExceptionUtil.get(ErrorCodeConstants.UI_SCREENSHOT_REF_INVALID);
         }
+        // 截图引用是通用文件资源 UUID：只允许换签任务提交人上传的那份文件，避免跨任务拼接待签 key。
+        FileResource file = fileResourceMapper.selectById(fileId);
+        if (file == null || (file.getUploaderId() != null && !file.getUploaderId().equals(task.getSubmittedBy()))) {
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.UI_SCREENSHOT_REF_INVALID);
+        }
         FileAccessUrlRespDTO dto = new FileAccessUrlRespDTO();
-        dto.setUrl(storageService.presign(ref));
+        dto.setUrl(storageService.presign(file.getObjectKey()));
         dto.setExpiresIn(storageService.getPresignTtlSeconds());
         return dto;
+    }
+
+    private static UUID parseFileRef(String ref) {
+        if (ref == null || ref.isBlank()) {
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.UI_SCREENSHOT_REF_INVALID);
+        }
+        try {
+            UUID id = UUID.fromString(ref);
+            if (id.toString().equals(ref)) {
+                return id;
+            }
+        } catch (IllegalArgumentException ignored) {
+            // 非文件资源 UUID 一律按无效截图引用处理，不回显输入。
+        }
+        throw ServiceExceptionUtil.get(ErrorCodeConstants.UI_SCREENSHOT_REF_INVALID);
     }
 
     // ---------- 3.6.4 终止与再次执行 ----------

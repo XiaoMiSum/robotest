@@ -23,9 +23,8 @@ class RunnerBatchSessionsTest {
     private final AiRunnerInstanceMapper instances = mock(AiRunnerInstanceMapper.class);
     private final RunnerPendingReplies replies = new RunnerPendingReplies(connections, instances);
     private final RunnerBatchTokenIssuer tokens = mock(RunnerBatchTokenIssuer.class);
-    private final RunnerScreenshotService screenshots = mock(RunnerScreenshotService.class);
     private final RunnerBatchSessions sessions = new RunnerBatchSessions(connections, replies, tokens,
-            screenshots, instances, new RunnerProperties());
+            instances, new RunnerProperties());
     private final UUID taskId = UUID.randomUUID();
     private final UUID owner = UUID.randomUUID();
     private final AiRunnerInstance lease = new AiRunnerInstance();
@@ -39,7 +38,6 @@ class RunnerBatchSessionsTest {
         lease.setLeaseExpiresAt(LocalDateTime.now().plusMinutes(2));
         when(instances.selectByRunnerId("runner")).thenReturn(lease);
         when(tokens.issue(eq("runner"), eq("selected"), eq(taskId), any(), eq(owner))).thenReturn("signed");
-        when(screenshots.issue(eq("runner"), eq("selected"), eq(taskId), any(), any())).thenReturn("grant");
     }
 
     @Test
@@ -49,6 +47,7 @@ class RunnerBatchSessionsTest {
             assertEquals("session.start", frame.type());
             assertEquals(taskId.toString(), frame.payload().get("taskId").asText());
             assertFalse(frame.payload().has("cases"));
+            assertFalse(frame.payload().has("uploadGrant"));
             assertFalse(frame.payload().path("execParams").path("allowEvaluate").asBoolean());
             var id = frame.payload().get("sessionId");
             sessions.heartbeat("runner", "selected", id);
@@ -109,7 +108,7 @@ class RunnerBatchSessionsTest {
         assertFalse(start());
         verify(socket, never()).sendMessage(any());
         verify(replacement, never()).sendMessage(any());
-        verifyNoInteractions(tokens, screenshots);
+        verifyNoInteractions(tokens);
     }
 
     @Test
@@ -138,7 +137,6 @@ class RunnerBatchSessionsTest {
 
         assertFalse(start());
         verify(socket).sendMessage(any(TextMessage.class));
-        verify(screenshots, atLeastOnce()).revoke(eq("selected"), any());
     }
 
     @Test
@@ -159,7 +157,6 @@ class RunnerBatchSessionsTest {
 
         assertFalse(start());
         verify(socket, times(2)).sendMessage(any(TextMessage.class));
-        verify(screenshots, atLeastOnce()).revoke("selected", UUID.fromString(id.get()));
         assertFalse(replies.accept("runner", "selected", ready(id.get())));
     }
 

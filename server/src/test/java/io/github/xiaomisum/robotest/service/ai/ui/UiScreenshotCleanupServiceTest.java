@@ -1,10 +1,13 @@
 package io.github.xiaomisum.robotest.service.ai.ui;
 
+import io.github.xiaomisum.robotest.framework.common.ErrorCodeConstants;
 import io.github.xiaomisum.robotest.model.entity.ai.UiActionLog;
 import io.github.xiaomisum.robotest.model.entity.ai.UiScreenshotCleanup;
+import io.github.xiaomisum.robotest.model.entity.file.FileResource;
 import io.github.xiaomisum.robotest.repository.ai.UiActionLogMapper;
 import io.github.xiaomisum.robotest.repository.ai.UiScreenshotCleanupMapper;
-import io.github.xiaomisum.robotest.service.domain.file.S3StorageService;
+import io.github.xiaomisum.robotest.repository.file.FileResourceMapper;
+import io.github.xiaomisum.robotest.service.domain.file.FileResourceService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -12,8 +15,8 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
+import xyz.migoo.framework.common.exception.ServiceExceptionUtil;
 
-import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -39,10 +42,13 @@ class UiScreenshotCleanupServiceTest {
 
     private static final UUID PROJECT_ID = UUID.randomUUID();
     private static final UUID EXECUTION_ID = UUID.randomUUID();
+    private static final UUID VERDICT_REF = UUID.randomUUID();
+    private static final UUID ACTION_REF = UUID.randomUUID();
 
     @Mock private UiScreenshotCleanupMapper cleanupMapper;
     @Mock private UiActionLogMapper actionLogMapper;
-    @Mock private S3StorageService storageService;
+    @Mock private FileResourceMapper fileResourceMapper;
+    @Mock private FileResourceService fileResourceService;
 
     private UiScreenshotCleanupService service;
 
@@ -51,18 +57,19 @@ class UiScreenshotCleanupServiceTest {
         service = new UiScreenshotCleanupService();
         ReflectionTestUtils.setField(service, "cleanupMapper", cleanupMapper);
         ReflectionTestUtils.setField(service, "actionLogMapper", actionLogMapper);
-        ReflectionTestUtils.setField(service, "storageService", storageService);
+        ReflectionTestUtils.setField(service, "fileResourceMapper", fileResourceMapper);
+        ReflectionTestUtils.setField(service, "fileResourceService", fileResourceService);
     }
 
     @Test
     void schedule_verdictRetains30Days_actionRetains7Days_andSkipsAlreadyRegistered() {
         when(actionLogMapper.selectScreenshotsByExecution(EXECUTION_ID)).thenReturn(List.of(
-                log("ai-ui/verdict.png", "verdict"),
-                log("ai-ui/action.png", "action"),
-                log("ai-ui/action.png", "action_failed"),
+                log(VERDICT_REF.toString(), "verdict"),
+                log(ACTION_REF.toString(), "action"),
+                log(ACTION_REF.toString(), "action_failed"),
                 log(" ", "action")));
-        when(cleanupMapper.existsByRef(anyString()))
-                .thenAnswer(invocation -> "ai-ui/action.png".equals(invocation.getArgument(0)));
+        when(cleanupMapper.existsByRef(any()))
+                .thenAnswer(invocation -> ACTION_REF.toString().equals(invocation.getArgument(0)));
         List<UiScreenshotCleanup> insertedRows = new ArrayList<>();
         doAnswer(invocation -> {
             insertedRows.add(invocation.getArgument(0));
@@ -73,7 +80,7 @@ class UiScreenshotCleanupServiceTest {
 
         assertEquals(1, insertedRows.size());
         UiScreenshotCleanup inserted = insertedRows.get(0);
-        assertEquals("ai-ui/verdict.png", inserted.getScreenshotRef());
+        assertEquals(VERDICT_REF.toString(), inserted.getScreenshotRef());
         assertEquals(30, inserted.getRetentionDays());
         assertEquals(PROJECT_ID, inserted.getProjectId());
         assertEquals(EXECUTION_ID, inserted.getExecutionId());
@@ -91,14 +98,14 @@ class UiScreenshotCleanupServiceTest {
     }
 
     @Test
-    void clean_dueTask_deletesObjectAndMarksSucceeded() {
-        UiScreenshotCleanup due = cleanup("ai-ui/old.png", 0);
+    void clean_dueTask_deletesFileResourceAndMarksSucceeded() {
+        UiScreenshotCleanup due = cleanup(VERDICT_REF, 0);
         when(cleanupMapper.selectDue(any(), anyInt())).thenReturn(List.of(due));
-        when(storageService.list("ai-ui/")).thenReturn(List.of());
+        when(fileResourceMapper.selectList(any())).thenReturn(List.of());
 
         service.clean();
 
-        verify(storageService).remove("ai-ui/old.png");
+        verify(fileResourceService).delete(VERDICT_REF);
         ArgumentCaptor<UiScreenshotCleanup> captor = ArgumentCaptor.forClass(UiScreenshotCleanup.class);
         verify(cleanupMapper).updateById(captor.capture());
         UiScreenshotCleanup update = captor.getValue();
@@ -108,11 +115,27 @@ class UiScreenshotCleanupServiceTest {
     }
 
     @Test
+    void clean_alreadyMissingFile_marksSucceededWithoutRetry() {
+        UiScreenshotCleanup due = cleanup(VERDICT_REF, 0);
+        when(cleanupMapper.selectDue(any(), anyInt())).thenReturn(List.of(due));
+        when(fileResourceMapper.selectList(any())).thenReturn(List.of());
+        doThrow(ServiceExceptionUtil.get(ErrorCodeConstants.FILE_NOT_FOUND))
+                .when(fileResourceService).delete(VERDICT_REF);
+
+        service.clean();
+
+        ArgumentCaptor<UiScreenshotCleanup> captor = ArgumentCaptor.forClass(UiScreenshotCleanup.class);
+        verify(cleanupMapper).updateById(captor.capture());
+        assertEquals("succeeded", captor.getValue().getStatus());
+    }
+
+    @Test
     void clean_deleteFailure_retriesWithBackoffThenMarksFailed() {
-        UiScreenshotCleanup first = cleanup("ai-ui/retry.png", 0);
+        UUID retryRef = UUID.randomUUID();
+        UiScreenshotCleanup first = cleanup(retryRef, 0);
         when(cleanupMapper.selectDue(any(), anyInt())).thenReturn(List.of(first));
-        when(storageService.list("ai-ui/")).thenReturn(List.of());
-        doThrow(new RuntimeException("io down")).when(storageService).remove("ai-ui/retry.png");
+        when(fileResourceMapper.selectList(any())).thenReturn(List.of());
+        doThrow(new RuntimeException("io down")).when(fileResourceService).delete(retryRef);
 
         service.clean();
 
@@ -124,9 +147,10 @@ class UiScreenshotCleanupServiceTest {
         assertNotNull(retry.getNextRetryAt());
         assertNotNull(retry.getLastError());
 
-        UiScreenshotCleanup last = cleanup("ai-ui/final.png", 2);
+        UUID finalRef = UUID.randomUUID();
+        UiScreenshotCleanup last = cleanup(finalRef, 2);
         when(cleanupMapper.selectDue(any(), anyInt())).thenReturn(List.of(last));
-        doThrow(new RuntimeException("io down")).when(storageService).remove("ai-ui/final.png");
+        doThrow(new RuntimeException("io down")).when(fileResourceService).delete(finalRef);
 
         service.clean();
 
@@ -139,23 +163,23 @@ class UiScreenshotCleanupServiceTest {
     }
 
     @Test
-    void cleanOrphans_onlyRemovesObjectsBeyondGraceWithoutAnyReference() {
-        Instant old = Instant.now().minusSeconds(25 * 3600L);
-        Instant fresh = Instant.now().minusSeconds(3600L);
+    void cleanOrphans_onlyRemovesUnreferencedScreenshotFiles() {
+        UUID orphan = UUID.randomUUID();
+        UUID referenced = UUID.randomUUID();
+        UUID registered = UUID.randomUUID();
         when(cleanupMapper.selectDue(any(), anyInt())).thenReturn(List.of());
-        when(cleanupMapper.existsByRef(anyString())).thenReturn(false);
-        when(storageService.list("ai-ui/")).thenReturn(List.of(
-                new S3StorageService.StoredObject("ai-ui/orphan.png", old),
-                new S3StorageService.StoredObject("ai-ui/fresh.png", fresh),
-                new S3StorageService.StoredObject("ai-ui/referenced.png", old)));
+        when(fileResourceMapper.selectList(any())).thenReturn(List.of(
+                fileResource(orphan), fileResource(referenced), fileResource(registered)));
+        when(cleanupMapper.existsByRef(anyString()))
+                .thenAnswer(invocation -> registered.toString().equals(invocation.getArgument(0)));
         when(actionLogMapper.existsByScreenshotRef(anyString()))
-                .thenAnswer(invocation -> "ai-ui/referenced.png".equals(invocation.getArgument(0)));
+                .thenAnswer(invocation -> referenced.toString().equals(invocation.getArgument(0)));
 
         service.clean();
 
-        verify(storageService).remove("ai-ui/orphan.png");
-        verify(storageService, never()).remove("ai-ui/fresh.png");
-        verify(storageService, never()).remove("ai-ui/referenced.png");
+        verify(fileResourceService).delete(orphan);
+        verify(fileResourceService, never()).delete(referenced);
+        verify(fileResourceService, never()).delete(registered);
     }
 
     private static UiActionLog log(String ref, String kind) {
@@ -165,12 +189,19 @@ class UiScreenshotCleanupServiceTest {
         return log;
     }
 
-    private static UiScreenshotCleanup cleanup(String ref, int attempts) {
+    private static UiScreenshotCleanup cleanup(UUID ref, int attempts) {
         UiScreenshotCleanup task = new UiScreenshotCleanup();
         task.setId(UUID.randomUUID());
-        task.setScreenshotRef(ref);
+        task.setScreenshotRef(ref.toString());
         task.setAttempts(attempts);
         task.setStatus("pending");
         return task;
+    }
+
+    private static FileResource fileResource(UUID id) {
+        FileResource file = new FileResource();
+        file.setId(id);
+        file.setFileName("ai-ui-screenshot.png");
+        return file;
     }
 }

@@ -2,7 +2,6 @@ package io.github.xiaomisum.robotest.framework.config;
 
 import io.github.xiaomisum.robotest.framework.interceptor.ContextHeaderInterceptor;
 import io.github.xiaomisum.robotest.framework.interceptor.WorkspaceRoleInterceptor;
-import io.github.xiaomisum.robotest.service.websocket.runner.RunnerScreenshotService;
 import jakarta.annotation.Resource;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
@@ -37,7 +36,6 @@ public class WebMvcConfig implements WebMvcConfigurer {
                         "/api/workspace/invitations/verify",
                         "/api/workspace/invitations/check-email",
                          "/api/workspace/invitations/join",
-                         RunnerScreenshotService.PATH,
                          "/ws/**",
                         "/debug/**"
                 );

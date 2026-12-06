@@ -16,7 +16,7 @@ class UiVerdictValidatorTest {
     private static final CaseScope SCOPE = new CaseScope(UUID.randomUUID(), UUID.randomUUID());
     private static final String STATUS = "状态为已保存";
     private static final String TOTAL = "总金额为 100 元";
-    private static final Evidence SCREENSHOT = new Evidence(1, "ai-ui/2026/11/29/verify.png");
+    private static final Evidence SCREENSHOT = new Evidence(1, "b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3");
     private static final RecordedObservation OBSERVATION = new RecordedObservation(SCOPE, Phase.VERIFY, SCREENSHOT);
 
     @Test
@@ -71,7 +71,7 @@ class UiVerdictValidatorTest {
     @Test
     void rejectsMismatchedReferenceAndAmbiguousSequence() {
         var model = new ModelVerdict(Verdict.PASS, List.of(new Item(STATUS, true, SCREENSHOT)));
-        var wrongKey = new RecordedObservation(SCOPE, Phase.VERIFY, new Evidence(1, "ai-ui/other.png"));
+        var wrongKey = new RecordedObservation(SCOPE, Phase.VERIFY, new Evidence(1, "0f1e2d3c-4b5a-4968-8776-655443322110"));
         var wrongSeq = new RecordedObservation(SCOPE, Phase.VERIFY, new Evidence(2, SCREENSHOT.screenshotRef()));
 
         for (var observations : List.of(List.of(wrongKey), List.of(wrongSeq), List.of(OBSERVATION, wrongKey))) {
@@ -82,8 +82,9 @@ class UiVerdictValidatorTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"https://example.test/verify.png", "file:///tmp/verify.png", "/verify.png",
-            "ai-ui/../verify.png", "ai-ui/verify.png?signature=secret", ""})
-    void rejectsInvalidObjectKeysEvenWhenTheyMatch(String key) {
+            "ai-ui/../verify.png", "ai-ui/verify.png?signature=secret", "", "b6e0f7e556b44fd096356a0a785b72a3",
+            "B6E0F7E5-56B4-4FD0-9635-6A0A785B72A3"})
+    void rejectsNonFileResourceRefsEvenWhenTheyMatch(String key) {
         Evidence invalid = new Evidence(1, key);
         var model = new ModelVerdict(Verdict.PASS, List.of(new Item(STATUS, true, invalid)));
 

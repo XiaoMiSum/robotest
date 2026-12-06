@@ -6,8 +6,10 @@ import io.github.xiaomisum.robotest.framework.security.LoginUser;
 import io.github.xiaomisum.robotest.framework.security.ProjectAccessGuard;
 import io.github.xiaomisum.robotest.model.dto.response.file.FileAccessUrlRespDTO;
 import io.github.xiaomisum.robotest.model.entity.ai.AiTask;
+import io.github.xiaomisum.robotest.model.entity.file.FileResource;
 import io.github.xiaomisum.robotest.repository.ai.AiTaskMapper;
 import io.github.xiaomisum.robotest.repository.ai.UiActionLogMapper;
+import io.github.xiaomisum.robotest.repository.file.FileResourceMapper;
 import io.github.xiaomisum.robotest.service.domain.file.S3StorageService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -26,17 +28,19 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-/** 截图对象 key 换签（3.10）：任务归属、项目成员、引用归属与换签结果。 */
+/** 截图文件资源换签（3.10）：任务归属、项目成员、引用归属与换签结果。 */
 @ExtendWith(MockitoExtension.class)
 class AiTaskServiceImplScreenshotAccessTest {
 
     private static final UUID TASK_ID = UUID.randomUUID();
     private static final UUID PROJECT_ID = UUID.randomUUID();
     private static final UUID USER_ID = UUID.randomUUID();
-    private static final String REF = "ai-ui/task/session/shot.png";
+    private static final UUID REF = UUID.randomUUID();
+    private static final String OBJECT_KEY = "objects/" + UUID.randomUUID() + ".png";
 
     @Mock private AiTaskMapper taskMapper;
     @Mock private UiActionLogMapper uiActionLogMapper;
+    @Mock private FileResourceMapper fileResourceMapper;
     @Mock private ProjectAccessGuard projectAccessGuard;
     @Mock private S3StorageService storageService;
 
@@ -56,10 +60,10 @@ class AiTaskServiceImplScreenshotAccessTest {
         when(taskMapper.selectById(TASK_ID)).thenReturn(null);
 
         ServiceException error = assertThrows(ServiceException.class,
-                () -> service.screenshotAccessUrl(TASK_ID, REF, loginUser));
+                () -> service.screenshotAccessUrl(TASK_ID, REF.toString(), loginUser));
 
         assertEquals(ErrorCodeConstants.AI_TASK_NOT_FOUND.code(), error.getCode());
-        verifyNoInteractions(projectAccessGuard, uiActionLogMapper, storageService);
+        verifyNoInteractions(projectAccessGuard, uiActionLogMapper, fileResourceMapper, storageService);
     }
 
     @Test
@@ -69,43 +73,61 @@ class AiTaskServiceImplScreenshotAccessTest {
                 .when(projectAccessGuard).requireProjectMember(PROJECT_ID, USER_ID);
 
         ServiceException error = assertThrows(ServiceException.class,
-                () -> service.screenshotAccessUrl(TASK_ID, REF, loginUser));
+                () -> service.screenshotAccessUrl(TASK_ID, REF.toString(), loginUser));
 
         assertEquals(ErrorCodeConstants.NO_PERMISSION.code(), error.getCode());
-        verifyNoInteractions(uiActionLogMapper, storageService);
+        verifyNoInteractions(uiActionLogMapper, fileResourceMapper, storageService);
     }
 
     @Test
-    void blankRef_throws1052() {
+    void blankOrNonUuidRef_throws1052() {
         when(taskMapper.selectById(TASK_ID)).thenReturn(uiTask());
 
-        ServiceException error = assertThrows(ServiceException.class,
-                () -> service.screenshotAccessUrl(TASK_ID, "  ", loginUser));
-
-        assertEquals(ErrorCodeConstants.UI_SCREENSHOT_REF_INVALID.code(), error.getCode());
-        verifyNoInteractions(uiActionLogMapper, storageService);
+        for (String ref : new String[]{"  ", "ai-ui/task/session/shot.png"}) {
+            ServiceException error = assertThrows(ServiceException.class,
+                    () -> service.screenshotAccessUrl(TASK_ID, ref, loginUser));
+            assertEquals(ErrorCodeConstants.UI_SCREENSHOT_REF_INVALID.code(), error.getCode());
+        }
+        verifyNoInteractions(uiActionLogMapper, fileResourceMapper, storageService);
     }
 
     @Test
     void refOutsideTask_throws1052() {
         when(taskMapper.selectById(TASK_ID)).thenReturn(uiTask());
-        when(uiActionLogMapper.existsByTaskAndRef(PROJECT_ID, TASK_ID, REF)).thenReturn(false);
+        when(uiActionLogMapper.existsByTaskAndRef(PROJECT_ID, TASK_ID, REF.toString())).thenReturn(false);
 
         ServiceException error = assertThrows(ServiceException.class,
-                () -> service.screenshotAccessUrl(TASK_ID, REF, loginUser));
+                () -> service.screenshotAccessUrl(TASK_ID, REF.toString(), loginUser));
 
         assertEquals(ErrorCodeConstants.UI_SCREENSHOT_REF_INVALID.code(), error.getCode());
+        verifyNoInteractions(fileResourceMapper, storageService);
+    }
+
+    @Test
+    void missingFileOrForeignUploader_throws1052() {
+        when(taskMapper.selectById(TASK_ID)).thenReturn(uiTask());
+        when(uiActionLogMapper.existsByTaskAndRef(PROJECT_ID, TASK_ID, REF.toString())).thenReturn(true);
+
+        ServiceException missing = assertThrows(ServiceException.class,
+                () -> service.screenshotAccessUrl(TASK_ID, REF.toString(), loginUser));
+        assertEquals(ErrorCodeConstants.UI_SCREENSHOT_REF_INVALID.code(), missing.getCode());
+
+        when(fileResourceMapper.selectById(REF)).thenReturn(file(UUID.randomUUID()));
+        ServiceException foreign = assertThrows(ServiceException.class,
+                () -> service.screenshotAccessUrl(TASK_ID, REF.toString(), loginUser));
+        assertEquals(ErrorCodeConstants.UI_SCREENSHOT_REF_INVALID.code(), foreign.getCode());
         verifyNoInteractions(storageService);
     }
 
     @Test
     void validRef_returnsPresignedUrl() {
         when(taskMapper.selectById(TASK_ID)).thenReturn(uiTask());
-        when(uiActionLogMapper.existsByTaskAndRef(PROJECT_ID, TASK_ID, REF)).thenReturn(true);
-        when(storageService.presign(REF)).thenReturn("https://objects.example.com/signed");
+        when(uiActionLogMapper.existsByTaskAndRef(PROJECT_ID, TASK_ID, REF.toString())).thenReturn(true);
+        when(fileResourceMapper.selectById(REF)).thenReturn(file(USER_ID));
+        when(storageService.presign(OBJECT_KEY)).thenReturn("https://objects.example.com/signed");
         when(storageService.getPresignTtlSeconds()).thenReturn(900);
 
-        FileAccessUrlRespDTO result = service.screenshotAccessUrl(TASK_ID, REF, loginUser);
+        FileAccessUrlRespDTO result = service.screenshotAccessUrl(TASK_ID, REF.toString(), loginUser);
 
         assertEquals("https://objects.example.com/signed", result.getUrl());
         assertEquals(900, result.getExpiresIn());
@@ -118,5 +140,13 @@ class AiTaskServiceImplScreenshotAccessTest {
         task.setType(Constants.AiTaskType.UI_EXECUTION);
         task.setSubmittedBy(USER_ID);
         return task;
+    }
+
+    private FileResource file(UUID uploaderId) {
+        FileResource file = new FileResource();
+        file.setId(REF);
+        file.setObjectKey(OBJECT_KEY);
+        file.setUploaderId(uploaderId);
+        return file;
     }
 }

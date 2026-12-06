@@ -104,15 +104,15 @@ class UiExecutionLoopTest {
         when(decisions.call(eq(task), eq(execution), eq(model), eq(UiStepDecisionClient.VERDICT_SCENE),
                 argThat(variables -> variables.get("evidence") != null
                         && variables.get("evidence").contains("观察序号：1")
-                        && variables.get("evidence").contains("ai-ui/a/b.png")),
+                        && variables.get("evidence").contains("b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3")),
                 anyString(), isNull(), isNull(), any(ExecutionControl.class)))
                 .thenReturn("""
                         {"verdict":"pass","items":[{"expectation":"提示已发送","met":true,
-                        "evidence":{"observationSeq":1,"screenshotRef":"ai-ui/a/b.png"}}]}
+                        "evidence":{"observationSeq":1,"screenshotRef":"b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3"}}]}
                         """);
         when(sessions.observe(eq(dispatch), eq(task.getId()), any(UUID.class), eq("verify"), any()))
                 .thenAnswer(invocation -> new RunnerObserveResult(invocation.getArgument(2),
-                        Map.of("title", "验证页"), "ai-ui/a/b.png"));
+                        Map.of("title", "验证页"), "b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3"));
 
         loop.run(task, execution.getId(), dispatch, Instant.now().plusSeconds(300));
 

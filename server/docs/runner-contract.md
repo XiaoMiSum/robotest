@@ -1,7 +1,7 @@
 # server 侧 Runner 对接契约（WP-3.1）
 
 **文档版本**：V1.0
-**日期**：2026-12-01
+**日期**：2026-12-05
 **状态**：起草中
 
 ---
@@ -23,12 +23,12 @@
 
 | 项 | 契约 |
 | ---- | ---- |
-| 端点 | `wss://{server}/ws/runner`（与主服务同端口，默认 58080；本地 Vite `/ws` 代理透传） |
+| 端点 | `{ws|wss}://{server}/ws/runner`（与主服务同端口，默认 58080；本地 Vite `/ws` 代理透传） |
 | 隔离 | 不复用 `/ws/documents` 的 migoo 端点、`WebSocketAuthInterceptor`、`MiGooWebSocketHandler` 或按用户路由的 `DistributedWebSocketSessionManager`；连接注册表按 `runner_id` 路由 |
 | 方向 | Runner 出站长连接；服务端不反向寻址 Runner |
 | 上下文 | 握手与所有 Runner 帧均不携带 `X-Active-Workspace` / `X-Active-Project`；注册为部署级行为。实例类型与归属由 `mode` + `owner_id` 表达；批次归属由服务端任务上下文决定（C4） |
 | 部署形态 | V1 单节点。`robotest.runner.multi-node=true` 时启动失败；多节点粘性路由 / 跨节点转发为升级项 |
-| Origin | WSS 握手层部署白名单：未配置 `robotest.runner.allowed-origins` 时不校验（非浏览器客户端）；配置后仅放行清单内 Origin，禁止 `*`；缺失 Origin 的 CLI 连接允许。该配置与批次浏览器导航无关，批次不做目标 origin 校验 |
+| Origin | WebSocket 握手层部署白名单：未配置 `robotest.runner.allowed-origins` 时不校验（非浏览器客户端）；配置后仅放行清单内 Origin，禁止 `*`；缺失 Origin 的 CLI 连接允许。该配置与批次浏览器导航无关，批次不做目标 origin 校验 |
 | 日志 | 仅记录帧类型 / `runnerId` / `budgetSeq` 等元数据；凭据、观察、JS 源码、密码明文不落日志与异常堆栈 |
 
 ## 3. 握手鉴权（建连前）
@@ -118,11 +118,11 @@
 
 批次启动令牌使用 `robotest.runner.batch-issuer`、`robotest.runner.batch-key-id` 和 `robotest.runner.batch-private-key`（Ed25519 PKCS#8 DER 的标准 Base64）。三项均不配置时禁止签发；仅配置部分字段时报错。私钥应由部署机密配置注入。
 
-`POST /api/ai/runner/screenshots` 使用 `session.start` 下发的独立上传授权，接口契约见 Runner 详设 3.3.2。当前提交硬闸关闭执行能力，现有客户端不会获得上传凭据。
+截图上传复用既有 `POST /api/files`（multipart 字段 `file`），由 Runner 使用桌面壳注入的登录态 JWT 提交，以返回的文件资源 UUID 作为 `screenshotRef`；服务端不新增 Runner 专用截图上传端点，也不再下发上传授权。
 
 | 配置 | 环境变量 | 默认 | 说明 |
 | ---- | -------- | ---- | ---- |
-| `robotest.runner.allowed-origins` | `RUNNER_ALLOWED_ORIGINS` | 空 | WSS 握手层 Origin 白名单，逗号分隔；空 = 不校验，禁止 `*`；与批次浏览器导航无关 |
+| `robotest.runner.allowed-origins` | `RUNNER_ALLOWED_ORIGINS` | 空 | WebSocket 握手层 Origin 白名单，逗号分隔；空 = 不校验，禁止 `*`；与批次浏览器导航无关 |
 | `robotest.runner.lease-ttl-seconds` | `RUNNER_LEASE_TTL_SECONDS` | `120` | 租约时长 |
 | `robotest.runner.heartbeat-timeout-seconds` | `RUNNER_HEARTBEAT_TIMEOUT_SECONDS` | `60` | 失活阈值 |
 | `robotest.runner.sweep-interval-ms` | `RUNNER_SWEEP_INTERVAL_MS` | `15000` | 租约 / 心跳清扫周期 |
@@ -134,7 +134,7 @@
 
 | 能力 | 落点 |
 | ---- | ---- |
-| `/ws/runner` 独立 WSS 端点与握手前验签（desktop-hosted 业务 token / cli 免鉴权） | `RunnerWebSocketConfigurer`、`RunnerHandshakeInterceptor`、`RunnerCredentialAuthenticator` |
+| `/ws/runner` 独立 WebSocket 端点与握手前验签（desktop-hosted 业务 token / cli 免鉴权） | `RunnerWebSocketConfigurer`、`RunnerHandshakeInterceptor`、`RunnerCredentialAuthenticator` |
 | 首帧模式错配 / 协议版本 / 身份冲突 fail-closed | `RunnerHandler`（不匹配即关闭、不注册、不回 ack）、`RunnerInstanceServiceImpl.register` |
 | 跨 owner / mode 重用 `runnerId` 拒绝 | `RunnerInstanceServiceImpl.register`：已存在实例身份不一致返回空，不改写归属 |
 | 连接注册表按 sessionId 条件摘除 | `RunnerConnectionRegistry.removeIfCurrent`：旧连接关闭回调不动新连接 |
@@ -166,3 +166,4 @@
 | 版本 | 日期 | 说明 |
 | ---- | ---- | ---- |
 | V1.0 | 2026-12-01 | 收敛执行端模型：公共实例免鉴权、桌面壳复用登录态业务 `access token` 握手验签取 `owner_id`；删除 `ownerToken` / `sharedKey` / 信任域 / 准入表与准入分派；删除批次目标 origin 白名单（WSS 握手层 Origin 白名单保留）；`readOnly` 仅保留关闭 `evaluate` 语义。 |
+| V1.0 | 2026-12-05 | 通道端点放开为 `ws://` / `wss://`；截图上传改用既有 `POST /api/files` 与登录态 JWT，删除 Runner 专用截图上传端点与上传授权。 |

@@ -1,19 +1,22 @@
 package io.github.xiaomisum.robotest.service.ai.ui;
 
+import io.github.xiaomisum.robotest.framework.common.ErrorCodeConstants;
 import io.github.xiaomisum.robotest.model.entity.ai.UiActionLog;
 import io.github.xiaomisum.robotest.model.entity.ai.UiScreenshotCleanup;
+import io.github.xiaomisum.robotest.model.entity.file.FileResource;
 import io.github.xiaomisum.robotest.repository.ai.UiActionLogMapper;
 import io.github.xiaomisum.robotest.repository.ai.UiScreenshotCleanupMapper;
-import io.github.xiaomisum.robotest.service.domain.file.S3StorageService;
+import io.github.xiaomisum.robotest.repository.file.FileResourceMapper;
+import io.github.xiaomisum.robotest.service.domain.file.FileResourceService;
 import jakarta.annotation.Resource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import xyz.migoo.framework.common.exception.ServiceException;
+import xyz.migoo.framework.mybatis.core.LambdaQueryWrapperX;
 
-import java.time.Instant;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,7 +31,8 @@ public class UiScreenshotCleanupService {
 
     private static final Logger log = LoggerFactory.getLogger(UiScreenshotCleanupService.class);
 
-    private static final String SCREENSHOT_PREFIX = "ai-ui/";
+    /** Runner 上传截图使用固定文件名，使通用文件域中的截图可被孤儿扫描识别（详设 3.3.2）。 */
+    private static final String SCREENSHOT_FILE_NAME = "ai-ui-screenshot.png";
     private static final int VERDICT_RETENTION_DAYS = 30;
     private static final int ACTION_RETENTION_DAYS = 7;
     private static final int ORPHAN_GRACE_HOURS = 24;
@@ -40,7 +44,9 @@ public class UiScreenshotCleanupService {
     @Resource
     private UiActionLogMapper actionLogMapper;
     @Resource
-    private S3StorageService storageService;
+    private FileResourceMapper fileResourceMapper;
+    @Resource
+    private FileResourceService fileResourceService;
 
     /** 批次进入 closed / aborted 后登记，不立即删除证据对象。 */
     public void scheduleForExecution(UUID projectId, UUID executionId) {
@@ -83,12 +89,33 @@ public class UiScreenshotCleanupService {
     private void cleanDue() {
         List<UiScreenshotCleanup> due = cleanupMapper.selectDue(LocalDateTime.now(), BATCH_LIMIT);
         for (UiScreenshotCleanup task : due) {
-            try {
-                storageService.remove(task.getScreenshotRef());
+            UUID fileId = parseFileId(task.getScreenshotRef());
+            if (fileId == null) {
+                // 历史对象 key 引用无法映射到文件资源，直接终结，避免无限重试。
                 markSucceeded(task);
+                continue;
+            }
+            try {
+                fileResourceService.delete(fileId);
+                markSucceeded(task);
+            } catch (ServiceException e) {
+                // 已被删除视为清理成功，避免历史任务反复重试。
+                if (ErrorCodeConstants.FILE_NOT_FOUND.code().equals(e.getCode())) {
+                    markSucceeded(task);
+                } else {
+                    markFailed(task, e);
+                }
             } catch (RuntimeException e) {
                 markFailed(task, e);
             }
+        }
+    }
+
+    private static UUID parseFileId(String ref) {
+        try {
+            return UUID.fromString(ref);
+        } catch (RuntimeException e) {
+            return null;
         }
     }
 
@@ -120,28 +147,34 @@ public class UiScreenshotCleanupService {
     }
 
     private void cleanOrphans() {
-        Instant cutoff = Instant.now().minusSeconds(ORPHAN_GRACE_HOURS * 3600L);
-        LocalDateTime cutoffTime = LocalDateTime.ofInstant(cutoff, ZoneId.systemDefault());
+        LocalDateTime cutoff = LocalDateTime.now().minusHours(ORPHAN_GRACE_HOURS);
         int removed = 0;
         try {
-            for (S3StorageService.StoredObject object : storageService.list(SCREENSHOT_PREFIX)) {
-                if (object.lastModified() == null || object.lastModified().isAfter(cutoff)
-                        || cleanupMapper.existsByRef(object.key())
-                        || actionLogMapper.existsByScreenshotRef(object.key())) {
+            List<FileResource> candidates = fileResourceMapper.selectList(new LambdaQueryWrapperX<FileResource>()
+                    .eq(FileResource::getFileName, SCREENSHOT_FILE_NAME)
+                    .lt(FileResource::getCreatedAt, cutoff)
+                    .last("LIMIT " + BATCH_LIMIT));
+            for (FileResource file : candidates) {
+                String ref = file.getId().toString();
+                if (cleanupMapper.existsByRef(ref) || actionLogMapper.existsByScreenshotRef(ref)) {
                     continue;
                 }
                 try {
-                    storageService.remove(object.key());
+                    fileResourceService.delete(file.getId());
                     removed++;
+                } catch (ServiceException e) {
+                    if (!ErrorCodeConstants.FILE_NOT_FOUND.code().equals(e.getCode())) {
+                        log.warn("UI 截图孤儿清理失败 ref={}", ref, e);
+                    }
                 } catch (RuntimeException e) {
-                    log.warn("UI 截图孤儿清理失败 key={}", object.key(), e);
+                    log.warn("UI 截图孤儿清理失败 ref={}", ref, e);
                 }
             }
         } catch (RuntimeException e) {
             log.warn("UI 截图孤儿扫描失败，等待下次调度", e);
         }
         if (removed > 0) {
-            log.info("UI 截图孤儿清理完成：删除 {} 个对象（早于 {}）", removed, cutoffTime);
+            log.info("UI 截图孤儿清理完成：删除 {} 个文件资源（早于 {}）", removed, cutoff);
         }
     }
 }

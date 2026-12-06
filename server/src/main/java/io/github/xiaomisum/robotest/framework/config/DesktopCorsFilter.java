@@ -1,6 +1,5 @@
 package io.github.xiaomisum.robotest.framework.config;
 
-import io.github.xiaomisum.robotest.service.websocket.runner.RunnerScreenshotService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -27,8 +26,7 @@ final class DesktopCorsFilter extends CorsFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        if (!trustedOrigin.equals(request.getHeader(HttpHeaders.ORIGIN))
-                || request.getRequestURI().equals(request.getContextPath() + RunnerScreenshotService.PATH)) {
+        if (!trustedOrigin.equals(request.getHeader(HttpHeaders.ORIGIN))) {
             chain.doFilter(request, response);
             return;
         }

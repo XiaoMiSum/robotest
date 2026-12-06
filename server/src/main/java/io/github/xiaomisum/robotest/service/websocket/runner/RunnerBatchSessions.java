@@ -28,18 +28,16 @@ public class RunnerBatchSessions {
     private final RunnerConnectionRegistry connections;
     private final RunnerPendingReplies replies;
     private final RunnerBatchTokenIssuer tokens;
-    private final RunnerScreenshotService screenshots;
     private final AiRunnerInstanceMapper instances;
     private final RunnerProperties properties;
     private final ConcurrentHashMap<String, Session> sessions = new ConcurrentHashMap<>();
 
     RunnerBatchSessions(RunnerConnectionRegistry connections, RunnerPendingReplies replies,
-                        RunnerBatchTokenIssuer tokens, RunnerScreenshotService screenshots,
+                        RunnerBatchTokenIssuer tokens,
                         AiRunnerInstanceMapper instances, RunnerProperties properties) {
         this.connections = connections;
         this.replies = replies;
         this.tokens = tokens;
-        this.screenshots = screenshots;
         this.instances = instances;
         this.properties = properties;
     }
@@ -65,7 +63,7 @@ public class RunnerBatchSessions {
                 if (!isCurrent(session)) {
                     return false;
                 }
-                Map<String, Object> payload = startPayload(dispatch, session, submitterId, frozen, deadline);
+                Map<String, Object> payload = startPayload(dispatch, session, submitterId, frozen);
                 wait = replies.expect(runnerId, taskId,
                         new RunnerReplyKey(connectionId, session.id, "session.ready", null, null), Duration.ofSeconds(10));
                 if (wait.isDone()) {
@@ -90,16 +88,13 @@ public class RunnerBatchSessions {
             return false;
         } finally {
             if (!ready) {
-                if (!end(session, sent ? "timeout" : null)) {
-                    // Disconnect can remove the binding while the upload grant is being issued.
-                    screenshots.revoke(connectionId, session.id);
-                }
+                end(session, sent ? "timeout" : null);
             }
         }
     }
 
     private Map<String, Object> startPayload(RunnerInstanceService.DispatchResult dispatch, Session session,
-                                             UUID submitterId, Map<String, Object> frozen, Instant deadline) {
+                                             UUID submitterId, Map<String, Object> frozen) {
         if (!(frozen.get("frozen") instanceof Map<?, ?> snapshot)
                 || !(snapshot.get("environment") instanceof Map<?, ?> environment)
                 || !(snapshot.get("cases") instanceof List<?> cases) || cases.isEmpty()) {
@@ -133,7 +128,6 @@ public class RunnerBatchSessions {
         }
         return Map.of("sessionId", session.id, "taskId", session.taskId,
                 "batchToken", tokens.issue(session.runnerId, session.socket.getId(), session.taskId, session.id, submitterId),
-                "uploadGrant", screenshots.issue(session.runnerId, session.socket.getId(), session.taskId, session.id, deadline),
                 "leaseTtlSec", properties.getLeaseTtlSeconds(), "caseCount", cases.size(),
                 "execParams", params, "budgetSeq", 0);
     }
@@ -298,10 +292,7 @@ public class RunnerBatchSessions {
     }
 
     void disconnected(String connectionId) {
-        Session session = sessions.remove(connectionId);
-        if (session != null) {
-            screenshots.revoke(connectionId, session.id);
-        }
+        sessions.remove(connectionId);
     }
 
     public void end(UUID taskId, String reason) {
@@ -316,7 +307,6 @@ public class RunnerBatchSessions {
                 return false;
             }
             replies.connectionClosed(connectionId);
-            screenshots.revoke(connectionId, session.id);
             if (reason != null && connections.isCurrentBatchConnection(session.runnerId, connectionId)) {
                 try {
                     session.socket.sendMessage(new TextMessage(RunnerProtocol.frame("session.end",
