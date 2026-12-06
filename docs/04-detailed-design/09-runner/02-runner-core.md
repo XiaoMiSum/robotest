@@ -1,7 +1,7 @@
 # 软件测试平台——Runner 核心与通道协议
 
 **文档版本**：V1.0  
-**日期**：2026-11-28
+**日期**：2026-12-05
 **状态**：已发布
 
 ---
@@ -16,15 +16,15 @@
 
 - 对应概设 `docs/02-high-level-design/03-function-testing/03-hld-ai-ui-testing.md` 第 2.1（总体架构与两条通道）、4.4（观察采集）、4.5（动作原语）、4.7（三层重试与执行 JS 护栏）、4.8（会话与凭据）、4.9（预置动作）节。
 - 职责切分：**决策、判定、预算计数、落库全部在服务端**（服务侧分册）；本文只覆盖 Runner 侧的执行、观察、上报与本地护栏。Runner 不决策、不判定、不持有模型凭据与业务长期密钥。
-- **实例边界**：公共 / 私有仅由 `mode` + `owner_id` 表达（`cli` 无归属、公共实例免鉴权注册；`desktop-hosted` 绑定用户），不设独立准入表，也不按环境、账号或信任域限制实例可承接的批次。公共实例不强制只读，写操作风险由目标账号权限与环境级开关承担；`readOnly=true` 下 `evaluate` 强制关闭（3.2.1、4.1、4.7）。这是全信任执行环境假设：执行端部署在可信网络、目标系统为测试副本属于部署前提，不是服务端准入约束。本节约束只作用于 UI 执行批次，不改变 Runner 核心对其他任务类型的既有协议语义。
-- **凭据边界**：Runner 不持有实例注册凭据——`cli` 握手不带任何凭据；`desktop-hosted` 仅持有桌面壳经 stdin 注入的登录态业务 `access token`，用于握手验签与取 `userId` 归属，不作为实例专用长期密钥。业务凭据（环境账号密码）不在 Runner 持久化，按用例短时授予、内存持有、即时清零（见 3.2.1、4.4）。批次令牌（`batchToken`）与上传授权（`uploadGrant`）为服务端签发、单批次有效的独立凭据，与业务 `access token` 签名体系隔离。
+- **实例边界**：公共 / 私有仅由 `mode` + `owner_id` 表达（`cli` 无归属、公共实例免鉴权注册；`desktop-hosted` 绑定用户），不设独立准入表，也不按环境、账号或信任域限制实例可承接的批次。公共实例不强制只读，写操作风险由目标账号权限与环境级开关承担；`readOnly=true` 下 `evaluate` 强制关闭（3.2.1、4.1、4.7）。这是全信任执行环境假设：执行端部署在可信网络、目标系统为测试副本属于部署前提，不是服务端准入约束。当前发布版本以桌面版托管为交付形态，不提供独立 Runner / CLI 部署；协议保留 `cli` 取值用于本地联调与兼容。本节约束只作用于 UI 执行批次，不改变 Runner 核心对其他任务类型的既有协议语义。
+- **凭据边界**：Runner 不持有实例注册凭据——`cli` 握手不带任何凭据；`desktop-hosted` 仅持有桌面壳经 stdin 注入的登录态业务 `access token`，用于握手验签与取 `userId` 归属，不作为实例专用长期密钥；该 token 也用于复用既有文件上传能力提交截图（`cli` 无 token 时截图上传明确失败，不生成引用）。业务凭据（环境账号密码）不在 Runner 持久化，按用例短时授予、内存持有、即时清零（见 3.2.1、4.4）。批次令牌（`batchToken`）为服务端签发、单批次有效的凭据，与业务 `access token` 签名体系隔离。
 - 对应需求 `docs/01-requirements/03-function-testing/03-srs-ai-ui-testing.md` 的 2.3（系统边界）、3.4（动作原语）、3.5（观察与证据）、3.8（凭据安全）。
 
 ### 1.3 定义与缩写
 
 | 术语 | 定义 |
 | ---- | ---- |
-| 通道 | Runner 作为客户端出站连接服务端的 WSS 长连接，动作下发与观察回传的唯一通道 |
+| 通道 | Runner 作为客户端出站连接服务端的 WebSocket 长连接（`ws://` / `wss://`），动作下发与观察回传的唯一通道 |
 | 批次令牌 | `session.start` 前用于通道鉴权的短时凭据，由服务端签发、单批次有效 |
 | 帧 | 通道上的一条 JSON 消息，`{ "type": "...", "payload": {...} }` |
 | ref | 观察元素树中交互元素的临时引用（形如 `e12`），跨步稳定、DOM 真实变化后失效 |
@@ -48,10 +48,10 @@ Runner **不使用数据库**（无 DB 实体，此为裁剪说明）；仅持�
 
 ### 3.1 连接与鉴权
 
-- **方向**：Runner 出站连接 `wss://{server}/ws/runner`（服务端不反向寻址 Runner，此为多实例可扩展的架构前提，概设 2.1）。连接为**长连接注册态**：握手完成即注册为执行端实例，空闲时保活，被分派批次时进入会话态。
+- **方向**：Runner 出站连接 `{ws|wss}://{server}/ws/runner`（服务端不反向寻址 Runner，此为多实例可扩展的架构前提，概设 2.1）。连接为**长连接注册态**：握手完成即注册为执行端实例，空闲时保活，被分派批次时进入会话态。
 - **握手鉴权（连接建立前）**：Runner 按模式决定是否携带凭据，服务端在建连前完成处理；Runner 为部署级非浏览器客户端，不走 Ticket、不携带工作空间 / 项目上下文，沿用平台「握手即鉴权、不得先建连后补鉴权」的不变式（见 `docs/04-detailed-design/03-realtime-websocket.md` 3.2）：
   - `desktop-hosted`：桌面壳复用当前登录态业务 `access token`，经窄 IPC 桥由壳以 stdin 注入 Runner，握手时经 `Authorization: Bearer <access token>` 提交；服务端验签业务 token 并从 `sub` / `userId` 取 `owner_id`，不设 runner 专用 `aud` / `type` / TTL / `jti` 一次性约束。验签失败直接拒绝握手；通过后登记为**用户绑定实例**。
-  - `cli`：公共实例**不带任何凭据**（无 `Authorization` 头），服务端直接放行并登记为**公共实例**（`owner_id = NULL`）。
+  - `cli`：公共实例**不带任何凭据**（无 `Authorization` 头），服务端直接放行并登记为**公共实例**（`owner_id = NULL`）；当前发布版本不部署该形态，仅用于本地联调。
   - 服务端根据是否携带有效 token 确定允许的模式（带有效 token ↔ `desktop-hosted`，无 token ↔ `cli`）；首帧声明的 `mode` 与允许模式不符时立即关闭连接，不登记实例、不回 `register.ack`。
   - **审计**：握手成功 / 失败记部署级审计日志（不含令牌原文）。
 - **首帧身份声明**：握手成功后 Runner→服务端首帧仍为 `register`，载荷 `{ mode, protocolVersion, runnerId? }`（`runnerId` 仅重连复用时带），按 `runner_id` upsert 实例并回 `register.ack`；**帧内不再承载任何凭据**。
@@ -61,7 +61,7 @@ Runner **不使用数据库**（无 DB 实体，此为裁剪说明）；仅持�
 - **租约**：`session.start` 携带 `leaseTtlSec`（默认 120s），Runner 在会话期间通过心跳续租；服务端租约到期未续租即回收实例并终止批次（V1 不自动重派）。
 - **心跳**：Runner 每 15s 发 `heartbeat`（空闲时仅 `runnerId` 与状态，会话中含当前用例/步骤/动作序号，供服务端分派判断、进度展示、租约续期与失活判定）；服务端 60s 未收到心跳判定实例失活并从分派池摘除、释放租约，会话中失活按任务失败落存口径处理（总册 1.5）。
 - **重连**：断线后 Runner 以指数退避（1s 起、上限 30s）重新发起握手——`desktop-hosted` 由壳重新注入业务 `access token`，`cli` 无凭据重连；握手成功后以原 `runnerId` 重新 `register`（会话中断时以任务失败落存口径处理，不跨连接续跑批次）。
-- **帧格式**：文本帧 JSON，`{ "type": string, "payload": object, "ts": ISO-8601 UTC }`；二进制数据（截图）不经本通道，走文件域上传后以 `screenshot_ref` 引用。
+- **帧格式**：文本帧 JSON，`{ "type": string, "payload": object, "ts": ISO-8601 UTC }`；截图不经本通道传输，Runner 通过既有文件上传能力上传后以 `screenshotRef`（文件资源 UUID）引用。
 
 ### 3.2 帧清单
 
@@ -75,7 +75,7 @@ Runner **不使用数据库**（无 DB 实体，此为裁剪说明）；仅持�
 | ---- | ---- | ---- |
 | `register.ack` | `runnerId`、`owner`（`owner_id` 或 null 摘要）、`protocolVersion`、`connectionNonce`（仅 `v2`，每次注册生成的新 UUID） | 注册确认；`connectionNonce` 用于会话启动令牌绑定，重连不得复用 |
 | `error` | `code`（`PROTOCOL_VERSION` / `WS_PROTOCOL_INVALID`）、`message`（已脱敏） | 建连后报告注册版本不兼容或控制帧无效；与 3.2.2 的 Runner 上报错误方向不同。握手鉴权失败不发送此帧。 |
-| `session.start` | `taskId`（任务 UUID）、`batchToken`（会话启动授权，见 3.3）、`leaseTtlSec`（租约时长）、`caseCount`（本批次用例数）、`execParams`（viewport / 动作超时 / `allowEvaluate` / `readOnly`）、`uploadGrant`（独立截图上传授权，见 3.3）、`budgetSeq` | 批次开始；**不携带用例正文或账号凭据**，**不携带 `originWhitelist`**；Runner 校验签名、授权归属与执行参数后回 `session.ready`；`execParams.readOnly=true` 时 `allowEvaluate` 强制视为 false，Runner 二次校验并拒收 evaluate |
+| `session.start` | `taskId`（任务 UUID）、`batchToken`（会话启动授权，见 3.3）、`leaseTtlSec`（租约时长）、`caseCount`（本批次用例数）、`execParams`（viewport / 动作超时 / `allowEvaluate` / `readOnly`）、`budgetSeq` | 批次开始；**不携带用例正文或账号凭据**，**不携带 `originWhitelist`**；Runner 校验签名、授权归属与执行参数后回 `session.ready`；`execParams.readOnly=true` 时 `allowEvaluate` 强制视为 false，Runner 二次校验并拒收 evaluate |
 | `credential.grant` | `caseId`、`expiresAt`（≤10 分钟）、`credentials`（当前用例引用账号的 `别名 → 明文密码` 映射） | 按用例最小化授予凭据；用例切换或到期由 Runner 清零，服务端同步记授权 / 使用 / 撤销审计。**帧内容不落日志、不进异常堆栈** |
 | `initial_actions.execute` | `steps`（解析后的确定性原语序列）、`presetSource`（`project` / `environment`）、`credentialGrant?`（`expiresAt`、`credentials`） | 预置动作直跑；授权随同一请求下发，仅作用于该组，不带 `caseId` |
 | `action.execute` | `action`（15 执行原语枚举）、`params`（ref / 文本 / 占位符原文 / JS 源码 / 键名 / 秒数…）、`budgetSeq`（服务端预算序号，回传时原样带回供对账） | 单动作下发；一个 `action.execute` 对应一次预算计数 |
@@ -113,7 +113,7 @@ Runner **不使用数据库**（无 DB 实体，此为裁剪说明）；仅持�
     { "ref": "e12", "depth": 2, "text": "新建", "role": "button", "name": "新建", "interactable": true }
   ],
   "truncated": false,
-  "screenshotRef": "ai-ui/2026/11/27/xxxx.png"
+  "screenshotRef": "b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3"
 }
 ```
 
@@ -121,7 +121,7 @@ Runner **不使用数据库**（无 DB 实体，此为裁剪说明）；仅持�
 - `tabs` 为当前浏览器上下文的全部标签页（`handle` 为会话内稳定句柄），AI 以 `handle` 切换 / 关闭标签，不使用序号猜测。
 - **敏感值**：密码类字段的 `value` 一律不进入 `elements`、截图文本与轨迹；其余输入值按字段类型脱敏后提供（概设 4.4）。
 - `truncated=true` 时服务端组包必须注入截断提示。
-- `screenshotRef` 为授权上传成功后由服务端返回的对象 key（非 URL、非 `file://`），帧内不传二进制；上传及证据归属校验见 3.3。
+- `screenshotRef` 为截图经既有文件上传能力上传成功后返回的文件资源 UUID（非 URL、非 `file://`），帧内不传二进制；上传与证据校验见 3.3。
 
 #### 3.2.4 失败原因码枚举（单一事实源）
 
@@ -139,38 +139,47 @@ Runner **不使用数据库**（无 DB 实体，此为裁剪说明）；仅持�
 
 > 原因码表只在此登记；服务端的重试、换路、止损决策逻辑见服务侧分册，Runner 不做任何决策。`readOnly=true` 或 `allowEvaluate=false` 时下发 `evaluate` 一律回 `allow_evaluate_disabled`（强制关闭）。无 origin 白名单校验与破坏性动作检测原因码。
 
-### 3.3 会话启动与截图上传授权
+### 3.3 会话启动与截图上传
 
 #### 3.3.1 会话启动令牌
 
-- `batchToken` 是由服务端独立私钥签发的紧凑 JWS（`alg=EdDSA`，仅 Ed25519；`typ=robotest-runner-batch+jwt`）。头部 `kid` 只从 `runner.config.batchTokenPublicKeys` 这张启动时为该 WSS 服务配置的信任公钥表中选键；拒绝未知 `kid`、其他算法、令牌内的公钥或远程取钥指示。私钥不下发，与登录态业务 `access token` 签名体系隔离。轮换时先分发新公钥，再切换签发密钥，旧令牌过期后移除旧公钥。
+- `batchToken` 是由服务端独立私钥签发的紧凑 JWS（`alg=EdDSA`，仅 Ed25519；`typ=robotest-runner-batch+jwt`）。头部 `kid` 只从 `runner.config.batchTokenPublicKeys` 这张启动时为该服务配置的信任公钥表中选键；拒绝未知 `kid`、其他算法、令牌内的公钥或远程取钥指示。私钥不下发，与登录态业务 `access token` 签名体系隔离。轮换时先分发新公钥，再切换签发密钥，旧令牌过期后移除旧公钥。
 - 必填声明：`iss` 精确匹配 `runner.config.batchTokenIssuer`，`aud` 固定为 `robotest-runner-batch`，`iat`、`exp` 为整数 Unix 秒，且 `0 < exp - iat ≤ 30` 秒。Runner 允许 `iat` 最多超前本机 5 秒，达到 `exp` 即拒绝。签名和声明均有效才可使用；启动后令牌过期不替代会话租约与终止规则。
 - 签名声明还包括 `runnerId`、`connectionNonce`、`sessionId`、`taskId`、`mode`、`ownerId`。Runner 对照当前已认证注册连接、启动帧和本地模式逐一校验；专属模式还要求 `ownerId` 等于注册确认中的本人 UUID，公共 `cli` 模式要求 `ownerId=null`（不再要求执行配置为只读）。令牌只用于启动，不授予文件、模型或业务接口权限。同一连接已消费的 `sessionId` 在令牌有效期内不得再次接受；断连丢弃注册绑定和启动状态，旧令牌因 `connectionNonce` 改变而失效。
-- 缺失、无效、过期或重放的令牌不创建会话、不回 `session.ready`，由服务端有界等待收尾。签名和其他会话绑定通过但用户归属错误时回 `OWNER_MISMATCH`；不回 `session.ready`。令牌、私钥和上传授权不写入任务、轨迹或日志。
+- 缺失、无效、过期或重放的令牌不创建会话、不回 `session.ready`，由服务端有界等待收尾。签名和其他会话绑定通过但用户归属错误时回 `OWNER_MISMATCH`；不回 `session.ready`。令牌、私钥和业务 `access token` 不写入任务、轨迹或日志。
 
-#### 3.3.2 截图上传授权
+#### 3.3.2 截图上传
 
-- `uploadGrant` 为独立的不可预测不透明凭据（至少 256 位随机），仅用于 `POST /api/ai/runner/screenshots`。服务端只保存其摘要及绑定信息：实例、连接、任务、会话、任务业务归属和到期时间。授权有效期不得超过批次截止时间；断连、取消、任务终态或租约失效即停止受理。它不授予读取、列举、删除或指定对象 key 的权限。
-- Runner 使用已配置 WSS 服务的同主机同端口 HTTPS，禁止重定向；上传地址不从页面或帧载荷取值。请求使用 `Authorization: Bearer <uploadGrant>`，`Content-Type: image/png`，请求体为 PNG 字节。观察截图携带 `X-Runner-Request-Id`（`observe.requestId`），动作截图携带 `X-Runner-Budget-Seq`（`action.execute.budgetSeq`），二者必须且只能有一个；服务端只接受与授权会话当前等待项匹配的上传。该机器接口使用授权绑定获取业务归属，不接受浏览器用户会话、客户端路径或工作空间参数，不配置 CORS 许可。
-- 服务端流式限制每次上传不超过 300 KB（307200 字节），在解码前检查 PNG 声明的尺寸，校验 PNG 类型及最长边不超过 1280 px，并限制上传次数和并发。对象 key 由服务端在授权会话的前缀下分配：`ai-ui/{taskId}/{sessionId}/{objectId}.png`，`objectId` 为服务端生成的 UUID。成功返回 `data: { "screenshotRef": "ai-ui/{taskId}/{sessionId}/{objectId}.png" }`。无效授权返回 `401`，请求体超限返回 `413`，无效关联头或 PNG 返回 `400`，没有匹配的等待项或该等待项已有上传在途或已登记时返回 `409`，限流返回 `429`；失败不返回对象 key。
-- 对每个等待项最多登记一个成功对象，重复请求不得覆盖已登记对象。服务端在登记时再次校验授权和等待项，失效后的在途上传不返回可用引用。服务端仅将本次会话成功上传、且与该用例 `observe(reason=verify)` 的等待项一致的对象作为判定证据；同前缀字符串不能作为上传证明。成功上传但未被有效回执引用的对象走孤儿清扫。Runner 未取得有效上传结果时不得生成、猜测或复用 `screenshotRef`。
+- Runner 截图上传复用平台既有文件上传能力 `POST /api/files`（multipart 字段 `file`），不再使用 Runner 专用上传端点或一次性上传授权。Runner 使用桌面壳经 stdin 注入的登录态业务 `access token` 作为 `Authorization: Bearer <access token>`；上传基础地址由桌面壳显式注入（与通道地址分别配置，不从 `ws://` / `wss://` 隐式推导），请求 `${apiBaseUrl}/api/files`。
+- 截图仍由 Runner 在本地按 1280px 长边、单张不超过 300KB 压缩为 PNG 后上传；服务端按文件域通用规则校验文件类型、大小与归属，返回 `FileResourceRespDTO`。Runner 取响应中的文件资源 `id`（UUID）作为 `screenshotRef`，附在对应的 `observe.result` / `action.result` 中；帧内不传二进制、URL 或对象 key，观察与动作截图也不再携带专用关联头。
+- 通用文件上传不提供“上传与具体等待项”的强绑定。服务端对回执中的 `screenshotRef` 只做基本校验：UUID 格式、文件资源存在、任务可见，以及该文件已出现在本任务轨迹或允许的截图证据范围；无法证明该文件就是当次 observe / action 当场所产生的截图。该降级为当前版本既定口径。
+- 上传失败、无登录态 token 或响应缺少文件 `id` 时，Runner 不得生成、猜测或复用 `screenshotRef`；缺少截图的验证观察按证据不足处理，不判通过。未被回执引用的文件资源按文件域既有生命周期与孤儿清理策略处理；Runner 上传截图使用固定文件名 `ai-ui-screenshot.png`，服务端据此识别截图孤儿。
 
 ```http
-POST /api/ai/runner/screenshots
-Authorization: Bearer <uploadGrant>
+POST /api/files
+Authorization: Bearer <access token>
+Content-Type: multipart/form-data; boundary=----robotest
+
+------robotest
+Content-Disposition: form-data; name="file"; filename="screenshot.png"
 Content-Type: image/png
-X-Runner-Request-Id: 18dac53e-03ed-4bb3-84c5-451610c231bf
 
 <PNG bytes>
+------robotest--
 ```
 
 ```json
 {
-  "screenshotRef": "ai-ui/70d00cf4-5fe6-47c5-922c-f59c33c78826/c543da03-748f-4619-962a-e984d072898c/b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3.png"
+  "id": "b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3",
+  "fileName": "screenshot.png",
+  "fileSize": 184320,
+  "contentType": "image/png",
+  "uploaderId": "70d00cf4-5fe6-47c5-922c-f59c33c78826",
+  "downloadUrl": "/api/files/b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3/download"
 }
 ```
 
-响应示例仅展示 `data`。上传成功后，Runner 才将 `screenshotRef` 附在对应回执中；验证观察缺少有效截图时按证据不足处理，不判通过。
+响应示例仅展示 `data`。上传成功后，Runner 才将文件资源 `id` 作为 `screenshotRef` 附在对应回执中；验证观察缺少有效截图时按证据不足处理，不判通过。
 
 ## 4. 业务逻辑设计
 
@@ -187,7 +196,7 @@ X-Runner-Request-Id: 18dac53e-03ed-4bb3-84c5-451610c231bf
 | `hover` / `scroll` | 悬停 / 滚动（方向或锚点） | — |
 | `find_text` | 滚动定位文本，回"找到与否 + 位置观察" | — |
 | `wait` | 等待 ≤10s（服务端已校验，Runner 二次校验） | >10s 拒收 |
-| `screenshot` | 截图上传文件域，回 `screenshotRef` | — |
+| `screenshot` | 截图经既有文件上传能力（`POST /api/files`）上传，回文件资源 UUID 作为 `screenshotRef` | — |
 | `dialog` | accept / dismiss 原生弹窗 | 无弹窗时回 `no_response` |
 | `evaluate` | 主 frame 执行 JS，结果序列化截断（≤64KB）回传 | **四道本地校验**：`readOnly` 开关（**`readOnly=true` 时 evaluate 强制关闭，先于 `allowEvaluate` 判定**）→ `allowEvaluate` 开关（**默认关闭，环境级显式开启**）→ 源码逐字进轨迹回传（不可关闭）→ 仅接受服务端下发（Runner 无任何人机输入入口）；`readOnly=true` 或开关关闭时拒收并回 `allow_evaluate_disabled`；无 origin 白名单校验 |
 | `done` | **不存在于 Runner**——`done` 由服务端消费模型输出后转为 `session.end`，Runner 侧不实现该原语 | 概设清单共 16 项，对 Runner 而言为 15 执行 + 1 服务端语义，见下方说明 |
@@ -207,7 +216,7 @@ X-Runner-Request-Id: 18dac53e-03ed-4bb3-84c5-451610c231bf
 3. **语义摘要**：标题、URL、页面类型、toast、原生/自定义弹窗——Runner 侧规则提取（不走模型）。
 4. **ref 分配**：交互元素分配临时引用 `eN`；**页面未变 ref 保持有效，真实 DOM 变化（子树增删改）即整体重建映射并标 stale**，服务端收到 `stale=true` 后组织重观察。
 5. **截断**：元素数 >1000 或体积 >128KB 时按可见区域截断，`truncated=true`，截断规则文本由服务端注入提示词。
-6. **截图**：验证阶段由 `observe(reason=verify)` 触发，另支持 `grounded` 模式（ref 画框标注后上传）；截图按 1280px 长边、300KB 上限压缩后经文件域上传，携带 `uploadGrant` 授权，回传对象 key。
+6. **截图**：验证阶段由 `observe(reason=verify)` 触发，另支持 `grounded` 模式（ref 画框标注后上传）；截图按 1280px 长边、300KB 上限压缩后经既有文件上传能力（`POST /api/files`）上传，回传文件资源 UUID 作为 `screenshotRef`。
 
 > 定位纪律：AI 决策只用 ref，Runner 执行也只接受 ref（预置动作通道除外，见 4.6）；**不提供 CSS / 文本语义定位兜底**（概设 4.4）。
 
@@ -240,14 +249,14 @@ X-Runner-Request-Id: 18dac53e-03ed-4bb3-84c5-451610c231bf
 | 凭据最小化 | 按用例 `credential.grant` 授予、内存持有、用例切换 / 到期 / 批次结束清零；明文只进内存替换、不回传不落日志；`trajectory.hint(credential_leak)` 兜底上报 |
 | 执行 JS | `allowEvaluate` 默认关闭、环境级显式开启，**`readOnly=true` 时强制关闭（优先判定）**；开关校验 + 逐字回传 + 纪律（服务端提示词承担，Runner 侧只保证可审计） |
 | 下载拦截 | 所有下载请求拦截、不写本地磁盘（见 4.4） |
-| 截图上传 | 须携带 `uploadGrant` 授权，服务端校验授权与批次归属后落库；`verdict` 截图保留 30 天、其他动作截图保留 7 天，服务端按批次终态时间调度回收（功能测试分册 09 2.4） |
+| 截图上传 | 使用桌面壳注入的登录态业务 JWT 调用既有文件上传 `POST /api/files`，以返回文件资源 UUID 作为 `screenshotRef`；服务端按文件域规则校验类型 / 大小 / 归属，并校验 UUID 格式、文件存在与任务可见；`verdict` 截图保留 30 天、其他动作截图保留 7 天，服务端按批次终态时间调度回收（功能测试分册 09 2.4） |
 | 资源 | 浏览器进程崩溃 / OOM → `error(code=BROWSER_CRASHED)`；Runner 本地临时文件在 `session.closed` 时清理，对象存储侧孤儿对象由服务端每日清扫（创建超过 24h 且无轨迹引用）；单批次时长与内存上限由服务端 `session.end` 强制 |
 
-## 5. 前端设计（裁剪与 CLI 壳）
+## 5. 前端设计（裁剪与桌面托管）
 
 * **无 Web 前端**：Runner 不属于 `web/`，不产生页面；本条为裁剪说明，交互设计分册不覆盖 Runner。
-* **CLI 壳（V1 先行）**：`runner start --config <path>` 启动，握手头**不带任何凭据**、首帧 `register` 声明 `mode=cli`，注册为**公共实例**（任意用户的批次都可被分派）；日志输出到控制台与本地滚动文件（**统一脱敏过滤器**：密码字段、Authorization、凭据帧内容一律替换为 `***`）；退出时 `session.end` 清理。
-* **桌面版托管（取代原 M3 独立桌面壳）**：`desktop/`（Electron 壳）随桌面版启动以子进程拉起同一 Runner 核心，渲染进程复用当前登录态业务 `access token` 并经窄 IPC 桥交给壳，壳以受控通道（stdin）注入子进程、握手头携带该 token，首帧 `register` 声明 `mode=desktop-hosted`，注册为**用户绑定实例**——仅绑定用户的批次可被分派到本机，且仅在无在线公共实例时兜底分派。**下线**：用户登出或关闭桌面版时壳负责结束子进程（Runner 侧断连即被服务端摘除）；超时未连接（断连或 60s 心跳缺失）由服务端心跳清扫置 `offline`。Runner 核心与协议不因托管方式而异，本文前述语义对两种壳一致。
+* **CLI 壳（本地联调，非发布形态）**：`runner start --config <path>` 启动，握手头**不带任何凭据**、首帧 `register` 声明 `mode=cli`，注册为**公共实例**；仅用于本地联调，不随桌面版发布，且因无登录态 token 不支持截图上传。日志输出到控制台与本地滚动文件（**统一脱敏过滤器**：密码字段、Authorization、凭据帧内容一律替换为 `***`）；退出时 `session.end` 清理。
+* **桌面版托管（当前发布形态）**：`desktop/`（Electron 壳）随桌面版启动以子进程拉起 Runner 核心，渲染进程复用当前登录态业务 `access token` 并经窄 IPC 桥交给壳，壳以受控通道（stdin）注入子进程、握手头携带该 token，首帧 `register` 声明 `mode=desktop-hosted`，注册为**用户绑定实例**——仅绑定用户的批次可被分派到本机。壳同时向子进程注入 API 基础地址，供截图上传复用 `POST /api/files`。**下线**：用户登出或关闭桌面版时壳负责结束子进程（Runner 侧断连即被服务端摘除）；超时未连接（断连或 60s 心跳缺失）由服务端心跳清扫置 `offline`。Runner 核心与协议不因托管方式而异，本文前述语义对壳透明。
 
 ## 6. 实施说明
 
@@ -260,18 +269,18 @@ X-Runner-Request-Id: 18dac53e-03ed-4bb3-84c5-451610c231bf
     │   ├── session/               # 会话、凭据映射、清理
     │   ├── actions/               # 15 执行原语
     │   ├── observe/               # CDP 采集、裁剪、ref、截图
-    │   └── cli/                   # CLI 壳与日志脱敏
+    │   └── cli/                   # 进程启动入口、配置解析与日志脱敏
     └── test/
 
 | 依赖 | 用途 | 必要性说明（C10/依赖管控） |
 | ---- | ---- | ---- |
 | Playwright | 浏览器驱动与 CDP 观察 | 概设 M1 过会项；browser-use 同路线，动作 actionability 与 CDP 可控性是核心选型依据 |
-| ws（或等价 WSS 客户端） | 通道连接 | 原生 WebSocket 能力不足时引入，随 M1 一并评估 |
+| ws（WebSocket 客户端） | 通道连接（`ws://` / `wss://`） | 原生 WebSocket 能力不足时引入，随 M1 一并评估 |
 | Electron / electron-builder | 桌面版托管（`desktop/` 壳拉起 Runner 子进程） | 由 `desktop/` 工程引入，`runner/` 本身不依赖；见功能测试分册 09 6.4 |
 
 ### 6.2 构建与运行
 
-* `runner/` 独立 `pnpm build` 产出 CLI；不参与 `scripts/validate.mjs --frontend/--backend` 门禁（M2 落地时再纳入，需在质量脚本登记）。
+* `runner/` 独立 `pnpm build` 产出可由桌面壳拉起的 Runner 进程；不参与 `scripts/validate.mjs --frontend/--backend` 门禁（M2 落地时再纳入，需在质量脚本登记）。
 * 本地调试：`headless=false` + dev 服务端通道；调试日志同样过脱敏过滤器。
 * 版本对齐：`register` 携带协议版本号。服务端接受 `v1`（注册与心跳）和 `v2`（含批次关联契约），其他版本回 `error(code=PROTOCOL_VERSION)`。不得向 `v1` 派发批次，亦不得把 `v1` 的在线状态算作批次可用容量。
 
@@ -289,7 +298,7 @@ X-Runner-Request-Id: 18dac53e-03ed-4bb3-84c5-451610c231bf
 | 握手就绪 `session.ready` | 3.1、3.2.2 | 服务侧分册 3.8 提交后有界等待 ready、失败释放租约 |
 | `readOnly` 下 evaluate 强制关闭 | 3.2.1、3.2.4、4.1、4.7 | 服务侧分册 4.1 `evaluate` 拒绝口径 |
 | 下载拦截 | 4.4 | 服务侧分册依赖下载的用例按阻塞处理 |
-| 截图上传授权与保留期 | 3.2.3、4.7 | 服务侧分册 2.4 截图保留 / 孤儿回收与文件域上传校验 |
+| 截图上传与保留期 | 3.2.3、4.7 | 服务侧分册 2.4 截图保留 / 孤儿回收与文件域上传校验 |
 | 预置动作解析 | 4.6 | 服务侧三态解析与引用解析 |
 
 ## 修改记录
@@ -315,3 +324,4 @@ X-Runner-Request-Id: 18dac53e-03ed-4bb3-84c5-451610c231bf
 | V1.0 | 2026-11-29 | 定义独立的批次预置凭据授权（3.2、4.6）。 |
 | V1.0 | 2026-11-29 | 明确预置授权执行中到期的回执与轨迹边界（4.6）。 |
 | V1.0 | 2026-12-01 | 收敛执行端模型：删除准入表 / 信任域 / 只读证明与 `READONLY_NOT_PROVEN`，公共 / 私有仅由 `mode` + `owner_id` 表达（1.2、3.1、4.7、6.3）；`cli` 免鉴权、`desktop-hosted` 复用登录态业务 `access token` 经 stdin 注入（2、3.1、5）；删除 `originWhitelist` 与 `whitelist_violation`，取消全帧导航 / 出口域名拦截（3.2、3.3、4.1、4.4、4.7）；`readOnly` 仅保留关闭 `evaluate` 语义（3.2.4、4.1）。 |
+| V1.0 | 2026-12-05 | 放开通道协议为 `ws://` / `wss://`；截图上传改用既有文件上传 `POST /api/files` 与桌面壳注入的登录态 JWT，`screenshotRef` 改为文件资源 UUID，删除 `uploadGrant` 与专用截图上传端点、等待项强绑定及相关关联头（1.2、2、3.1、3.2、3.3、4.1、4.3、4.7、5、6）；当前发布版本以桌面版托管为交付形态，协议保留 `cli` 取值用于本地联调，`cli` 无 token 时截图上传明确失败。 |

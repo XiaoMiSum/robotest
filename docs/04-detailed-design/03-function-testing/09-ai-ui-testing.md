@@ -1,7 +1,7 @@
 # 软件测试平台——AI 执行与功能测试环境管理
 
 **文档版本**：V1.0  
-**日期**：2026-11-28
+**日期**：2026-12-05
 **状态**：已发布
 
 ---
@@ -130,7 +130,7 @@ COMMENT ON TABLE ft_preset_actions IS '项目级默认预置动作（单行聚�
 | reason_code | varchar(30) | NULL | 失败原因码（枚举见 Runner 分册 3.2.4） |
 | observation_digest | text | NULL | 观察摘要（元素树与语义摘要的压缩留痕） |
 | observation | jsonb | NULL | 完整观察；仅 `action_failed` 与 `verdict` 行留存，其余为 null |
-| screenshot_ref | varchar(500) | NULL | 文件域对象 key（非 URL）；截图本体在对象存储，访问经服务端签名 |
+| screenshot_ref | varchar(500) | NULL | 文件资源 UUID（非 URL）；截图本体在对象存储，访问经服务端换签 |
 | tokens_in / tokens_out | int | NULL | 该动作所在步的模型调用消耗；明细口径，不与任务级汇总对账 |
 
 **索引**（3 个，C9）：`idx_ui_action_log_project_task (project_id, task_id, case_sort, seq)`（隔离过滤 + 批次内用例与动作排序）、`idx_ui_action_log_execution (execution_id, case_sort, seq)`（按执行分页 / 对账）、`idx_ui_action_log_case (snapshot_node_id, seq)`（按用例过滤）。`plan_id` 为归属字段、非高频过滤条件，不单独建索引。
@@ -166,7 +166,7 @@ CREATE INDEX idx_ui_action_log_case ON ui_action_log (snapshot_node_id, seq);
 COMMENT ON TABLE ui_action_log IS 'AI 执行动作明细（唯一事实源，按批次/执行/用例/步骤归档，追加式）';
 COMMENT ON COLUMN ui_action_log.case_sort IS '用例在批次内的顺序，任务级轨迹按 (case_sort, seq) 排序';
 COMMENT ON COLUMN ui_action_log.observation IS '完整观察，仅失败动作与验证阶段留存，用于审计与回放';
-COMMENT ON COLUMN ui_action_log.screenshot_ref IS '文件域对象 key，非 file:// 或直链；访问经服务端签名';
+COMMENT ON COLUMN ui_action_log.screenshot_ref IS '文件资源 UUID，非 file:// 或直链；访问经服务端换签';
 COMMENT ON COLUMN ui_action_log.tokens_in IS '动作级用量明细，不参与 ai_task / ai_task_execution 汇总对账';
 ```
 
@@ -182,14 +182,14 @@ COMMENT ON COLUMN ui_action_log.tokens_in IS '动作级用量明细，不参与 
 
 #### 2.1.5 截图清理任务表（ui_screenshot_cleanup）
 
-批次进入 `closed` / `aborted` 时按 `ui_action_log.screenshot_ref` 登记清理任务，不在终态同步删除证据对象；`verdict` 行引用的截图保留 30 天、其他动作截图保留 7 天，由每日扫描按 `due_at` 删除。删除失败按指数退避重试 3 次，超过上限置 `failed` 并告警人工介入；无任何轨迹与清理任务引用且创建超过 24 小时的对象按孤儿清理。
+批次进入 `closed` / `aborted` 时按 `ui_action_log.screenshot_ref` 登记清理任务，不在终态同步删除证据对象；`verdict` 行引用的截图保留 30 天、其他动作截图保留 7 天，由每日扫描按 `due_at` 删除。删除失败按指数退避重试 3 次，超过上限置 `failed` 并告警人工介入；无任何轨迹与清理任务引用的截图文件资源按孤儿清理（Runner 截图使用固定文件名 `ai-ui-screenshot.png`，服务端据此在通用文件域识别，创建超过 24 小时后回收）。
 
 | 字段 | 类型 | 约束 | 说明 |
 | ---- | ---- | ---- | ---- |
 | id | uuid | PK | 框架默认策略 |
 | project_id | uuid | NOT NULL | 归属项目（隔离过滤） |
 | execution_id | uuid | NOT NULL | `ai_task_execution.id`，批次去重登记 |
-| screenshot_ref | varchar(500) | NOT NULL | 文件域对象 key |
+| screenshot_ref | varchar(500) | NOT NULL | 文件资源 UUID |
 | retention_days | int | NOT NULL | `verdict` 截图 30、其他动作截图 7 |
 | due_at | timestamp | NOT NULL | 到期删除时间（登记时间 + 保留期） |
 | status | varchar(10) | NOT NULL, DEFAULT 'pending' | `pending` / `succeeded` / `failed` |
@@ -292,7 +292,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 
 - 新增表中 `ft_environment`、`ft_preset_actions`、`ui_action_log`、`ui_screenshot_cleanup` 经 `project_id` 归属项目 → 工作空间，查询层自动附加上下文过滤（沿用数据与接口设计分册 1.3）；`ai_runner_instance` 为部署级注册表，不做工作空间过滤（归属口径见 2.3）；批次可用的环境账号由提交人在批次载荷内下发，环境本身的项目归属仍由批次任务上下文保证。
 - `ui_action_log` 为追加式，批次结束后只读；计划删除时级联删除轨迹（事务显式处理，无物理外键）。
-- 截图对象生命周期：服务端按 `docs/04-detailed-design/09-runner/02-runner-core.md` 3.3 验证独立上传授权，登记成功对象与会话、用例及待处理请求的绑定。Runner 在 `session.closed` 时清理本地临时文件；服务端在批次进入 `closed` / `aborted` 时写入清理任务，`verdict` 行引用的截图保留 30 天、其他动作截图保留 7 天，清理任务每日扫描并按保留期删除对象；失败删除重试 3 次（指数退避）后告警人工介入；无任何 `ui_action_log.screenshot_ref` 引用且创建超过 24 小时的对象按孤儿清理。计划删除时轨迹逻辑删除后仍按上述保留期回收，不立即删除证据对象。
+- 截图对象生命周期：Runner 通过既有文件上传 `POST /api/files` 提交截图，`ui_action_log.screenshot_ref` 保存返回的文件资源 UUID；服务端按文件域规则校验文件存在与任务归属，记录成功后按引用登记清理任务，不再建立上传与具体等待项的强绑定。Runner 在 `session.closed` 时清理本地临时文件；服务端在批次进入 `closed` / `aborted` 时写入清理任务，`verdict` 行引用的截图保留 30 天、其他动作截图保留 7 天，清理任务每日扫描并按保留期删除对象；失败删除重试 3 次（指数退避）后告警人工介入；无任何 `ui_action_log.screenshot_ref` 引用且创建超过 24 小时的对象按孤儿清理。计划删除时轨迹逻辑删除后仍按上述保留期回收，不立即删除证据对象。
 
 ## 3. 接口详细设计
 
@@ -507,13 +507,13 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 }
 ```
 
-- **口径**：`params` 中密码为占位符原文、`evaluate` 为 JS 源码逐字（概设 4.7 护栏 1）；`observation` 仅 `action_failed` / `verdict` 行返回完整观察，其余为 null（列表默认不展开，按需回填）；`screenshotRef` 为对象 key，前端经服务端签名 URL 取图，不直接拼接存储地址；批次汇总（pass/fail/block/skipped/untested 计数）取自任务 `result_meta`，不另设接口。`ui_action_log` 为 UI 执行动作明细的**唯一事实源**（含 `execution_id`，与执行实例 / 重试对账）；通用执行轨迹 `GET /api/ai/tasks/{taskId}/executions/{executionId}/events` 在 UI 执行批次中仅承载进度与状态摘要（`ui_progress` / `ui_decompose` / `status_change`），不重复落动作明细；两者按 `taskId` / `executionId` 关联。动作明细的 token 仅作展示，不与任务 / 执行级汇总对账。
+- **口径**：`params` 中密码为占位符原文、`evaluate` 为 JS 源码逐字（概设 4.7 护栏 1）；`observation` 仅 `action_failed` / `verdict` 行返回完整观察，其余为 null（列表默认不展开，按需回填）；`screenshotRef` 为文件资源 UUID，前端经服务端换签 URL 取图，不直接拼接存储地址；批次汇总（pass/fail/block/skipped/untested 计数）取自任务 `result_meta`，不另设接口。`ui_action_log` 为 UI 执行动作明细的**唯一事实源**（含 `execution_id`，与执行实例 / 重试对账）；通用执行轨迹 `GET /api/ai/tasks/{taskId}/executions/{executionId}/events` 在 UI 执行批次中仅承载进度与状态摘要（`ui_progress` / `ui_decompose` / `status_change`），不重复落动作明细；两者按 `taskId` / `executionId` 关联。动作明细的 token 仅作展示，不与任务 / 执行级汇总对账。
 
 **截图签名访问**（轨迹行 `verdict` 的缩略图与大图统一走换签，不直接拼接存储地址）：
 
 - **路径**：`GET /api/ai/tasks/{taskId}/screenshots/access-url`
 - **参数**：`ref`（必填），取 action-logs 返回的 `screenshotRef` 原文；上下文标识经请求头传递（C4）。
-- **校验**：任务归属可见 + 当前项目成员 + 任务类型 `ui_execution`；`ref` 必须命中本任务 `ui_action_log.screenshot_ref`，防止跨任务 / 跨项目探测任意对象 key，未命中返回 1000011052。
+- **校验**：任务归属可见 + 当前项目成员 + 任务类型 `ui_execution`；`ref` 必须为合法文件资源 UUID、对应文件存在，且命中本任务 `ui_action_log.screenshot_ref`，防止跨任务 / 跨项目探测任意文件，未命中返回 1000011052；换签复用文件域 `FileResourceService` 的访问通道。
 - **响应**（仅展示 `data`）：`{ "url": "<presigned URL>", "expiresIn": 900 }`，结构复用文件域 `FileAccessUrlRespDTO`，URL 不持久化。
 
 ### 3.11 错误码（10 位，号段 1000011031–1000011060，登记 `docs/04-detailed-design/02-project-module.md` 6.3）
@@ -571,7 +571,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 - `register`：首帧仅声明 `mode` / `protocolVersion`（可选 `runnerId` 用于重连），按 `runner_id` upsert 执行端实例（2.3）并回 `register.ack`；注册为部署级行为，不校验工作空间上下文，帧内不承载凭据。
 - **分派与原子抢占**：批次 `session.start` 前按序选择「在线且空闲」实例——① 任一在线 `cli` 公共实例（按 `last_heartbeat_at` 最新优先）；② 提交人本人的 `desktop-hosted` 在线实例；③ 皆无在线 → 1000011042；④ 有在线但均忙 → 1000011045，V1 不排队。两类实例均只按在线 / 连接 / 空闲 / 租约可用判断，不做环境、账号、信任域或准入过滤。选中后以条件 UPDATE 原子占用 `current_task_id` + `lease_expires_at`（默认 120s），影响 0 行则回到 ④。**抢占与任务行创建同事务**（3.8），失败整笔回滚；释放时按租约所有者条件更新（`WHERE id=:instanceId AND current_task_id=:taskId`），影响 0 行即跳过，避免误释他人租约。
 - **发起前置校验（后端强制，`POST /api/ai/tasks` 提交时）**：校验「存在在线且空闲的公共实例，或提交人本人的在线空闲专属实例」，否则拒绝（1000011042 / 1000011045）；Web 版与桌面版一视同仁。precheck（3.7）**只提示、不替代**本校验。
-- `session.start` 组装：确认当前 `v2` 注册连接和任务租约，按 `docs/04-detailed-design/09-runner/02-runner-core.md` 3.3 签发绑定任务、会话与连接的 `batchToken` 和独立的 `uploadGrant`；**不下发用例正文或账号凭据**；`execParams` 取环境配置（含 `readOnly` / `allowEvaluate`），附 `budgetSeq` 起始值；**不携带 `originWhitelist`**，Runner 不做目标 origin 白名单校验。上传成功对象必须与当前观察或动作请求匹配后才可以引用。
+- `session.start` 组装：确认当前 `v2` 注册连接和任务租约，按 `docs/04-detailed-design/09-runner/02-runner-core.md` 3.3 签发绑定任务、会话与连接的 `batchToken`；**不下发用例正文或账号凭据**，也**不下发截图上传授权**（Runner 使用桌面壳注入的登录态 JWT 调用 `POST /api/files`）；`execParams` 取环境配置（含 `readOnly` / `allowEvaluate`），附 `budgetSeq` 起始值；**不携带 `originWhitelist`**，Runner 不做目标 origin 白名单校验。回执中的 `screenshotRef` 仅做文件 UUID、文件存在与任务归属的基本校验，不建立与等待项的强绑定。
 - **凭据下发（最小化）**：`session.start` 不携带凭据。用例通过 `credential.grant` 授权；批次预置通过 `initial_actions.execute.credentialGrant` 独立授权，仅向锁定的当前连接及租约授予本组引用账号，凭据在发送前从当前批次项目与环境读取，不再按实例或准入复查（提交人对所选环境的访问权由任务上下文保证）。服务端记录授权、确认执行的引用步骤及授权范围关闭；缺少可信回执不能视为已执行。Runner 按 Runner 详设 4.6 清除组级映射。帧、凭据和异常堆栈不落日志。
 - **归属校验**：分派仅向目标实例的连接发送 `session.start`；`desktop-hosted` 实例绑定 `owner_id`，服务端只分派该用户批次（Runner 侧二次校验 `OWNER_MISMATCH` 兜底）；`cli` 实例接受任意用户批次；同一实例同一时刻仅一个进行中批次（容量 + 租约保证）。
 - `action.execute` 分发前完成**动作枚举二次校验**（15 执行原语，`done` 为服务端语义原语不下发，Runner 分册 4.1；**无 origin 白名单校验**）、`budgetSeq` 分配与预算计数（**计数在服务端**，Runner 不决策预算）；`evaluate` 在环境开关关闭或 `readOnly=true` 时直接拒绝并记为动作失败（`readOnly` 下强制关闭）。
@@ -588,7 +588,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 2. **预置动作**：按 4.4 三态解析 → 下发 `initial_actions.execute` → 按 Runner 详设 4.6 校验单次最终回执。批次级逐步结果进入执行事件（`detail.kind=action`、`phase=precondition`）；`ui_action_log` 仅记录归属于用例的动作与判定。失败即批次终止（`aborted`，执行失败为 `abort_meta.reason=preset_failed`，引用无法解析为 `preset_unresolved`；`error_msg` 写明已知步骤与原因），**不为任何用例写执行记录 / 判定**（用例保持未执行、不计 skipped），不烧 AI 预算。
 3. **用例级循环**（`sort_order`）：前置阶段 → 逐步动作循环 → 验证阶段 → 判定回写 → 止损检查（连续 3 条 `block` 自动停批 → `aborted`，`abort_meta.reason=consecutive_blocked` 并记录已完成 / 未执行条目）。
 4. **动作循环**：组包（从 `ai_task.input` 读结构化用例数据拼 markdown 正文 + 当前步骤 + 压缩后的轨迹历史 + 最新观察，含 80% 收敛注入与同动作 3 败头铁注入）→ 单次模型调用（`AiModelClient` 门面，处理器直接传场景 `ui_execution_decision`，调用前后刷新任务心跳）→ 解析模型输出为「下一动作」或「步骤完成」（JSON 契约见 4.5，解析失败至多重试 2 次，仍失败转用例 `block`）→ 下发 → 等 `action.result` → 预算/取消检查（每动作一次，`budgetSeq` 对账）→ 写一条 `status_change` 进度事件（`detail.kind=ui_progress`，见 3.8）；动作明细写 `ui_action_log`（唯一事实源，含 `case_sort`；失败动作留存完整 `observation`）。无步骤用例在拆解完成时写 `detail.kind=ui_decompose` 事件，步骤分母取自拆解结果但不回写用例。
-5. **验证阶段**：`observe(reason=verify)` 取证（强制截图）→ 组包判定场景（处理器直接传 `ui_execution_verdict`，纯文本；正文含结构化观察文本与截图 key 引用，不携带图片字节）→ 四值输出 → 服务端校验证据引用（观察序号 / 截图 key 存在且属于本用例验证阶段，校验失败转 `block`）→ 证据与结论写执行记录 `note`；判定明细写 `ui_action_log`（留存完整 `observation` 与截图引用，供人工复核）。
+5. **验证阶段**：`observe(reason=verify)` 取证（强制截图）→ 组包判定场景（处理器直接传 `ui_execution_verdict`，纯文本；正文含结构化观察文本与截图引用（文件资源 UUID），不携带图片字节）→ 四值输出 → 服务端校验证据引用（观察序号 / 文件资源 UUID 对应文件存在、属于本用例验证阶段，校验失败转 `block`）→ 证据与结论写执行记录 `note`；判定明细写 `ui_action_log`（留存完整 `observation` 与截图引用，供人工复核）。
 6. **回写**：复用既有 `submitExecutionRecord` 内部链路，`result` 取 `pass/fail/block/skipped`、`source='ai'`、`executor_id`=批次提交人；同步快照 `last_result`；进度统计经既有聚合自动生效（skipped 分支见 3.9）。**追加式与时序**：执行记录一律新增，任何来源都不物理覆盖既有行；同一冻结用例在本批次内只追加一条（按 `snapshot_node_id` + `execution_id` 去重，重复到达直接丢弃）。提交入口在同一事务内锁定计划节点行，取 `is_deleted=false` 的「最新有效记录」（按 `executed_at DESC, id DESC`）并追加新记录，再将 `ft_plan_node_snapshot.last_result` 派生为该最新记录的 `result`。若最新有效记录为 `source='manual'` 且其 `created_at` 晚于本批次 `ai_task.created_at`，AI 回写**不追加**、保留人工结论与快照状态；否则正常追加。历史批次与人工改判各有独立记录，计划「最新判定」始终由最新有效记录决定，历史逐条可查（4.3）。
 7. **批次收尾**：`result_meta` 写 `{counts:{pass,fail,block,skipped,untested}, caseResults:[…], budget:{actions,tokens,cost}}`（键名与执行结果枚举一致，不使用 `blocked` / `result` 等旧字段）；正常跑完任务置 `closed`；终止类走下方落存口径，已写判定不回滚。
 - **终止**：`POST /api/ai/tasks/{taskId}/executions/{executionId}/abort` 请求中止 → 停止新动作派发、有界等待在途动作结果 → 在回执到达或等待窗口到期时退出主循环 → 下发 `session.end(reason=cancelled)` → 任务置 `aborted`，已写判定与轨迹保留；已派发无结果的用例标 `unknown`，终态拒收迟到回执，不自动重试未知（4.1）。
@@ -598,9 +598,9 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 ### 4.3 判定与改判
 
 - 四值语义、证据强制与汇总规则按概设 4.6 实现；`note` 固定格式：`[AI判定] 结论；证据：<文字>（观察：<observationId/seq>；截图：<screenshot_ref>）`。
-- **多项必要预期逐项举证**：用例含多个必要预期时，判定输出须对**每一项**分别给出结论与证据引用（`items[]` 逐项列出观察序号 / 截图 key），不得只证其一即以整体 `pass`；任一必要预期证据缺失 → 该用例判 `block`（证据不足），不写 `pass`。
+- **多项必要预期逐项举证**：用例含多个必要预期时，判定输出须对**每一项**分别给出结论与证据引用（`items[]` 逐项列出观察序号 / 截图引用（文件资源 UUID）），不得只证其一即以整体 `pass`；任一必要预期证据缺失 → 该用例判 `block`（证据不足），不写 `pass`。
 - **反证优先**：出现与预期相反的确定证据（错误提示、错误数据、异常状态）即判 `fail`（反证成立），即使其余预期有通过证据，不以「多数预期通过」抵消反证。
-- **证据校验**：服务端校验判定引用的观察序号与截图 key 存在、属于本用例且来自本次验证阶段；校验失败不落库，转 `block` 并在 `note` 写明「证据校验失败」。
+- **证据校验**：服务端校验判定引用的观察序号与文件资源 UUID 对应文件存在、属于本用例且来自本次验证阶段；校验失败不落库，转 `block` 并在 `note` 写明「证据校验失败」。
 - 判定结果直接写入执行记录，不属 AI 生成物 / 提案，不适用待采纳；失败 / 终止时已写判定保留不回滚（见 4.2）。
 - 人工改判走既有 `POST /api/project/plans/:id/records`，新增一条 `source='manual'` 记录，不覆盖原 AI 判定与证据；事务内同步把快照 `last_result` 派生为最新有效记录的 `result`，进度与通过率自动重算。较新的人工记录按 4.2 时序规则阻止进行中的 AI 回写，用户核实后可在重发时手选该用例。
 - 节点状态图标五态与 skipped 统计分支在进度聚合查询中实现（`last_result='skipped'` → 已执行计数 +1、passed 不加）。
@@ -643,7 +643,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 | 调用前预留 / 后结算 | 复用 AI 底座 `ExecutionControl.reserve/commit/release`（AI 底座 4.2）：每次模型调用前按输入上限 + 输出上限 + 计价申请硬预留，超预留即拒调用、用例 `block`；调用后 `commit` 按实际用量结算并释放差值，调用失败 / 任务终态竞争失败时 `release`；`decompose`（拆解）、`retry`（重试）、`verdict`（判定）调用一律计入动作与 token / 成本，不因「非决策步」豁免 |
 | 步级动作上限 | 决策循环内计数，达上限 → 步 `block` → 用例 `block`；80% 时组包注入收敛提示 |
 | 批次 token / 成本 | 每次模型调用后按 `control.afterModelCall` 累计；达上限 → `aborted`，`abort_meta.reason=budget_exhausted` 并记录维度 |
-| 截图取证与纯文本判定 | 验证阶段强制截图并留存引用供人工复核，模型输入仅含结构化观察文本与截图 key，不含图片字节；任何启用可用模型均可执行，1000011051 不再触发（3.7、3.8、4.5） |
+| 截图取证与纯文本判定 | 验证阶段强制截图并留存引用供人工复核，模型输入仅含结构化观察文本与截图引用（文件资源 UUID），不含图片字节；任何启用可用模型均可执行，1000011051 不再触发（3.7、3.8、4.5） |
 | 同动作 3 败 | 轨迹内滑动窗口计数，达阈值注入头铁提示 |
 | 批次 4h | UI 执行处理器单独计时，超时 → `aborted`（`abort_meta.reason=timeout`）；与失活清扫 600s 无心跳阈值相互独立 |
 | 心跳 | 等待动作、模型调用前后刷新 `heartbeat_at`（≤60 秒），避免长动作被清扫误杀 |
@@ -771,7 +771,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 - 服务端无新增依赖（复用 Spring AI 门面、任务引擎、文件域）。
 - 新增独立组件 `runner/`（Playwright），见 `docs/04-detailed-design/09-runner/02-runner-core.md` 6.1；M1 过会项。
 - 前端无新依赖（表单化步骤编辑器用 Element Plus 组件拼装）。
-- **桌面版**：Electron 壳包裹现有 `web/` 构建产物，一套代码双形态；新增顶层目录 `desktop/`（壳工程、打包配置与 Runner 子进程托管），引入 `electron` / `electron-builder` 依赖——过会项；形态判别与渲染差异见 5.3。**桌面版托管 Runner 子进程**（`desktop-hosted` 模式，以登录态业务 `access token` 注册为本人专属实例、公共实例缺失时兜底分派，见 4.1；生命周期与注册协议见 Runner 分册 5）：渲染进程复用当前登录态业务 `access token`，经窄 IPC 桥交给壳进程，由壳以受控通道（stdin）注入子进程（不落配置、不进命令行、不写日志）；桌面版与 Runner 之间**只经服务端 WSS 通道交互，渲染进程不直连 Runner**，决策面仍在服务端。
+- **桌面版**：Electron 壳包裹现有 `web/` 构建产物，一套代码双形态；新增顶层目录 `desktop/`（壳工程、打包配置与 Runner 子进程托管），引入 `electron` / `electron-builder` 依赖——过会项；形态判别与渲染差异见 5.3。**桌面版托管 Runner 子进程**（`desktop-hosted` 模式，以登录态业务 `access token` 注册为本人专属实例、公共实例缺失时兜底分派，见 4.1；生命周期与注册协议见 Runner 分册 5）：渲染进程复用当前登录态业务 `access token`，经窄 IPC 桥交给壳进程，由壳以受控通道（stdin）注入子进程（不落配置、不进命令行、不写日志）；桌面版与 Runner 之间**只经服务端 WebSocket 通道（`ws://` / `wss://`）交互，渲染进程不直连 Runner**，决策面仍在服务端。
 
 ### 6.5 开发批次建议
 
@@ -806,3 +806,4 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 | V1.0 | 2026-12-01 | 收敛执行端准入模型：删除 `ai_runner_admission` 准入表与按环境 / 账号 / 信任域的准入校验，公共 / 私有仅由 `mode` + `owner_id` 表达（2.1.4、2.3、3.8、4.1）；公共实例免鉴权、不强制只读，无 origin 白名单与导航拦截（3.8、4.1）；删除 `ownerToken` 签发端点，桌面壳复用登录态业务 `access token` 经 stdin 注入（4.1、6.4）；`readOnly` 仅保留关闭 `evaluate` 语义（2.1、4.1）；数据表由五张改四张（2.3、6.2）。 |
 | V1.0 | 2026-12-04 | 截图清理落表：新增 `ui_screenshot_cleanup` 记录批次终态登记、保留期与退避重试状态，补 DDL、索引、迁移脚本与归属口径（2.1.5、2.4、6.2）。 |
 | V1.0 | 2026-12-05 | 补齐测试环境连接测试接口与页面行为：已保存环境只读探测全部入口 URL，返回逐项状态与耗时，不落库、不阻断保存（3.5.1、5.1）。 |
+| V1.0 | 2026-12-05 | 截图上传改用既有文件上传 `POST /api/files` 与登录态 JWT，`screenshot_ref` 改为文件资源 UUID，删除 `uploadGrant` 与等待项强绑定（2.1、2.3、2.4、3.10、4.1–4.3、4.7、6.4）；Runner 通道表述改为 WebSocket（`ws://` / `wss://`）。 |

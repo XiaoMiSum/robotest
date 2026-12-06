@@ -1,7 +1,7 @@
 # 软件测试平台——项目仓库框架与技术架构设计
 
 **文档版本**：V1.1
-**日期**：2026-11-27
+**日期**：2026-12-05
 **状态**：已发布
 
 ---
@@ -49,7 +49,7 @@ robotest/
 │       │   └── db/              # 初始化基线和迁移脚本
 │       └── test/
 │
-├── runner/                      # AI 执行端（哑执行面，独立 npm 包，出站连接服务端 WSS）
+├── runner/                      # AI 执行端（哑执行面，独立 npm 包，出站连接服务端 WebSocket：ws/wss）
 │   ├── package.json
 │   └── src/                     # 协议、会话与凭据、动作执行、观察采集、CLI 壳
 │
@@ -60,7 +60,7 @@ robotest/
 └── AGENTS.md                    # AI 开发总约定
 ```
 
-目录名称和实现细节以当前仓库为准；本树只表达职责边界，不作为完整文件清单。`runner/` 为 AI 执行（UI 自动化测试）的浏览器执行端，独立构建、不参与 `web/` / `server/` 构建链，协议与职责见 `docs/04-detailed-design/09-runner/01-readme.md`。`desktop/` 为桌面版壳（Electron 包裹 `web/` 构建产物，一套代码双形态；AI 执行发起入口双端渲染，后端强制校验执行端可用性；随登录以子进程托管 `runner/`，复用业务 access token 注册为用户绑定实例，无在线公共实例时兜底分派），桌面版与执行端之间只经服务端 WSS 通道、无直连；`runner/` 的独立桌面壳已由桌面版托管取代，见 `docs/02-high-level-design/03-function-testing/03-hld-ai-ui-testing.md` 6.1 术语消歧。
+目录名称和实现细节以当前仓库为准；本树只表达职责边界，不作为完整文件清单。`runner/` 为 AI 执行（UI 自动化测试）的浏览器执行端，独立构建、不参与 `web/` / `server/` 构建链，协议与职责见 `docs/04-detailed-design/09-runner/01-readme.md`。`desktop/` 为桌面版壳（Electron 包裹 `web/` 构建产物，一套代码双形态；AI 执行发起入口双端渲染，后端强制校验执行端可用性；随登录以子进程托管 `runner/`，复用业务 access token 注册为用户绑定实例，无在线公共实例时兜底分派），桌面版与执行端之间只经服务端 WebSocket 通道（`ws://` / `wss://`）、无直连；`runner/` 的独立桌面壳已由桌面版托管取代，见 `docs/02-high-level-design/03-function-testing/03-hld-ai-ui-testing.md` 6.1 术语消歧。
 
 ## 3. 技术选型
 
@@ -196,6 +196,7 @@ docs/00-spec/20-contracts/03-realtime-protocol.md
 | V1.0 | 2026-11-25 | 仓库树登记顶层 `runner/` 执行端与 `desktop/` 桌面版壳，技术选型补 Playwright、Electron + electron-builder（均为过会项） |
 | V1.0 | 2026-11-27 | §5 数据库迁移口径对齐数据库规范 §5「全量基线 + 版本化迁移」双交付，补基线版本 / 升级路径 / CI 迁移测试引用 |
 | V1.0 | 2026-12-01 | 执行端托管口径收敛：CLI 公共实例免鉴权注册，桌面壳复用登录态业务 access token；无在线公共实例时由专属实例兜底（§2、§3）。 |
+| V1.1 | 2026-12-05 | 执行端通道改为 WebSocket（`ws://` / `wss://`），不再限定 WSS（§2）。 |
 
 ---
 

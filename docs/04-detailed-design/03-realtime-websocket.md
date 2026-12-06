@@ -1,7 +1,7 @@
 # 软件测试平台——WebSocket 实时通信详细设计
 
 **文档版本**：V1.0
-**日期**：2026-09-24
+**日期**：2026-12-05
 **状态**：起草中
 
 ---
@@ -129,7 +129,7 @@ wss://<host>/ws/{resourceType}/{resourceId}?ticket=<opaque-ticket>
 
 握手任一步骤失败都必须在加入业务房间前拒绝连接；不得先建立房间再异步补鉴权。Origin 缺失、生产环境使用通配符或 Ticket 无效时均按安全策略拒绝。
 
-**部署级非浏览器客户端例外**：AI 执行端 Runner（`wss://{server}/ws/runner`）不申请资源 Ticket、不携带工作空间 / 项目上下文。`desktop-hosted` 实例经握手 `Authorization` 头提交登录态业务 access token，服务端验签并从 `sub` / `userId` 取实例归属；`cli` 公共实例不带 `Authorization` 头，握手免鉴权放行；其后首帧仅作 `mode` 声明，并与凭据存在性交叉校验。仍严格遵守「握手即鉴权、不得先建连后补鉴权」，凭据不出现在 URL 与首帧载荷中。端点与帧协议见 `docs/04-detailed-design/09-runner/02-runner-core.md` 3.1。
+**部署级非浏览器客户端例外**：AI 执行端 Runner（`{ws|wss}://{server}/ws/runner`）不申请资源 Ticket、不携带工作空间 / 项目上下文。`desktop-hosted` 实例经握手 `Authorization` 头提交登录态业务 access token，服务端验签并从 `sub` / `userId` 取实例归属；`cli` 公共实例不带 `Authorization` 头，握手免鉴权放行（当前发布版本不部署该形态，仅本地联调）；其后首帧仅作 `mode` 声明，并与凭据存在性交叉校验。仍严格遵守「握手即鉴权、不得先建连后补鉴权」，凭据不出现在 URL 与首帧载荷中。端点与帧协议见 `docs/04-detailed-design/09-runner/02-runner-core.md` 3.1。
 
 ### 3.3 文本 JSON 消息信封
 
@@ -342,3 +342,4 @@ WebSocket 文本写入操作的数据库事务边界、异步落库、重试和�
 | V1.0 | 2026-11-18 | 移除文档协作 WebSocket 的 RBAC 权限码口径：可写帧统一按文档成员关系校验，房间、订阅、错误帧与验证清单同步改为成员归属口径 |
 | V1.0 | 2026-11-26 | 3.2 补部署级非浏览器客户端（Runner）握手鉴权例外：凭据走 `Authorization` 头、首帧仅身份声明，不复用 Ticket 与上下文头 |
 | V1.0 | 2026-12-01 | Runner 握手例外收敛：`desktop-hosted` 复用登录态业务 access token 验签取归属，`cli` 公共实例免鉴权；保留 `allowedOrigins` 作为 WSS 部署层 Origin 白名单并明确与浏览器目标 origin 无关（3.2、3.5）。 |
+| V1.0 | 2026-12-05 | Runner 控制通道端点放开为 `ws://` / `wss://`（3.2）。 |
