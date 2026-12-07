@@ -7,8 +7,10 @@ import PlanTimeline from '@/components/project/ai/PlanTimeline.vue'
 import TraceEventList from '@/components/project/ai/TraceEventList.vue'
 import UiActionLogList from '@/components/project/functional-testing/plan/UiActionLogList.vue'
 import UiExecutionSummary from '@/components/project/functional-testing/plan/UiExecutionSummary.vue'
+import UiVerdictReviewList from '@/components/project/functional-testing/plan/UiVerdictReviewList.vue'
 import { useAiTaskDetail } from '@/composables/project/ai/useAiTaskDetail'
 import { useUiActionLogs } from '@/composables/project/functional-testing/plan/useUiActionLogs'
+import { useUiVerdictReviews } from '@/composables/project/functional-testing/plan/useUiVerdictReviews'
 
 const {
   loading,
@@ -16,6 +18,7 @@ const {
   notFound,
   detail,
   submitterText,
+  memberName,
   aiAvailable,
   statusMeta,
   typeMeta,
@@ -55,11 +58,33 @@ const {
   executionId: () => execution.value?.executionId ?? null,
 })
 
+const {
+  items: verdictReviews,
+  requiredCount: verdictReviewRequired,
+  reviewedCount: verdictReviewReviewed,
+  loading: verdictReviewLoading,
+  error: verdictReviewError,
+  load: loadVerdictReviews,
+  submit: submitVerdictReview,
+} = useUiVerdictReviews({
+  taskId,
+  executionId: () => execution.value?.executionId ?? null,
+})
+
 // 切换执行批次或任务类型时重拉轨迹，避免把旧批次的动作明细挂到新执行上
 watch(
   [isUiExecution, () => execution.value?.executionId],
   ([ui, executionId]) => {
     if (ui && executionId) void loadUiLogs()
+  },
+  { immediate: true },
+)
+
+// 复核清单按批次隔离，切换执行或批次进入终态后必须重拉，避免旧批次结论串到新批次
+watch(
+  [isUiExecution, () => execution.value?.executionId, () => execution.value?.status],
+  ([ui, executionId]) => {
+    if (ui && executionId) void loadVerdictReviews()
   },
   { immediate: true },
 )
@@ -165,6 +190,25 @@ watch(
         <section v-if="isUiExecution" class="task-section">
           <h2 class="task-section__title">批次结果</h2>
           <UiExecutionSummary :result-meta="detail.resultMeta" :abort-meta="detail.abortMeta" />
+        </section>
+
+        <!-- 判定复核：批次终态按 ≥10%（至少 1 条）抽样，结论不覆盖 AI 判定（详设 09 §3.10.1、§5.4） -->
+        <section
+          v-if="isUiExecution && (verdictReviews.length > 0 || verdictReviewLoading || verdictReviewError)"
+          class="task-section"
+        >
+          <h2 class="task-section__title">判定复核</h2>
+          <UiVerdictReviewList
+            :items="verdictReviews"
+            :required-count="verdictReviewRequired"
+            :reviewed-count="verdictReviewReviewed"
+            :loading="verdictReviewLoading"
+            :error="verdictReviewError"
+            :resolve-screenshot="resolveUiScreenshot"
+            :submit-review="submitVerdictReview"
+            :reviewer-name="memberName"
+            @retry="loadVerdictReviews"
+          />
         </section>
 
         <!-- 计划步骤：plan 快照驱动，AI 自主规划不承诺固定序列（交互 2.2） -->

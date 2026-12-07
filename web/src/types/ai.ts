@@ -521,6 +521,36 @@ export interface UiScreenshotAccess {
   expiresIn: number
 }
 
+/** 判定复核项（详设 09 §3.10.1）：AI 判定与证据为抽样快照，结论不覆盖执行记录 */
+export interface UiVerdictReview {
+  id: string
+  recordId: string
+  snapshotNodeId: string
+  caseSort: number | null
+  caseTitle: string
+  aiResult: string
+  aiNote: string | null
+  screenshotRef: string | null
+  /** consistent / inconsistent；null 表示待复核 */
+  reviewResult: string | null
+  reviewNote: string | null
+  reviewerId: string | null
+  reviewedAt: string | null
+}
+
+/** 判定复核清单（详设 09 §3.10.1）：requiredCount = 抽样条数，reviewedCount = 已提交条数 */
+export interface UiVerdictReviewsResult {
+  list: UiVerdictReview[]
+  total: number
+  requiredCount: number
+  reviewedCount: number
+}
+
+export interface UiVerdictReviewSubmitPayload {
+  result: 'consistent' | 'inconsistent'
+  note?: string
+}
+
 /** 本机执行端状态（详设 09 §3.12）：仅当前用户的 desktop-hosted 实例 */
 export interface RunnerInstanceMine {
   runnerId: string

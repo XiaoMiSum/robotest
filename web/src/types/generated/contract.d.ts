@@ -3296,6 +3296,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ai/tasks/{taskId}/verdict-reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getVerdictReviews"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai/tasks/{taskId}/verdict-reviews/{recordId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["submitVerdictReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/project/ft-environments/{id}/test-connection": {
         parameters: {
             query?: never;
@@ -7410,6 +7442,51 @@ export interface components {
             /** Format: int32 */
             code?: number;
             data?: components["schemas"]["PageResultAiActionLogRespDTO"];
+            msg?: string;
+        };
+        AiVerdictReviewRespDTO: {
+            /** Format: uuid */
+            id?: string;
+            /** Format: uuid */
+            recordId?: string;
+            /** Format: uuid */
+            snapshotNodeId?: string;
+            /** Format: int32 */
+            caseSort?: number;
+            caseTitle?: string;
+            aiResult?: string;
+            aiNote?: string;
+            screenshotRef?: string;
+            reviewResult?: string;
+            reviewNote?: string;
+            /** Format: uuid */
+            reviewerId?: string;
+            /** Format: date-time */
+            reviewedAt?: string;
+        };
+        AiVerdictReviewListRespDTO: {
+            list?: components["schemas"]["AiVerdictReviewRespDTO"][];
+            /** Format: int64 */
+            total?: number;
+            /** Format: int64 */
+            requiredCount?: number;
+            /** Format: int64 */
+            reviewedCount?: number;
+        };
+        AiVerdictReviewSubmitReqDTO: {
+            result?: string;
+            note?: string;
+        };
+        ResultAiVerdictReviewRespDTO: {
+            /** Format: int32 */
+            code?: number;
+            data?: components["schemas"]["AiVerdictReviewRespDTO"];
+            msg?: string;
+        };
+        ResultAiVerdictReviewListRespDTO: {
+            /** Format: int32 */
+            code?: number;
+            data?: components["schemas"]["AiVerdictReviewListRespDTO"];
             msg?: string;
         };
         FtEnvironmentConnectionTestRespDTO: {
@@ -14124,6 +14201,57 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ResultFileAccessUrlRespDTO"];
+                };
+            };
+        };
+    };
+    getVerdictReviews: {
+        parameters: {
+            query?: {
+                executionId?: string;
+            };
+            header?: never;
+            path: {
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ResultAiVerdictReviewListRespDTO"];
+                };
+            };
+        };
+    };
+    submitVerdictReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+                recordId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiVerdictReviewSubmitReqDTO"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ResultAiVerdictReviewRespDTO"];
                 };
             };
         };

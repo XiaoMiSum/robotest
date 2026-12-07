@@ -16,6 +16,9 @@ import type {
   UiActionLogsQuery,
   UiActionLogsResult,
   UiScreenshotAccess,
+  UiVerdictReview,
+  UiVerdictReviewSubmitPayload,
+  UiVerdictReviewsResult,
 } from '@/types'
 import type { PageResult } from '@/types'
 
@@ -86,6 +89,23 @@ export function fetchAiActionLogs(
 /** 截图对象 key 换签（详设 09 §3.10）：URL 只用于即时渲染，不持久化 */
 export function fetchUiScreenshotAccess(taskId: string, ref: string): Promise<UiScreenshotAccess> {
   return get(`/ai/tasks/${encodeURIComponent(taskId)}/screenshots/access-url`, { ref })
+}
+
+/** 判定复核清单（详设 09 §3.10.1）：executionId 缺省最新；非 UI 任务或无 AI 判定返回空集合 */
+export function fetchUiVerdictReviews(
+  taskId: string,
+  executionId?: string,
+): Promise<UiVerdictReviewsResult> {
+  return get(`/ai/tasks/${taskId}/verdict-reviews`, executionId ? { executionId } : {})
+}
+
+/** 提交复核结论（详设 09 §3.10.1）：recordId 必须命中当前执行且未复核，否则 1000011053 */
+export function submitUiVerdictReview(
+  taskId: string,
+  recordId: string,
+  payload: UiVerdictReviewSubmitPayload,
+): Promise<UiVerdictReview> {
+  return post(`/ai/tasks/${taskId}/verdict-reviews/${recordId}`, payload)
 }
 
 /** 本机执行端状态（详设 09 §3.12）：无实例返回 null，按 none 作用域不携带上下文头 */

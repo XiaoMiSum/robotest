@@ -340,6 +340,14 @@ describe('useAiTaskDetail', () => {
       const u = mountDetail()
       await vi.waitFor(() => expect(u.submitterText.value).toBe('aaaaaaaa…'))
     })
+
+    it('成员映射可解析复核人，未知用户与空值按兜底展示', async () => {
+      const s = mountDetail()
+      await vi.waitFor(() => expect(s.memberName('u1')).toBe('张三'))
+
+      expect(s.memberName('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee')).toBe('aaaaaaaa…')
+      expect(s.memberName(null)).toBe('系统')
+    })
   })
 
   describe('行操作', () => {

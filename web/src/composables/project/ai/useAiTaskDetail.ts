@@ -52,6 +52,8 @@ export function useAiTaskDetail() {
 
   const submitterText = ref('—')
   const aiAvailable = ref(true)
+  /** 成员名映射供发起人与复核人共用，避免逐条回查成员接口 */
+  const memberNames = ref<Record<string, string>>({})
 
   /** 仅 running（进行中）轮询；加载失败或非进行中不轮询，轮询在 store 内按非 running 停止 */
   const shouldPoll = computed(
@@ -59,17 +61,27 @@ export function useAiTaskDetail() {
   )
 
   async function loadMemberName(submittedBy: string | null): Promise<void> {
-    if (!submittedBy) {
-      submitterText.value = '系统'
-      return
-    }
     try {
       const page = await fetchMembers({ pageNo: 1, pageSize: 100 })
-      const member = page.list.find((item) => item.userId === submittedBy)
-      submitterText.value = member?.name ?? (submittedBy.length > 8 ? `${submittedBy.slice(0, 8)}…` : submittedBy)
+      const names: Record<string, string> = {}
+      for (const item of page.list) names[item.userId] = item.name
+      memberNames.value = names
+      submitterText.value = resolveMemberName(submittedBy, names)
     } catch {
-      submitterText.value = submittedBy.length > 8 ? `${submittedBy.slice(0, 8)}…` : submittedBy
+      submitterText.value = resolveMemberName(submittedBy, memberNames.value)
     }
+  }
+
+  function resolveMemberName(userId: string | null, names: Record<string, string>): string {
+    if (!userId) return '系统'
+    const name = names[userId]
+    if (name) return name
+    return userId.length > 8 ? `${userId.slice(0, 8)}…` : userId
+  }
+
+  /** 复核人 / 发起人统一走同一映射；成员接口失败时按短 UUID 兜底，不阻塞正文渲染 */
+  function memberName(userId: string | null | undefined): string {
+    return resolveMemberName(userId ?? null, memberNames.value)
   }
 
   async function loadAiStatus(): Promise<void> {
@@ -255,6 +267,7 @@ export function useAiTaskDetail() {
     notFound,
     detail,
     submitterText,
+    memberName,
     aiAvailable,
     shouldPoll,
     statusMeta,
