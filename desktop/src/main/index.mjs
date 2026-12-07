@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { app, BrowserWindow, ipcMain, protocol, session, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, protocol, session, shell } from 'electron';
 import { IPC_CHANNELS } from '../shared/ipc-contract.mjs';
 import { APP_ORIGIN, CORS_PROBE_ROUTE, DEV_ORIGINS, SMOKE_ORIGINS, SMOKE_ROUTE } from '../shared/origins.mjs';
 import { loadRuntimeConfig } from '../shared/runtime-config.mjs';
@@ -8,6 +8,7 @@ import { installAppProtocol, registerAppScheme } from './app-protocol.mjs';
 import { NAVIGATION, classifyNavigation, safeDownloadFilename } from './navigation.mjs';
 import { isolateSessionForService } from './session-isolation.mjs';
 import { createIpcHandlers } from './handlers.mjs';
+import { installEditingShortcuts, shouldRemoveDefaultMenu } from './shortcuts.mjs';
 import { createRunnerHost, resolveRunnerHostConfig } from '../host/runner-host.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -130,6 +131,7 @@ function createWindow(appSession) {
   });
 
   applyNavigationPolicy(window);
+  installEditingShortcuts(window.webContents);
   debug(`loading ${targetUrl()}`);
   window.webContents.on('did-fail-load', (_event, code, description, url) => {
     console.error(`[desktop] 页面加载失败 ${code} ${description} ${url}`);
@@ -149,6 +151,7 @@ let runnerHost = null;
 
 app.whenReady().then(async () => {
   debug('ready');
+  if (shouldRemoveDefaultMenu()) Menu.setApplicationMenu(null);
   const appSession = session.fromPartition('persist:robotest');
   // protocol.handle 作用于调用它的 session：窗口使用独立 partition，必须在同一 session 上注册。
   installAppProtocol(appSession.protocol, {
