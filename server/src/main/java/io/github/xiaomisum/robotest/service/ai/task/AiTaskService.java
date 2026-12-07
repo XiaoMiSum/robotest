@@ -5,6 +5,7 @@ import io.github.xiaomisum.robotest.model.dto.request.ai.AiTaskConfirmReqDTO;
 import io.github.xiaomisum.robotest.model.dto.request.ai.AiTaskExecutionCreateReqDTO;
 import io.github.xiaomisum.robotest.model.dto.request.ai.AiTaskPageReqDTO;
 import io.github.xiaomisum.robotest.model.dto.request.ai.AiTaskSubmitReqDTO;
+import io.github.xiaomisum.robotest.model.dto.request.ai.AiVerdictReviewSubmitReqDTO;
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiActionLogRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiTaskConfirmRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiTaskCountRespDTO;
@@ -12,6 +13,8 @@ import io.github.xiaomisum.robotest.model.dto.response.ai.AiTaskEventsRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiTaskProposalRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiTaskRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiTaskSplitSummaryRespDTO;
+import io.github.xiaomisum.robotest.model.dto.response.ai.AiVerdictReviewListRespDTO;
+import io.github.xiaomisum.robotest.model.dto.response.ai.AiVerdictReviewRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.file.FileAccessUrlRespDTO;
 import xyz.migoo.framework.common.pojo.PageResult;
 
@@ -80,6 +83,13 @@ public interface AiTaskService {
 
     /** 3.10 截图对象 key 换签：ref 必须命中本任务轨迹，URL 不持久化 */
     FileAccessUrlRespDTO screenshotAccessUrl(UUID taskId, String ref, LoginUser loginUser);
+
+    /** 3.10.1 判定复核清单：executionId 缺省最新；非 UI 任务或无 AI 判定返回空集合 */
+    AiVerdictReviewListRespDTO getVerdictReviews(UUID taskId, UUID executionId, LoginUser loginUser);
+
+    /** 3.10.1 提交复核结论：recordId 必须命中本任务当前执行且未复核，否则 1000011053 */
+    AiVerdictReviewRespDTO submitVerdictReview(UUID taskId, UUID recordId, AiVerdictReviewSubmitReqDTO reqDTO,
+            LoginUser loginUser);
 
     /** 3.6.4 终止：仅 running / waiting_confirmation 的执行可终止（否则 1000018127），任务置 aborted */
     AiTaskRespDTO abort(UUID taskId, UUID executionId, LoginUser loginUser);

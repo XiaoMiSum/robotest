@@ -24,6 +24,7 @@ MIGRATIONS=(
   "$MIGRATION_DIR/V20261127000000__ai_ui_testing.sql"
   "$MIGRATION_DIR/V20261129000000__ui_verdict_writeback.sql"
   "$MIGRATION_DIR/V20261204000000__ui_screenshot_cleanup.sql"
+  "$MIGRATION_DIR/V20261206000000__ui_verdict_review.sql"
 )
 
 psql_admin() {
@@ -44,9 +45,9 @@ assert_count() {
   echo "  ok: $label"
 }
 
-CURRENT_TABLES_SQL="'ft_environment','ft_preset_actions','ui_action_log','ui_screenshot_cleanup','ai_runner_instance'"
+CURRENT_TABLES_SQL="'ft_environment','ft_preset_actions','ui_action_log','ui_screenshot_cleanup','ui_verdict_review','ai_runner_instance'"
 CURRENT_COLUMNS_SQL="VALUES ('ai_task','abort_meta'),('ft_plan','environment_id'),('ft_plan_execution_record','source'),('ft_plan_execution_record','execution_id')"
-CURRENT_INDEXES_SQL="'uk_ai_task_ui_running_plan','idx_ft_plan_environment_id','uk_ft_plan_execution_record_node_execution','uk_ui_screenshot_cleanup_ref'"
+CURRENT_INDEXES_SQL="'uk_ai_task_ui_running_plan','idx_ft_plan_environment_id','uk_ft_plan_execution_record_node_execution','uk_ui_screenshot_cleanup_ref','uk_ui_verdict_review_record'"
 
 count_tables() {
   psql_db -Atc "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ($CURRENT_TABLES_SQL)"
@@ -60,10 +61,10 @@ count_indexes() {
 
 assert_current() {
   local label="$1"
-  [[ "$(count_tables)" == "5" ]] || { echo "FAIL: $label 缺少新表" >&2; exit 1; }
+  [[ "$(count_tables)" == "6" ]] || { echo "FAIL: $label 缺少新表" >&2; exit 1; }
   [[ "$(count_columns)" == "4" ]] || { echo "FAIL: $label 缺少扩展列" >&2; exit 1; }
-  [[ "$(count_indexes)" == "4" ]] || { echo "FAIL: $label 缺少索引" >&2; exit 1; }
-  echo "  ok: ${label}（5 表 / 4 扩展列 / 4 索引）"
+  [[ "$(count_indexes)" == "5" ]] || { echo "FAIL: $label 缺少索引" >&2; exit 1; }
+  echo "  ok: ${label}（6 表 / 4 扩展列 / 5 索引）"
 }
 
 assert_baseline() {

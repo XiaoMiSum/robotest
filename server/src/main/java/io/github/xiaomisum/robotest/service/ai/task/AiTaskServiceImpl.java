@@ -8,6 +8,7 @@ import io.github.xiaomisum.robotest.model.dto.request.ai.AiTaskConfirmReqDTO;
 import io.github.xiaomisum.robotest.model.dto.request.ai.AiTaskExecutionCreateReqDTO;
 import io.github.xiaomisum.robotest.model.dto.request.ai.AiTaskPageReqDTO;
 import io.github.xiaomisum.robotest.model.dto.request.ai.AiTaskSubmitReqDTO;
+import io.github.xiaomisum.robotest.model.dto.request.ai.AiVerdictReviewSubmitReqDTO;
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiActionLogRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiTaskConfirmRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiTaskConfirmRespDTO.ItemResult;
@@ -20,6 +21,8 @@ import io.github.xiaomisum.robotest.model.dto.response.ai.AiTaskRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiTaskSplitSummaryRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiTaskTraceEventRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiTerminateReasonRespDTO;
+import io.github.xiaomisum.robotest.model.dto.response.ai.AiVerdictReviewListRespDTO;
+import io.github.xiaomisum.robotest.model.dto.response.ai.AiVerdictReviewRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.file.FileAccessUrlRespDTO;
 import io.github.xiaomisum.robotest.model.entity.ai.AiModelConfig;
 import io.github.xiaomisum.robotest.model.entity.ai.AiRunnerInstance;
@@ -29,7 +32,9 @@ import io.github.xiaomisum.robotest.model.entity.ai.AiTaskExecution;
 import io.github.xiaomisum.robotest.model.entity.ai.AiTaskProposal;
 import io.github.xiaomisum.robotest.model.entity.ai.AiTaskTraceEvent;
 import io.github.xiaomisum.robotest.model.entity.ai.UiActionLog;
+import io.github.xiaomisum.robotest.model.entity.ai.UiVerdictReview;
 import io.github.xiaomisum.robotest.model.entity.file.FileResource;
+import io.github.xiaomisum.robotest.model.entity.plan.TestPlanNodeSnapshot;
 import io.github.xiaomisum.robotest.repository.ai.AiRunnerInstanceMapper;
 import io.github.xiaomisum.robotest.repository.ai.AiTaskAdoptionMapper;
 import io.github.xiaomisum.robotest.repository.ai.AiTaskExecutionMapper;
@@ -37,7 +42,9 @@ import io.github.xiaomisum.robotest.repository.ai.AiTaskMapper;
 import io.github.xiaomisum.robotest.repository.ai.AiTaskProposalMapper;
 import io.github.xiaomisum.robotest.repository.ai.AiTaskTraceEventMapper;
 import io.github.xiaomisum.robotest.repository.ai.UiActionLogMapper;
+import io.github.xiaomisum.robotest.repository.ai.UiVerdictReviewMapper;
 import io.github.xiaomisum.robotest.repository.file.FileResourceMapper;
+import io.github.xiaomisum.robotest.repository.plan.TestPlanNodeSnapshotMapper;
 import io.github.xiaomisum.robotest.service.ai.config.AiSettingsReader;
 import io.github.xiaomisum.robotest.service.ai.task.core.BudgetGuard;
 import io.github.xiaomisum.robotest.service.ai.task.core.ExecutionLifecycle;
@@ -49,6 +56,7 @@ import io.github.xiaomisum.robotest.service.ai.ui.PlanSnapshotLock;
 import io.github.xiaomisum.robotest.service.ai.ui.UiExecutionAvailability;
 import io.github.xiaomisum.robotest.service.ai.ui.UiExecutionSessionStarter;
 import io.github.xiaomisum.robotest.service.ai.ui.UiExecutionSupport;
+import io.github.xiaomisum.robotest.service.ai.ui.UiVerdictReviewService;
 import io.github.xiaomisum.robotest.service.domain.file.S3StorageService;
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerBatchSessions;
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerInstanceService;
@@ -167,6 +175,12 @@ public class AiTaskServiceImpl implements AiTaskService {
     private FileResourceMapper fileResourceMapper;
     @Resource
     private S3StorageService storageService;
+    @Resource
+    private UiVerdictReviewMapper verdictReviewMapper;
+    @Resource
+    private TestPlanNodeSnapshotMapper planNodeSnapshotMapper;
+    @Resource
+    private UiVerdictReviewService verdictReviewService;
 
     // ---------- 3.6.2 提交（创建即启动） ----------
 
@@ -565,6 +579,144 @@ public class AiTaskServiceImpl implements AiTaskService {
         throw ServiceExceptionUtil.get(ErrorCodeConstants.UI_SCREENSHOT_REF_INVALID);
     }
 
+    // ---------- 3.10.1 判定复核 ----------
+
+    @Override
+    public AiVerdictReviewListRespDTO getVerdictReviews(UUID taskId, UUID executionId, LoginUser loginUser) {
+        AiTask task = requireVisible(taskId, loginUser);
+        projectAccessGuard.requireProjectMember(task.getProjectId(), loginUser.getId());
+        if (!Constants.AiTaskType.UI_EXECUTION.equals(task.getType())) {
+            return emptyVerdictReviews();
+        }
+        UUID targetExecutionId;
+        if (executionId != null) {
+            targetExecutionId = requireExecution(taskId, executionId).getId();
+        } else {
+            AiTaskExecution latest = executionMapper.selectLatestByTaskId(taskId);
+            if (latest == null) {
+                return emptyVerdictReviews();
+            }
+            targetExecutionId = latest.getId();
+        }
+        List<UiVerdictReview> rows = verdictReviewMapper.selectByExecution(
+                task.getProjectId(), taskId, targetExecutionId);
+        if (rows.isEmpty()) {
+            AiTaskExecution execution = executionMapper.selectById(targetExecutionId);
+            if (execution != null && isTerminalExecution(execution.getStatus())) {
+                // 终态登记缺失（如心跳超时清扫）时按同一规则补登记，保证复核入口不空置。
+                verdictReviewService.registerForExecution(task.getProjectId(), taskId, targetExecutionId);
+                rows = verdictReviewMapper.selectByExecution(task.getProjectId(), taskId, targetExecutionId);
+            }
+        }
+        return buildVerdictReviewList(rows);
+    }
+
+    @Override
+    public AiVerdictReviewRespDTO submitVerdictReview(UUID taskId, UUID recordId,
+            AiVerdictReviewSubmitReqDTO reqDTO, LoginUser loginUser) {
+        AiTask task = requireVisible(taskId, loginUser);
+        projectAccessGuard.requireProjectMember(task.getProjectId(), loginUser.getId());
+        if (!Constants.AiTaskType.UI_EXECUTION.equals(task.getType()) || recordId == null) {
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.UI_VERDICT_REVIEW_INVALID);
+        }
+        AiTaskExecution latest = executionMapper.selectLatestByTaskId(taskId);
+        if (latest == null) {
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.UI_VERDICT_REVIEW_INVALID);
+        }
+        UiVerdictReview review = verdictReviewMapper.selectByTaskExecutionAndRecord(
+                taskId, latest.getId(), recordId);
+        if (review == null || review.getReviewResult() != null) {
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.UI_VERDICT_REVIEW_INVALID);
+        }
+        String result = reqDTO.getResult();
+        String note = reqDTO.getNote() == null ? null : reqDTO.getNote().trim();
+        if (!Constants.VerdictReviewResult.CONSISTENT.equals(result)
+                && !Constants.VerdictReviewResult.INCONSISTENT.equals(result)) {
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.UI_VERDICT_REVIEW_INVALID);
+        }
+        if (Constants.VerdictReviewResult.INCONSISTENT.equals(result) && (note == null || note.isBlank())) {
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.UI_VERDICT_REVIEW_INVALID);
+        }
+        LocalDateTime now = LocalDateTime.now();
+        int updated = verdictReviewMapper.submitReview(review.getId(), result, note, loginUser.getId(), now);
+        if (updated == 0) {
+            // 并发提交时先写者赢，后到者按「已被复核」拒绝，避免覆盖他人结论。
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.UI_VERDICT_REVIEW_INVALID);
+        }
+        review.setReviewResult(result);
+        review.setReviewNote(note);
+        review.setReviewerId(loginUser.getId());
+        review.setReviewedAt(now);
+        return toVerdictReviewResp(review, caseTitles(List.of(review)).get(review.getSnapshotNodeId()));
+    }
+
+    private static boolean isTerminalExecution(String status) {
+        return Constants.AiTaskExecutionStatus.SUCCEEDED.equals(status)
+                || Constants.AiTaskExecutionStatus.ABORTED.equals(status);
+    }
+
+    private static AiVerdictReviewListRespDTO emptyVerdictReviews() {
+        AiVerdictReviewListRespDTO resp = new AiVerdictReviewListRespDTO();
+        resp.setList(List.of());
+        resp.setTotal(0L);
+        resp.setRequiredCount(0L);
+        resp.setReviewedCount(0L);
+        return resp;
+    }
+
+    private AiVerdictReviewListRespDTO buildVerdictReviewList(List<UiVerdictReview> rows) {
+        Map<UUID, String> titles = caseTitles(rows);
+        List<AiVerdictReviewRespDTO> list = rows.stream()
+                .map(row -> toVerdictReviewResp(row, titles.get(row.getSnapshotNodeId())))
+                .collect(Collectors.toList());
+        long reviewed = rows.stream().filter(row -> row.getReviewResult() != null).count();
+        AiVerdictReviewListRespDTO resp = new AiVerdictReviewListRespDTO();
+        resp.setList(list);
+        resp.setTotal((long) rows.size());
+        resp.setRequiredCount((long) rows.size());
+        resp.setReviewedCount(reviewed);
+        return resp;
+    }
+
+    private Map<UUID, String> caseTitles(List<UiVerdictReview> rows) {
+        Set<UUID> nodeIds = rows.stream().map(UiVerdictReview::getSnapshotNodeId)
+                .filter(Objects::nonNull).collect(Collectors.toSet());
+        if (nodeIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, String> titles = new LinkedHashMap<>();
+        for (TestPlanNodeSnapshot node : planNodeSnapshotMapper.selectBatchIds(nodeIds)) {
+            titles.put(node.getId(), node.getTitle() == null ? "" : node.getTitle());
+        }
+        return titles;
+    }
+
+    private static AiVerdictReviewRespDTO toVerdictReviewResp(UiVerdictReview row, String caseTitle) {
+        AiVerdictReviewRespDTO dto = new AiVerdictReviewRespDTO();
+        dto.setId(row.getId());
+        dto.setRecordId(row.getRecordId());
+        dto.setSnapshotNodeId(row.getSnapshotNodeId());
+        dto.setCaseSort(row.getCaseSort());
+        dto.setCaseTitle(caseTitle == null ? "" : caseTitle);
+        dto.setAiResult(row.getAiResult());
+        dto.setAiNote(row.getAiNote());
+        dto.setScreenshotRef(row.getScreenshotRef());
+        dto.setReviewResult(row.getReviewResult());
+        dto.setReviewNote(row.getReviewNote());
+        dto.setReviewerId(row.getReviewerId());
+        dto.setReviewedAt(row.getReviewedAt());
+        return dto;
+    }
+
+    /** 复核登记失败不能影响批次终态，留待查询时补登记兜底。 */
+    private void registerVerdictReviewsBestEffort(UUID projectId, UUID taskId, UUID executionId) {
+        try {
+            verdictReviewService.registerForExecution(projectId, taskId, executionId);
+        } catch (RuntimeException e) {
+            log.warn("UI 判定复核抽样登记失败 executionId={}", executionId, e);
+        }
+    }
+
     // ---------- 3.6.4 终止与再次执行 ----------
 
     @Override
@@ -586,6 +738,7 @@ public class AiTaskServiceImpl implements AiTaskService {
             if (leased != null) {
                 runnerInstanceService.release(leased.getRunnerId(), taskId);
             }
+            registerVerdictReviewsBestEffort(task.getProjectId(), taskId, executionId);
             return buildDetailResp(taskMapper.selectById(taskId), null, loginUser);
         }
         if (!executionLifecycle.terminate(taskId, executionId,

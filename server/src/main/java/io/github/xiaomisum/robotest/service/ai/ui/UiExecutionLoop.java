@@ -81,6 +81,8 @@ public class UiExecutionLoop {
     @Resource
     private UiScreenshotCleanupService screenshotCleanup;
     @Resource
+    private UiVerdictReviewService verdictReviews;
+    @Resource
     private UiPresetCredentials caseCredentials;
 
     public void run(AiTask task, UUID executionId, RunnerInstanceService.DispatchResult dispatch, Instant deadline) {
@@ -402,6 +404,7 @@ public class UiExecutionLoop {
                                Map<String, Object> resultMeta, ExecutionLifecycle.Usage usage) {
         lifecycle.succeed(task.getId(), executionId, List.of(), resultMeta, usage, false);
         scheduleScreenshotCleanup(task, executionId);
+        registerVerdictReviews(task, executionId);
         sessions.end(task.getId(), "done");
         instances.release(dispatch.runnerId(), task.getId());
     }
@@ -418,6 +421,7 @@ public class UiExecutionLoop {
         abortMeta.put("cost", usage.cost());
         lifecycle.terminateWithAbortMeta(task.getId(), executionId, code, message, abortMeta);
         scheduleScreenshotCleanup(task, executionId);
+        registerVerdictReviews(task, executionId);
         sessions.end(task.getId(), "aborted");
         instances.release(dispatch.runnerId(), task.getId());
     }
@@ -429,6 +433,15 @@ public class UiExecutionLoop {
         } catch (RuntimeException e) {
             // 清理登记失败不能影响执行终态落库，留待孤儿扫描兜底。
             log.warn("UI 截图清理任务登记失败 executionId={}", executionId, e);
+        }
+    }
+
+    /** 判定复核抽样不随批次终态阻塞：登记失败留待查询时补登记。 */
+    private void registerVerdictReviews(AiTask task, UUID executionId) {
+        try {
+            verdictReviews.registerForExecution(task.getProjectId(), task.getId(), executionId);
+        } catch (RuntimeException e) {
+            log.warn("UI 判定复核抽样登记失败 executionId={}", executionId, e);
         }
     }
 

@@ -5,12 +5,15 @@ import io.github.xiaomisum.robotest.model.dto.request.ai.AiTaskConfirmReqDTO;
 import io.github.xiaomisum.robotest.model.dto.request.ai.AiTaskExecutionCreateReqDTO;
 import io.github.xiaomisum.robotest.model.dto.request.ai.AiTaskPageReqDTO;
 import io.github.xiaomisum.robotest.model.dto.request.ai.AiTaskSubmitReqDTO;
+import io.github.xiaomisum.robotest.model.dto.request.ai.AiVerdictReviewSubmitReqDTO;
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiActionLogRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiTaskConfirmRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiTaskCountRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiTaskEventsRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiTaskProposalRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiTaskRespDTO;
+import io.github.xiaomisum.robotest.model.dto.response.ai.AiVerdictReviewListRespDTO;
+import io.github.xiaomisum.robotest.model.dto.response.ai.AiVerdictReviewRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.file.FileAccessUrlRespDTO;
 import io.github.xiaomisum.robotest.service.ai.task.AiTaskService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -122,6 +125,22 @@ public class AiTaskController {
     public Result<FileAccessUrlRespDTO> screenshotAccessUrl(@AuthenticationPrincipal LoginUser loginUser,
             @PathVariable UUID taskId, @RequestParam String ref) {
         return Result.ok(aiTaskService.screenshotAccessUrl(taskId, ref, loginUser));
+    }
+
+    /** 3.10.1 判定复核清单（executionId 缺省最新；非 UI 任务或无 AI 判定返回空集合） */
+    @GetMapping("/{taskId}/verdict-reviews")
+    public Result<AiVerdictReviewListRespDTO> getVerdictReviews(@AuthenticationPrincipal LoginUser loginUser,
+            @PathVariable UUID taskId,
+            @RequestParam(value = "executionId", required = false) UUID executionId) {
+        return Result.ok(aiTaskService.getVerdictReviews(taskId, executionId, loginUser));
+    }
+
+    /** 3.10.1 提交复核结论（recordId 必须命中当前执行且未复核，否则 1000011053） */
+    @PostMapping("/{taskId}/verdict-reviews/{recordId}")
+    public Result<AiVerdictReviewRespDTO> submitVerdictReview(@AuthenticationPrincipal LoginUser loginUser,
+            @PathVariable UUID taskId, @PathVariable UUID recordId,
+            @RequestBody @Valid AiVerdictReviewSubmitReqDTO reqDTO) {
+        return Result.ok(aiTaskService.submitVerdictReview(taskId, recordId, reqDTO, loginUser));
     }
 
     /** 3.6.4 终止执行（执行与任务置 aborted，终止原因「用户中止」） */

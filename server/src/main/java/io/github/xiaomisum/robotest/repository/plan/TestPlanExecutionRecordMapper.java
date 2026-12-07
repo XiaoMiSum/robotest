@@ -1,5 +1,6 @@
 package io.github.xiaomisum.robotest.repository.plan;
 
+import io.github.xiaomisum.robotest.framework.common.Constants;
 import io.github.xiaomisum.robotest.model.entity.plan.TestPlanExecutionRecord;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Param;
@@ -53,6 +54,19 @@ public interface TestPlanExecutionRecordMapper extends BaseMapperX<TestPlanExecu
               WHERE is_deleted = FALSE AND execution_id IS NOT NULL DO NOTHING
             """)
     int insertAiRecord(@Param("record") TestPlanExecutionRecord record);
+
+    /**
+     * 判定复核抽样总体（详设 4.3）：本批次全部 source = ai 的执行记录（含 skipped），
+     * 按写入时序稳定排序，供等距抽样使用。
+     */
+    default List<TestPlanExecutionRecord> selectAiByExecution(UUID executionId) {
+        return selectList(new LambdaQueryWrapperX<TestPlanExecutionRecord>()
+                .eq(TestPlanExecutionRecord::getExecutionId, executionId)
+                .eq(TestPlanExecutionRecord::getSource, Constants.ExecutionRecordSource.AI)
+                .eq(TestPlanExecutionRecord::getIsDeleted, false)
+                .orderByAsc(TestPlanExecutionRecord::getExecutedAt)
+                .orderByAsc(TestPlanExecutionRecord::getId));
+    }
 
     /** 同一冻结用例在同一批次内去重；ON CONFLICT 兜底并发，此处先做显式判定 */
     default boolean existsByNodeAndExecution(UUID planId, UUID snapshotNodeId, UUID executionId) {

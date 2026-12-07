@@ -57,4 +57,14 @@ public interface UiActionLogMapper extends BaseMapperX<UiActionLog> {
         return selectCount(new LambdaQueryWrapperX<UiActionLog>()
                 .eq(UiActionLog::getScreenshotRef, ref)) > 0;
     }
+
+    /** 判定复核抽样：取该用例在本批次的 verdict 行，回填 caseSort 与证据截图（3.10.1） */
+    default UiActionLog selectVerdictByExecutionAndNode(UUID executionId, UUID snapshotNodeId) {
+        return selectOne(new LambdaQueryWrapperX<UiActionLog>()
+                .eq(UiActionLog::getExecutionId, executionId)
+                .eq(UiActionLog::getSnapshotNodeId, snapshotNodeId)
+                .eq(UiActionLog::getKind, "verdict")
+                .orderByDesc(UiActionLog::getSeq)
+                .last("LIMIT 1"));
+    }
 }

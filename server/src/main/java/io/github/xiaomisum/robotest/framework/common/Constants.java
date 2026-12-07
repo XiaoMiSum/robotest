@@ -249,6 +249,12 @@ public final class Constants {
         String AI = "ai";
     }
 
+    /** 判定人工抽样复核结论（详设 09 §2.1.6）：不覆盖 AI 判定，仅留痕并计入评测 */
+    public interface VerdictReviewResult {
+        String CONSISTENT = "consistent";
+        String INCONSISTENT = "inconsistent";
+    }
+
     public interface BugOperation {
         String CREATE = "create";
         String UPDATE = "update";
