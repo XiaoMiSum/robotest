@@ -7,7 +7,8 @@ import { ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { copySelected, cutSelected, pasteToSelected, hasClipboard } from '@/minder/clipboard'
 import { DEFAULT_NODE_TEXT } from '@/minder/jumping'
-import type { Minder } from '@/minder/types'
+import type { Minder, MinderNode } from '@/minder/types'
+import type { CaseNodeType } from '@/types'
 
 interface KMEditorLike {
   minder: Minder
@@ -35,12 +36,23 @@ export function useMindmapNodeOps(
     kmEditorRef.value?.editText()
   }
 
+  function applyType(data: Record<string, unknown>, type: CaseNodeType): void {
+    data.type = type
+    if (type === 'case') {
+      if (!data.priority) data.priority = 'P2'
+    } else {
+      delete data.priority
+    }
+  }
+
+  function getSelectedNode(): MinderNode | null {
+    return getMinder()?.getSelectedNode() ?? null
+  }
+
   function markAs(type: string) {
     const data = getSelectedNodeData()
     if (!data) return
-    data.type = type
-    if (type === 'case' && !data.priority) data.priority = 'P2'
-    if (type !== 'case') delete data.priority
+    applyType(data, type as CaseNodeType)
     getMinder()?.refresh()
     updateSelectedState()
   }
@@ -65,6 +77,62 @@ export function useMindmapNodeOps(
 
   function addChild() { exec('AppendChildNode', DEFAULT_NODE_TEXT) }
   function addSibling() { exec('AppendSiblingNode', DEFAULT_NODE_TEXT) }
+
+  type NodeWithParent = MinderNode & { parent?: NodeWithParent | null }
+
+  function hasCaseInLine(node: MinderNode): boolean {
+    const root = getMinder()?.getRoot()
+    if (!root) return false
+    // 仅祖先链（根 -> 该节点，含自身）限制：子节点分支已含用例不影响该节点新增用例
+    let current: NodeWithParent | null = node as NodeWithParent
+    while (current) {
+      if (current.data.type === 'case') return true
+      if ((current as unknown as MinderNode) === root) break
+      current = current.parent ?? null
+    }
+    return false
+  }
+
+  function canAddChildType(type: CaseNodeType): boolean {
+    const node = getSelectedNode()
+    if (!node) return false
+    const sourceType = (node.data.type as CaseNodeType | undefined) ?? 'normal'
+    if (sourceType === 'precondition' || sourceType === 'expected') return false
+    if (sourceType === 'step') return type === 'expected'
+    if (sourceType === 'case') return type === 'normal' || type === 'precondition' || type === 'step'
+    // normal
+    if (type === 'normal') return true
+    if (type === 'case') return !hasCaseInLine(node)
+    return false
+  }
+
+  function addChildWithType(type: CaseNodeType): boolean {
+    const node = getSelectedNode()
+    if (!node) return false
+    if (!canAddChildType(type)) return false
+    exec('AppendChildNode', DEFAULT_NODE_TEXT)
+    const created = getMinder()?.getSelectedNode()
+    if (!created) return false
+    applyType(created.data, type)
+    getMinder()?.refresh()
+    updateSelectedState()
+    return true
+  }
+
+  function addSiblingWithType(type: CaseNodeType): boolean {
+    const node = getSelectedNode()
+    const minder = getMinder()
+    if (!node || !minder) return false
+    if (node === minder.getRoot()) return false
+    exec('AppendSiblingNode', DEFAULT_NODE_TEXT)
+    const created = minder.getSelectedNode()
+    if (!created) return false
+    applyType(created.data, type)
+    minder.refresh()
+    updateSelectedState()
+    return true
+  }
+
   function deleteNode() { exec('RemoveNode') }
 
   function copyNode() {
@@ -101,6 +169,9 @@ export function useMindmapNodeOps(
     clearMark,
     addChild,
     addSibling,
+    addChildWithType,
+    addSiblingWithType,
+    canAddChildType,
     deleteNode,
     copyNode,
     cutNode,

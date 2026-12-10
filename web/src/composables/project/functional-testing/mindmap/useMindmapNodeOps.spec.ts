@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Minder } from '@/minder/types'
+import type { Minder, MinderNode } from '@/minder/types'
 
 const mocks = vi.hoisted(() => ({
   copySelected: vi.fn<(minder: Minder) => boolean>(),
@@ -323,6 +323,140 @@ describe('useMindmapNodeOps', () => {
     it('导出 hasClipboard 引用', () => {
       const sut = makeSut()
       expect(sut.hasClipboard).toBe(mocks.hasClipboard)
+    })
+  })
+
+  describe('addChildWithType/addSiblingWithType/canAddChildType', () => {
+    type TestNode = MinderNode & { parent: MinderNode | null; getChildren: () => TestNode[] }
+
+    function makeNode(data: Record<string, unknown>, children: TestNode[] = [], parent: MinderNode | null = null): TestNode {
+      const node = {
+        data,
+        parent,
+        getChildren: () => children as unknown as MinderNode[],
+        traverse: (fn: (n: MinderNode) => void) => {
+          const walk = (n: TestNode): void => {
+            fn(n)
+            children.forEach((child) => walk(child))
+          }
+          walk(node as unknown as TestNode)
+        },
+      } as unknown as TestNode
+      children.forEach((c) => { (c as unknown as { parent: MinderNode | null }).parent = node as unknown as MinderNode })
+      return node
+    }
+
+    it('normal 节点可新增 case 子节点并默认 P2', () => {
+      const root = makeNode({ id: 'root', type: 'normal' }, [])
+      const selected = makeNode({ id: 'n1', type: 'normal' }, [], root)
+      ;(root as unknown as { getChildren: () => TestNode[] }).getChildren = () => [selected]
+      const created = makeNode({ id: 'n2', type: 'normal' }, [], selected)
+      const selectedNodeMock = minder.getSelectedNode as ReturnType<typeof vi.fn>
+      selectedNodeMock.mockReset()
+      selectedNodeMock
+        .mockReturnValueOnce(selected)  // addChildWithType 取当前节点
+        .mockReturnValueOnce(selected)  // canAddChildType -> getSelectedNode
+        .mockReturnValueOnce(created)   // exec 后 refresh 选中新节点
+        .mockReturnValueOnce(created)   // addChildWithType 取创建后的节点
+      ;(minder as unknown as { getRoot: () => MinderNode }).getRoot = () => root
+      const updateSelectedState = vi.fn()
+      const sut = makeSut({ updateSelectedState })
+      const ok = sut.addChildWithType('case')
+      expect(ok).toBe(true)
+      expect(minder.execCommand).toHaveBeenCalledWith('AppendChildNode', '分支主题')
+      expect(created.data.type).toBe('case')
+      expect(created.data.priority).toBe('P2')
+      expect(updateSelectedState).toHaveBeenCalled()
+    })
+
+    it('同一条线含 case 时 normal 节点不可新增 case（祖先链含 case）', () => {
+      const root = makeNode({ id: 'root', type: 'normal' }, [])
+      const caseNode = makeNode({ id: 'c1', type: 'case' }, [], root)
+      const selected = makeNode({ id: 'n1', type: 'normal' }, [], caseNode)
+      ;(root as unknown as { getChildren: () => TestNode[] }).getChildren = () => [caseNode]
+      ;(caseNode as unknown as { getChildren: () => TestNode[] }).getChildren = () => [selected]
+      ;(minder.getSelectedNode as ReturnType<typeof vi.fn>).mockReturnValue(selected)
+      ;(minder as unknown as { getRoot: () => MinderNode }).getRoot = () => root
+      const sut = makeSut()
+      expect(sut.canAddChildType('case')).toBe(false)
+      expect(sut.addChildWithType('case')).toBe(false)
+    })
+
+    it('子节点分支已含 case 时 normal 节点仍可新增 case（仅校验祖先链）', () => {
+      const root = makeNode({ id: 'root', type: 'normal' }, [])
+      const selected = makeNode({ id: 'n1', type: 'normal' }, [], root)
+      const caseNode = makeNode({ id: 'c1', type: 'case' }, [], selected)
+      ;(root as unknown as { getChildren: () => TestNode[] }).getChildren = () => [selected]
+      ;(selected as unknown as { getChildren: () => TestNode[] }).getChildren = () => [caseNode]
+      ;(minder.getSelectedNode as ReturnType<typeof vi.fn>).mockReturnValue(selected)
+      ;(minder as unknown as { getRoot: () => MinderNode }).getRoot = () => root
+      const sut = makeSut()
+      expect(sut.canAddChildType('case')).toBe(true)
+    })
+
+    it('case 节点可新增 precondition/step/normal，不能新增 case', () => {
+      const root = makeNode({ id: 'root', type: 'normal' }, [])
+      const selected = makeNode({ id: 'c1', type: 'case' }, [], root)
+      ;(root as unknown as { getChildren: () => TestNode[] }).getChildren = () => [selected]
+      ;(minder.getSelectedNode as ReturnType<typeof vi.fn>).mockReturnValue(selected)
+      ;(minder as unknown as { getRoot: () => MinderNode }).getRoot = () => root
+      const sut = makeSut()
+      expect(sut.canAddChildType('precondition')).toBe(true)
+      expect(sut.canAddChildType('step')).toBe(true)
+      expect(sut.canAddChildType('normal')).toBe(true)
+      expect(sut.canAddChildType('case')).toBe(false)
+    })
+
+    it('step 节点只能新增 expected 子节点', () => {
+      const root = makeNode({ id: 'root', type: 'normal' }, [])
+      const selected = makeNode({ id: 's1', type: 'step' }, [], root)
+      ;(root as unknown as { getChildren: () => TestNode[] }).getChildren = () => [selected]
+      ;(minder.getSelectedNode as ReturnType<typeof vi.fn>).mockReturnValue(selected)
+      ;(minder as unknown as { getRoot: () => MinderNode }).getRoot = () => root
+      const sut = makeSut()
+      expect(sut.canAddChildType('expected')).toBe(true)
+      expect(sut.canAddChildType('normal')).toBe(false)
+      expect(sut.canAddChildType('case')).toBe(false)
+    })
+
+    it('precondition/expected 节点不可新增子节点', () => {
+      const root = makeNode({ id: 'root', type: 'normal' }, [])
+      const pre = makeNode({ id: 'p1', type: 'precondition' }, [], root)
+      ;(root as unknown as { getChildren: () => TestNode[] }).getChildren = () => [pre]
+      ;(minder.getSelectedNode as ReturnType<typeof vi.fn>).mockReturnValue(pre)
+      ;(minder as unknown as { getRoot: () => MinderNode }).getRoot = () => root
+      const sut = makeSut()
+      expect(sut.canAddChildType('normal')).toBe(false)
+      expect(sut.canAddChildType('expected')).toBe(false)
+    })
+
+    it('addSiblingWithType 根节点时不创建', () => {
+      const root = makeNode({ id: 'root', type: 'normal' }, [])
+      ;(minder.getSelectedNode as ReturnType<typeof vi.fn>).mockReturnValue(root)
+      ;(minder as unknown as { getRoot: () => MinderNode }).getRoot = () => root
+      const sut = makeSut()
+      expect(sut.addSiblingWithType('normal')).toBe(false)
+      expect(minder.execCommand).not.toHaveBeenCalled()
+    })
+
+    it('addSiblingWithType 创建普通同级节点', () => {
+      const root = makeNode({ id: 'root', type: 'normal' }, [])
+      const selected = makeNode({ id: 'n1', type: 'case' }, [], root)
+      const created = makeNode({ id: 'n2', type: 'normal' }, [], root)
+      ;(root as unknown as { getChildren: () => TestNode[] }).getChildren = () => [selected]
+      const selectedNodeMock = minder.getSelectedNode as ReturnType<typeof vi.fn>
+      selectedNodeMock.mockReset()
+      selectedNodeMock
+        .mockReturnValueOnce(selected)
+        .mockReturnValueOnce(created)
+        .mockReturnValueOnce(created)
+      ;(minder as unknown as { getRoot: () => MinderNode }).getRoot = () => root
+      const sut = makeSut()
+      const ok = sut.addSiblingWithType('normal')
+      expect(ok).toBe(true)
+      expect(minder.execCommand).toHaveBeenCalledWith('AppendSiblingNode', '分支主题')
+      expect(created.data.type).toBe('normal')
+      expect(created.data.priority).toBeUndefined()
     })
   })
 })

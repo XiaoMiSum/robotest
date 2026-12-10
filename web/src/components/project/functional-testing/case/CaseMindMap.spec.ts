@@ -153,6 +153,6 @@ describe('CaseMindMap · 全屏菜单挂载点', () => {
     expect(source).toContain('const mindmapContainerRef = ref<HTMLElement | null>(null)')
     expect(source).toContain("isFullscreen.value && mindmapContainerRef.value ? mindmapContainerRef.value : 'body'")
     expect(source).toContain('<div ref="mindmapContainerRef" v-loading="loading" class="mindmap-container">')
-    expect(source.match(/:to="menuTeleportTarget"/g) ?? []).toHaveLength(2)
+    expect(source.match(/:to="menuTeleportTarget"/g) ?? []).toHaveLength(3)
   })
 })
