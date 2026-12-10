@@ -34,8 +34,11 @@ vi.mock('vditor', () => ({
   },
 }))
 
+vi.mock('@/composables/common/fileDirectUpload', () => ({
+  directUploadFile: fake.uploadFile,
+}))
+
 vi.mock('@/services/files', () => ({
-  uploadFile: fake.uploadFile,
   fetchFileAccessUrl: vi.fn(),
 }))
 
@@ -141,7 +144,7 @@ describe('MarkdownEditor（缺陷详设 1.15 重现步骤编辑）', () => {
 
     const emitted = wrapper.emitted('update:modelValue') ?? []
     const next = emitted[emitted.length - 1]?.[0] as string
-    expect(next).toBe('![截图](/api/files/11111111-2222-3333-4444-555555555555/download)')
+    expect(next).toBe('![截图](/api/files/11111111-2222-3333-4444-555555555555/content)')
 
     // 父组件把归一化后的值推回来时，与编辑器当前内容等价，不应打断输入
     await wrapper.setProps({ modelValue: next })
@@ -150,7 +153,7 @@ describe('MarkdownEditor（缺陷详设 1.15 重现步骤编辑）', () => {
 
   it('上传经前置校验后按原顺序插入图片引用，handler 返回 null', async () => {
     fake.uploadFile.mockResolvedValue({
-      downloadUrl: '/api/files/11111111-2222-3333-4444-555555555555/download',
+      fileId: '11111111-2222-3333-4444-555555555555',
     })
     const { options } = await mountEditor()
     fake.editor.value = ''
@@ -160,9 +163,9 @@ describe('MarkdownEditor（缺陷详设 1.15 重现步骤编辑）', () => {
     const result = await options.upload?.handler?.([file])
 
     expect(result).toBeNull()
-    expect(fake.uploadFile).toHaveBeenCalledWith(file)
+    expect(fake.uploadFile).toHaveBeenCalledWith(file, { purpose: 'markdown-image' })
     expect(fake.editor.insertMD).toHaveBeenCalledWith(
-      '![截图.png](/api/files/11111111-2222-3333-4444-555555555555/download)',
+      '![截图.png](/api/files/11111111-2222-3333-4444-555555555555/content)',
     )
   })
 

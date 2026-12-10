@@ -15,7 +15,15 @@ vi.mock('@/services', () => ({
   del: mocks.del,
 }))
 
-import { deleteFile, downloadFile, fetchFileAccessUrl, fetchFiles, uploadFile } from './files'
+import {
+  completeFileUpload,
+  completeMultipartUpload,
+  createFileUploadIntent,
+  deleteFile,
+  downloadFile,
+  fetchFilePreviewUrl,
+  fetchFiles,
+} from './files'
 
 describe('文件管理服务（详设 4.1）', () => {
   afterEach(() => {
@@ -24,7 +32,6 @@ describe('文件管理服务（详设 4.1）', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-    // jsdom 未实现 createObjectURL：按需桩接，覆盖下载触发链路
     URL.createObjectURL = vi.fn(() => 'blob:mock')
     URL.revokeObjectURL = vi.fn()
   })
@@ -41,50 +48,13 @@ describe('文件管理服务（详设 4.1）', () => {
     })
   })
 
-  it('uploadFile 以 multipart 字段 file 提交到 POST /files', async () => {
-    mocks.post.mockResolvedValue({ id: 'id-1', downloadUrl: '/api/files/id-1/download' })
-    const file = new File(['img'], '截图.png', { type: 'image/png' })
-
-    await uploadFile(file)
-
-    const [url, body, config] = mocks.post.mock.calls[0] as [
-      string,
-      FormData,
-      { headers: Record<string, string> },
-    ]
-    expect(url).toBe('/files')
-    expect(body).toBeInstanceOf(FormData)
-    expect(body.get('file')).toBe(file)
-    expect(config).toEqual({ headers: { 'Content-Type': 'multipart/form-data' } })
-  })
-
-  it('fetchFileAccessUrl 命中换签端点并透传时效', async () => {
+  it('fetchFilePreviewUrl 命中预览换签端点并透传时效', async () => {
     mocks.get.mockResolvedValue({ url: 'http://localhost:9000/robotest/objects/x?sig=1', expiresIn: 900 })
 
-    const result = await fetchFileAccessUrl('id-1')
+    const result = await fetchFilePreviewUrl('id-1')
 
-    expect(mocks.get).toHaveBeenCalledWith('/files/id-1/access-url')
+    expect(mocks.get).toHaveBeenCalledWith('/files/id-1/preview-url')
     expect(result.expiresIn).toBe(900)
-  })
-
-  it('桌面形态只补全后端返回的相对访问地址，绝对签名地址保留原文', async () => {
-    Object.defineProperty(window, 'electronBridge', {
-      configurable: true,
-      value: {
-        getRuntimeConfig: () => ({
-          serverOrigin: 'https://api.example.com',
-          publicOrigin: 'https://www.example.com',
-        }),
-      },
-    })
-    const signed = 'https://objects.example.com/robotest/objects/x?X-Amz-Signature=abc'
-    mocks.get.mockResolvedValueOnce({ url: signed, expiresIn: 900 })
-    mocks.get.mockResolvedValueOnce({ url: '/objects/x?sig=1', expiresIn: 900 })
-
-    expect(await fetchFileAccessUrl('id-1')).toMatchObject({ url: signed })
-    expect(await fetchFileAccessUrl('id-2')).toMatchObject({
-      url: 'https://www.example.com/objects/x?sig=1',
-    })
   })
 
   it('deleteFile 走 DELETE 带资源 ID', async () => {
@@ -95,16 +65,44 @@ describe('文件管理服务（详设 4.1）', () => {
     expect(mocks.del).toHaveBeenCalledWith('/files/id-1')
   })
 
-  it('downloadFile 以 blob 响应触发浏览器保存', async () => {
-    mocks.apiGet.mockResolvedValue(new Blob(['content'], { type: 'text/plain' }))
+  it('downloadFile 通过换签地址触发下载', async () => {
+    mocks.get.mockResolvedValue({ url: 'http://localhost:9000/signed', expiresIn: 900 })
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
 
     await downloadFile('id-1', '设计说明.md')
 
-    expect(mocks.apiGet).toHaveBeenCalledWith('/files/id-1/download', { responseType: 'blob' })
-    expect(URL.createObjectURL).toHaveBeenCalledTimes(1)
+    expect(mocks.get).toHaveBeenCalledWith('/files/id-1/download-url')
     expect(click).toHaveBeenCalledTimes(1)
-    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:mock')
     click.mockRestore()
+  })
+
+  it('createFileUploadIntent 走统一意向端点', async () => {
+    mocks.post.mockResolvedValue({ fileId: 'f1', status: 'pending', uploadMode: 'single' })
+
+    await createFileUploadIntent({
+      fileName: 'a.png',
+      contentType: 'image/png',
+      fileSize: 10,
+      purpose: 'markdown-image',
+    })
+
+    expect(mocks.post).toHaveBeenCalledWith('/files/upload-intents', {
+      fileName: 'a.png',
+      contentType: 'image/png',
+      fileSize: 10,
+      purpose: 'markdown-image',
+    })
+  })
+
+  it('单文件与分片确认共用 /files/{id}/complete', async () => {
+    mocks.post.mockResolvedValue(undefined)
+
+    await completeFileUpload('id-1')
+    await completeMultipartUpload('id-1', [{ partNumber: 1, etag: 'abc' }])
+
+    expect(mocks.post).toHaveBeenNthCalledWith(1, '/files/id-1/complete')
+    expect(mocks.post).toHaveBeenNthCalledWith(2, '/files/id-1/complete', {
+      parts: [{ partNumber: 1, etag: 'abc' }],
+    })
   })
 })

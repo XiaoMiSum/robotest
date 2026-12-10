@@ -60,7 +60,7 @@ describe('Vditor 所见即所得参数（缺陷详设 1.15）', () => {
     options.input?.(`![截图](${presigned})`)
 
     expect(onInput).toHaveBeenCalledWith(
-      '![截图](/api/files/11111111-2222-3333-4444-555555555555/download)',
+      '![截图](/api/files/11111111-2222-3333-4444-555555555555/content)',
     )
   })
 

@@ -5,6 +5,7 @@ import {
   assignBug,
   changeBugStatus,
   confirmBug,
+  createBugAttachmentUploadIntent,
   deleteBugAttachment,
   downloadBugAttachment,
   fetchBugAttachments,
@@ -14,9 +15,10 @@ import {
   getBugLogs,
   getCaseDetail,
   updateBug,
-  uploadBugAttachment,
 } from '@/services/project'
+import { bindBugAttachment } from '@/services/project/bug'
 import { fetchMembers } from '@/services/workspace'
+import { directUploadFileWithIntent } from '@/composables/common/fileDirectUpload'
 import type {
   BugAttachment,
   BugDetail,
@@ -352,7 +354,11 @@ export function useBugDetail(options: UseBugDetailOptions) {
     }
     uploading.value = true
     try {
-      await uploadBugAttachment(bugId, file)
+      const { fileId } = await directUploadFileWithIntent(
+        file,
+        (p) => createBugAttachmentUploadIntent(bugId, p),
+      )
+      await bindBugAttachment(bugId, fileId)
       ElMessage.success('附件已上传')
       loadAttachments()
     } catch (err) {

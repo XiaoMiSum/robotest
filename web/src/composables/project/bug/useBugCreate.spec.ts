@@ -6,7 +6,9 @@ const mocks = vi.hoisted(() => ({
   fetchMembers: vi.fn(),
   createBug: vi.fn(),
   getBugDetail: vi.fn(),
-  uploadBugAttachment: vi.fn(),
+  directUploadFileWithIntent: vi.fn(),
+  bindBugAttachment: vi.fn(),
+  createBugAttachmentUploadIntent: vi.fn(),
   useRoute: vi.fn(),
   useRouter: vi.fn(),
   ElMessage: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
@@ -18,7 +20,15 @@ vi.mock('@/services/project', () => ({
   fetchMembers: mocks.fetchMembers,
   createBug: mocks.createBug,
   getBugDetail: mocks.getBugDetail,
-  uploadBugAttachment: mocks.uploadBugAttachment,
+}))
+
+vi.mock('@/services/project/bug', () => ({
+  createBugAttachmentUploadIntent: mocks.createBugAttachmentUploadIntent,
+  bindBugAttachment: mocks.bindBugAttachment,
+}))
+
+vi.mock('@/composables/common/fileDirectUpload', () => ({
+  directUploadFileWithIntent: mocks.directUploadFileWithIntent,
 }))
 
 vi.mock('@/services/workspace', () => ({
@@ -49,7 +59,9 @@ function setupDefaultMocks() {
   mocks.fetchMembers.mockResolvedValue({ list: [] })
   mocks.createBug.mockResolvedValue('new-bug-id')
   mocks.getBugDetail.mockResolvedValue(null)
-  mocks.uploadBugAttachment.mockResolvedValue({})
+  mocks.directUploadFileWithIntent.mockResolvedValue({ fileId: 'file-1' })
+  mocks.bindBugAttachment.mockResolvedValue({})
+  mocks.createBugAttachmentUploadIntent.mockResolvedValue({})
   return { push }
 }
 
@@ -473,8 +485,9 @@ describe('useBugCreate', () => {
       ]
       formRef.value = { validate: vi.fn().mockResolvedValue(true) } as never
       await handleSubmit()
-      expect(mocks.uploadBugAttachment).toHaveBeenCalledTimes(1)
-      expect(mocks.uploadBugAttachment).toHaveBeenCalledWith('new-bug-id', expect.any(File))
+      expect(mocks.directUploadFileWithIntent).toHaveBeenCalledTimes(1)
+      expect(mocks.bindBugAttachment).toHaveBeenCalledTimes(1)
+      expect(mocks.bindBugAttachment).toHaveBeenCalledWith('new-bug-id', 'file-1')
     })
 
     it('shows success message', async () => {

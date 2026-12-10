@@ -1,7 +1,8 @@
 import { computed, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, type FormInstance, type FormRules, type UploadUserFile } from 'element-plus'
-import { createBug, fetchPlans, fetchProjectModuleTree, getBugDetail, uploadBugAttachment } from '@/services/project'
+import { createBug, fetchPlans, fetchProjectModuleTree, getBugDetail } from '@/services/project'
+import { bindBugAttachment, createBugAttachmentUploadIntent } from '@/services/project/bug'
 import { fetchMembers } from '@/services/workspace'
 import type {
   BugPriority,
@@ -12,6 +13,7 @@ import type {
   WorkspaceMember,
 } from '@/types'
 import { BUG_TYPE_LABEL } from '@/composables/project/bug/bugStatus'
+import { directUploadFileWithIntent } from '@/composables/common/fileDirectUpload'
 
 // ==================== Constants ====================
 
@@ -151,7 +153,11 @@ export function useBugCreate() {
       })
       for (const item of attachmentFiles.value) {
         if (item.raw) {
-          await uploadBugAttachment(bugId, item.raw)
+          const { fileId } = await directUploadFileWithIntent(
+            item.raw,
+            (p) => createBugAttachmentUploadIntent(bugId, p),
+          )
+          await bindBugAttachment(bugId, fileId)
         }
       }
       ElMessage.success('缺陷已提交')

@@ -1,5 +1,7 @@
 import { get, post, put } from '@/services'
 import type {
+  FileUploadIntentReq,
+  FileUploadIntentResp,
   PageResult,
   RequirementChangeLog,
   RequirementCreatePayload,
@@ -48,14 +50,16 @@ export function unarchiveRequirement(id: string): Promise<RequirementDetail> {
   return post(`/project/requirements/${id}/unarchive`)
 }
 
-/** 导入需求文档（详设 3.8）：multipart 单文件，提交即返回任务入口 */
-export function importRequirement(file: File): Promise<RequirementSplitSubmit> {
-  const formData = new FormData()
-  formData.append('file', file)
-  // 覆盖默认的 application/json，由浏览器自动生成 multipart 边界
-  return post('/project/requirements/import', formData, {
-    headers: { 'Content-Type': 'multipart/form-data' },
-  })
+/** 导入需求文档：创建上传意向（presigned 直连，详设 4.10） */
+export function createRequirementImportIntent(
+  payload: FileUploadIntentReq,
+): Promise<FileUploadIntentResp> {
+  return post('/project/requirements/import/upload-intent', payload)
+}
+
+/** 导入需求文档：提交已上传完成的文件 ID */
+export function submitRequirementImport(fileId: string): Promise<RequirementSplitSubmit> {
+  return post('/project/requirements/import', { fileId })
 }
 
 export function fetchRequirementChangeLogs(

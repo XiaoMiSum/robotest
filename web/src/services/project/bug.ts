@@ -1,4 +1,4 @@
-import api, { get, post, put, patch, del } from '@/services'
+import { get, post, put, patch, del } from '@/services'
 import type {
   BugAttachment,
   BugDetail,
@@ -9,6 +9,8 @@ import type {
   BugSeverity,
   BugStatus,
   BugType,
+  FileUploadIntentReq,
+  FileUploadIntentResp,
   PageResult,
 } from '@/types'
 
@@ -98,30 +100,31 @@ export function assignBug(id: string, assigneeId: string): Promise<void> {
 
 // ==================== 缺陷附件 ====================
 
-export function uploadBugAttachment(bugId: string, file: File): Promise<BugAttachment> {
-  const formData = new FormData()
-  formData.append('file', file)
-  // 覆盖默认的 application/json，由浏览器自动生成 multipart 边界
-  return api.post(`/project/bugs/${bugId}/attachments`, formData, {
-    headers: { 'Content-Type': 'multipart/form-data' },
-  }) as unknown as Promise<BugAttachment>
+export function createBugAttachmentUploadIntent(
+  bugId: string,
+  payload: FileUploadIntentReq,
+): Promise<FileUploadIntentResp> {
+  return post(`/project/bugs/${bugId}/attachments/upload-intent`, payload)
+}
+
+export function bindBugAttachment(bugId: string, fileId: string): Promise<BugAttachment> {
+  return post(`/project/bugs/${bugId}/attachments`, { fileId })
 }
 
 export function fetchBugAttachments(bugId: string): Promise<BugAttachment[]> {
   return get(`/project/bugs/${bugId}/attachments`)
 }
 
-// 下载为文件流，拦截器对 Blob 透传，此处触发浏览器保存
 export async function downloadBugAttachment(attachmentId: string, fileName: string): Promise<void> {
-  const blob = (await api.get(`/project/bugs/attachments/${attachmentId}/download`, {
-    responseType: 'blob',
-  })) as unknown as Blob
-  const url = URL.createObjectURL(blob)
+  const res = await get<{ url: string; expiresIn: number }>(
+    `/project/bugs/attachments/${attachmentId}/download-url`,
+  )
   const link = document.createElement('a')
-  link.href = url
+  link.href = res.url
   link.download = fileName
+  link.target = '_blank'
+  link.rel = 'noopener'
   link.click()
-  URL.revokeObjectURL(url)
 }
 
 export function deleteBugAttachment(attachmentId: string): Promise<void> {

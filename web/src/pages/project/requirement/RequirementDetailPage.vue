@@ -17,6 +17,7 @@ import {
   REQUIREMENT_PRIORITY_OPTIONS,
 } from '@/composables/project/requirement/useRequirementCreate'
 import { useRequirementDetail } from '@/composables/project/requirement/useRequirementDetail'
+import { useRequirementSourceFile } from '@/composables/project/requirement/useRequirementSourceFile'
 
 const {
   loading,
@@ -57,6 +58,21 @@ const {
 const statusMeta = computed(() =>
   detail.value ? requirementStatusMeta(detail.value.status) : null,
 )
+
+// ==================== 来源附件：预览/下载均走文件管理换签（需求详设 3.4 / 交互 07 §2.2.2） ====================
+const {
+  busy: sourceFileBusy,
+  preview: previewSourceFile,
+  download: downloadSourceFile,
+} = useRequirementSourceFile()
+
+function handleSourcePreview(): void {
+  void previewSourceFile(detail.value?.sourceFile)
+}
+
+function handleSourceDownload(): void {
+  void downloadSourceFile(detail.value?.sourceFile)
+}
 
 /** 分段控件选中态用优先级色（同新建页），EP 无逐按钮配色 prop，走组件 CSS 变量注入 */
 function priorityButtonStyle(value: RequirementPriority): Record<string, string> {
@@ -388,10 +404,18 @@ onBeforeUnmount(() => window.removeEventListener('resize', handleResize))
                 </template>
               </div>
 
-              <!-- 来源附件：文件管理模块落地前 sourceFile 恒为 null，不渲染附件区 -->
+              <!-- 来源附件：仅 source=import 且文件存在时渲染，预览/下载走文件管理换签（需求详设 3.4） -->
               <el-card v-if="detail.sourceFile" shadow="never">
                 <template #header><span class="requirement-detail__section">来源附件</span></template>
-                <span>{{ detail.sourceFile.name }}</span>
+                <div class="requirement-detail__source">
+                  <span class="requirement-detail__source-name" :title="detail.sourceFile.name">
+                    {{ detail.sourceFile.name }}
+                  </span>
+                  <div class="requirement-detail__source-actions">
+                    <el-button :loading="sourceFileBusy" @click="handleSourcePreview">预览</el-button>
+                    <el-button :loading="sourceFileBusy" @click="handleSourceDownload">下载</el-button>
+                  </div>
+                </div>
               </el-card>
             </div>
           </div>
@@ -609,6 +633,28 @@ onBeforeUnmount(() => window.removeEventListener('resize', handleResize))
   font-weight: 600;
   font-size: var(--font-size-sm);
   color: var(--color-neutral-800);
+}
+
+.requirement-detail__source {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  flex-wrap: wrap;
+}
+
+.requirement-detail__source-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-neutral-800);
+}
+
+.requirement-detail__source-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
 }
 
 .requirement-detail__muted {

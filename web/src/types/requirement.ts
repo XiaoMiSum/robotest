@@ -33,7 +33,7 @@ export interface RequirementListItem {
   updatedAt: string
 }
 
-/** 来源附件（source = import 时；文件管理模块落地前恒为 null） */
+/** 来源附件（source = import 时存在；预览/下载走文件管理换签） */
 export interface RequirementSourceFile {
   fileId: string
   name: string

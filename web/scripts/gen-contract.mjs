@@ -30,7 +30,8 @@ if (!res.ok) {
 }
 const doc = await res.text()
 mkdirSync(baselineDir, { recursive: true })
-writeFileSync(baselinePath, doc, 'utf8')
+// 基线入库需可审阅：springdoc 返回压缩 JSON，按 2 空格归一化后再落盘
+writeFileSync(baselinePath, `${JSON.stringify(JSON.parse(doc), null, 2)}\n`, 'utf8')
 console.error(`[contract] 基线已写入 ${baselinePath}`)
 await generate()
 

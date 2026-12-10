@@ -12,7 +12,9 @@ const mocks = vi.hoisted(() => ({
   assignBug: vi.fn<() => Promise<void>>(),
   confirmBug: vi.fn<() => Promise<void>>(),
   changeBugStatus: vi.fn<() => Promise<void>>(),
-  uploadBugAttachment: vi.fn<() => Promise<BugAttachment>>(),
+  createBugAttachmentUploadIntent: vi.fn<() => Promise<unknown>>(),
+  bindBugAttachment: vi.fn<() => Promise<BugAttachment>>(),
+  directUploadFileWithIntent: vi.fn<() => Promise<{ fileId: string }>>(),
   downloadBugAttachment: vi.fn<() => Promise<void>>(),
   deleteBugAttachment: vi.fn<() => Promise<void>>(),
   getCaseDetail: vi.fn<() => Promise<TestCaseNode>>(),
@@ -50,10 +52,18 @@ vi.mock('@/services/project', () => ({
   assignBug: mocks.assignBug,
   confirmBug: mocks.confirmBug,
   changeBugStatus: mocks.changeBugStatus,
-  uploadBugAttachment: mocks.uploadBugAttachment,
+  createBugAttachmentUploadIntent: mocks.createBugAttachmentUploadIntent,
   downloadBugAttachment: mocks.downloadBugAttachment,
   deleteBugAttachment: mocks.deleteBugAttachment,
   getCaseDetail: mocks.getCaseDetail,
+}))
+
+vi.mock('@/services/project/bug', () => ({
+  bindBugAttachment: mocks.bindBugAttachment,
+}))
+
+vi.mock('@/composables/common/fileDirectUpload', () => ({
+  directUploadFileWithIntent: mocks.directUploadFileWithIntent,
 }))
 
 vi.mock('@/services/workspace', () => ({
@@ -1069,13 +1079,15 @@ describe('useBugDetail', () => {
 
     describe('handleAttachmentUpload', () => {
       it('成功上传后刷新附件列表', async () => {
-        mocks.uploadBugAttachment.mockResolvedValue(makeAttachment())
+        mocks.bindBugAttachment.mockResolvedValue(makeAttachment())
+        mocks.directUploadFileWithIntent.mockResolvedValue({ fileId: 'file-new' })
         setupMocks()
         const s = init()
         await vi.dynamicImportSettled()
         const file = new File(['a'], 'test.png', { type: 'image/png' })
         await s.handleAttachmentUpload({ file } as never)
-        expect(mocks.uploadBugAttachment).toHaveBeenCalledWith('bug-1', file)
+        expect(mocks.directUploadFileWithIntent).toHaveBeenCalledTimes(1)
+        expect(mocks.bindBugAttachment).toHaveBeenCalledWith('bug-1', 'file-new')
         expect(mocks.ElMessage.success).toHaveBeenCalledWith('附件已上传')
       })
 
@@ -1087,11 +1099,11 @@ describe('useBugDetail', () => {
         Object.defineProperty(bigFile, 'size', { value: 11 * 1024 * 1024 })
         await s.handleAttachmentUpload({ file: bigFile } as never)
         expect(mocks.ElMessage.warning).toHaveBeenCalledWith('「big.png」超过 10MB，无法上传')
-        expect(mocks.uploadBugAttachment).not.toHaveBeenCalled()
+        expect(mocks.directUploadFileWithIntent).not.toHaveBeenCalled()
       })
 
       it('上传失败时显示错误', async () => {
-        mocks.uploadBugAttachment.mockRejectedValue(new Error('上传失败'))
+        mocks.directUploadFileWithIntent.mockRejectedValue(new Error('上传失败'))
         setupMocks()
         const s = init()
         await vi.dynamicImportSettled()
@@ -1102,7 +1114,7 @@ describe('useBugDetail', () => {
       })
 
       it('上传失败非 Error 异常显示通用消息', async () => {
-        mocks.uploadBugAttachment.mockRejectedValue(42)
+        mocks.directUploadFileWithIntent.mockRejectedValue(42)
         setupMocks()
         const s = init()
         await vi.dynamicImportSettled()

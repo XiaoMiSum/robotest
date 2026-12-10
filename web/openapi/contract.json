@@ -7,7 +7,7 @@
   },
   "servers": [
     {
-      "url": "http://127.0.0.1:58081",
+      "url": "http://localhost:58081",
       "description": "Generated server url"
     }
   ],
@@ -20,6 +20,10 @@
     {
       "name": "AI 状态",
       "description": "业务端 AI 可用性（总开关 / 模型就绪 / 入口可见性）"
+    },
+    {
+      "name": "UI 执行预检",
+      "description": "发起 AI UI 批次前的只读校验与冻结结构提示"
     },
     {
       "name": "系统管理",
@@ -48,6 +52,10 @@
     {
       "name": "AI 助手",
       "description": "会话与消息历史（详设 04-ai-assistant）"
+    },
+    {
+      "name": "AI 执行端",
+      "description": "本机执行端注册状态查询"
     },
     {
       "name": "AI 向量配置",
@@ -3973,19 +3981,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "file": {
-                    "type": "string",
-                    "format": "binary"
-                  }
-                },
-                "required": [
-                  "file"
-                ]
+                "$ref": "#/components/schemas/RequirementImportByFileIdReqDTO"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "200": {
@@ -3994,6 +3994,36 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ResultRequirementSplitSubmitRespDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/project/requirements/import/upload-intent": {
+      "post": {
+        "tags": [
+          "需求管理"
+        ],
+        "operationId": "importUploadIntent",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileUploadIntentReqDTO"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultFileUploadIntentRespDTO"
                 }
               }
             }
@@ -5127,6 +5157,37 @@
         }
       }
     },
+    "/api/project/ft-environments/{id}/test-connection": {
+      "post": {
+        "tags": [
+          "ft-environment-controller"
+        ],
+        "operationId": "testConnection_1",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultFtEnvironmentConnectionTestRespDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/project/environments": {
       "get": {
         "tags": [
@@ -5657,7 +5718,7 @@
         "tags": [
           "bug-controller"
         ],
-        "operationId": "uploadAttachment",
+        "operationId": "bindAttachment",
         "parameters": [
           {
             "name": "id",
@@ -5673,19 +5734,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "file": {
-                    "type": "string",
-                    "format": "binary"
-                  }
-                },
-                "required": [
-                  "file"
-                ]
+                "$ref": "#/components/schemas/BugAttachmentBindReqDTO"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "201": {
@@ -5694,6 +5747,47 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ResultBugAttachmentRespDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/project/bugs/{id}/attachments/upload-intent": {
+      "post": {
+        "tags": [
+          "bug-controller"
+        ],
+        "operationId": "createAttachmentUploadIntent",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileUploadIntentReqDTO"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultFileUploadIntentRespDTO"
                 }
               }
             }
@@ -6099,54 +6193,69 @@
         }
       }
     },
-    "/api/files": {
-      "get": {
+    "/api/files/{id}/multipart/part-urls": {
+      "post": {
         "tags": [
           "file-controller"
         ],
-        "operationId": "page_3",
+        "operationId": "multipartPartUrls",
         "parameters": [
           {
-            "name": "query",
-            "in": "query",
+            "name": "id",
+            "in": "path",
             "required": true,
             "schema": {
-              "$ref": "#/components/schemas/FilePageReqDTO"
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileMultipartPartUrlsReqDTO"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ResultPageResultFileResourceRespDTO"
+                  "$ref": "#/components/schemas/ResultMapStringObject"
                 }
               }
             }
           }
         }
-      },
+      }
+    },
+    "/api/files/{id}/complete": {
       "post": {
         "tags": [
           "file-controller"
         ],
-        "operationId": "upload",
+        "operationId": "complete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "file": {
-                    "type": "string",
-                    "format": "binary"
-                  }
-                },
-                "required": [
-                  "file"
-                ]
+                "$ref": "#/components/schemas/FileMultipartCompleteReqDTO"
               }
             }
           }
@@ -6157,7 +6266,68 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ResultFileResourceRespDTO"
+                  "$ref": "#/components/schemas/ResultFileCompleteRespDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/files/{id}/abort": {
+      "post": {
+        "tags": [
+          "file-controller"
+        ],
+        "operationId": "abort",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultVoid"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/files/upload-intents": {
+      "post": {
+        "tags": [
+          "file-controller"
+        ],
+        "operationId": "uploadIntent",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileUploadIntentReqDTO"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultFileUploadIntentRespDTO"
                 }
               }
             }
@@ -6436,7 +6606,7 @@
         "tags": [
           "AI 任务"
         ],
-        "operationId": "page_4",
+        "operationId": "page_3",
         "parameters": [
           {
             "name": "pageReq",
@@ -6482,6 +6652,56 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ResultAiTaskRespDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/tasks/{taskId}/verdict-reviews/{recordId}": {
+      "post": {
+        "tags": [
+          "AI 任务"
+        ],
+        "operationId": "submitVerdictReview",
+        "parameters": [
+          {
+            "name": "taskId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "recordId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiVerdictReviewSubmitReqDTO"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultAiVerdictReviewRespDTO"
                 }
               }
             }
@@ -6575,7 +6795,7 @@
         "tags": [
           "AI 任务"
         ],
-        "operationId": "abort",
+        "operationId": "abort_1",
         "parameters": [
           {
             "name": "taskId",
@@ -8354,7 +8574,7 @@
         "tags": [
           "api-report-controller"
         ],
-        "operationId": "page_5",
+        "operationId": "page_4",
         "parameters": [
           {
             "name": "pageParam",
@@ -8584,6 +8804,39 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ResultListSnapshotModuleTreeRespDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/project/plans/{id}/ai-exec/precheck": {
+      "get": {
+        "tags": [
+          "UI 执行预检"
+        ],
+        "summary": "UI 执行预检",
+        "description": "只读提示；不写库、不抢占执行端、不返回账号凭据；批次执行不可用时返回 ui_execution_unavailable 硬阻断，不按 no_runner 处理",
+        "operationId": "precheck",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultAiExecPrecheckRespDTO"
                 }
               }
             }
@@ -8921,12 +9174,12 @@
         }
       }
     },
-    "/api/project/bugs/attachments/{attachmentId}/download": {
+    "/api/project/bugs/attachments/{attachmentId}/download-url": {
       "get": {
         "tags": [
           "bug-controller"
         ],
-        "operationId": "downloadAttachment",
+        "operationId": "getAttachmentDownloadUrl",
         "parameters": [
           {
             "name": "attachmentId",
@@ -8944,8 +9197,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "type": "string",
-                  "format": "byte"
+                  "$ref": "#/components/schemas/ResultFileAccessUrlRespDTO"
                 }
               }
             }
@@ -9045,12 +9297,42 @@
         }
       }
     },
-    "/api/files/{id}/download": {
+    "/api/files": {
       "get": {
         "tags": [
           "file-controller"
         ],
-        "operationId": "download",
+        "operationId": "page_5",
+        "parameters": [
+          {
+            "name": "query",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/FilePageReqDTO"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultPageResultFileResourceRespDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/files/{id}/preview-url": {
+      "get": {
+        "tags": [
+          "file-controller"
+        ],
+        "operationId": "previewUrl",
         "parameters": [
           {
             "name": "id",
@@ -9068,8 +9350,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "type": "string",
-                  "format": "byte"
+                  "$ref": "#/components/schemas/ResultFileAccessUrlRespDTO"
                 }
               }
             }
@@ -9077,12 +9358,43 @@
         }
       }
     },
-    "/api/files/{id}/access-url": {
+    "/api/files/{id}/download-url": {
       "get": {
         "tags": [
           "file-controller"
         ],
-        "operationId": "accessUrl",
+        "operationId": "downloadUrl",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultFileAccessUrlRespDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/files/{id}/content": {
+      "get": {
+        "tags": [
+          "file-controller"
+        ],
+        "operationId": "contentUrl",
         "parameters": [
           {
             "name": "id",
@@ -9320,6 +9632,87 @@
         }
       }
     },
+    "/api/ai/tasks/{taskId}/verdict-reviews": {
+      "get": {
+        "tags": [
+          "AI 任务"
+        ],
+        "operationId": "getVerdictReviews",
+        "parameters": [
+          {
+            "name": "taskId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "executionId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultAiVerdictReviewListRespDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/tasks/{taskId}/screenshots/access-url": {
+      "get": {
+        "tags": [
+          "AI 任务"
+        ],
+        "summary": "UI 执行截图换签",
+        "description": "按 action-logs 返回的 screenshotRef 换取临时访问 URL；仅 ui_execution 任务，URL 不持久化。",
+        "operationId": "screenshotAccessUrl",
+        "parameters": [
+          {
+            "name": "taskId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "ref",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultFileAccessUrlRespDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/ai/tasks/{taskId}/proposals/{proposalKey}": {
       "get": {
         "tags": [
@@ -9426,6 +9819,73 @@
         }
       }
     },
+    "/api/ai/tasks/{taskId}/action-logs": {
+      "get": {
+        "tags": [
+          "AI 任务"
+        ],
+        "operationId": "getActionLogs",
+        "parameters": [
+          {
+            "name": "taskId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "executionId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "snapshotNodeId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "pageNo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultPageResultAiActionLogRespDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/ai/tasks/running-count": {
       "get": {
         "tags": [
@@ -9459,6 +9919,26 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ResultAiStatusRespDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/runner-instances/mine": {
+      "get": {
+        "tags": [
+          "AI 执行端"
+        ],
+        "operationId": "mine",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultRunnerInstanceMineRespDTO"
                 }
               }
             }
@@ -9923,235 +10403,6 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ResultVoid"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/ai/tasks/{taskId}/action-logs": {
-      "get": {
-        "tags": [
-          "AI 任务"
-        ],
-        "operationId": "getActionLogs",
-        "parameters": [
-          {
-            "name": "taskId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "executionId",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "snapshotNodeId",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "pageNo",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32"
-            }
-          },
-          {
-            "name": "pageSize",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "*/*": {
-                "schema": {
-                  "$ref": "#/components/schemas/ResultPageResultAiActionLogRespDTO"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/ai/tasks/{taskId}/screenshots/access-url": {
-      "get": {
-        "tags": [
-          "AI 任务"
-        ],
-        "summary": "UI 执行截图换签",
-        "description": "按 action-logs 返回的 screenshotRef 换取临时访问 URL；仅 ui_execution 任务，URL 不持久化。",
-        "operationId": "screenshotAccessUrl",
-        "parameters": [
-          {
-            "name": "taskId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "ref",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "*/*": {
-                "schema": {
-                  "$ref": "#/components/schemas/ResultFileAccessUrlRespDTO"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/ai/tasks/{taskId}/verdict-reviews": {
-      "get": {
-        "tags": [
-          "AI 任务"
-        ],
-        "operationId": "getVerdictReviews",
-        "parameters": [
-          {
-            "name": "taskId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "executionId",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "*/*": {
-                "schema": {
-                  "$ref": "#/components/schemas/ResultAiVerdictReviewListRespDTO"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/ai/tasks/{taskId}/verdict-reviews/{recordId}": {
-      "post": {
-        "tags": [
-          "AI 任务"
-        ],
-        "operationId": "submitVerdictReview",
-        "parameters": [
-          {
-            "name": "taskId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "recordId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AiVerdictReviewSubmitReqDTO"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "*/*": {
-                "schema": {
-                  "$ref": "#/components/schemas/ResultAiVerdictReviewRespDTO"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/project/ft-environments/{id}/test-connection": {
-      "post": {
-        "tags": [
-          "ft-environment-controller"
-        ],
-        "operationId": "testConnection",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "*/*": {
-                "schema": {
-                  "$ref": "#/components/schemas/ResultFtEnvironmentConnectionTestRespDTO"
                 }
               }
             }
@@ -11283,8 +11534,8 @@
           },
           "params": {
             "type": "object",
-            "description": "原语参数。select 保存时须提供非空白字符串 hint 和 value；value 按原值精确匹配选项。",
-            "additionalProperties": {}
+            "additionalProperties": {},
+            "description": "原语参数。select 保存时须提供非空白字符串 hint 和 value；value 按原值精确匹配选项。"
           }
         },
         "required": [
@@ -13150,6 +13401,18 @@
           "title"
         ]
       },
+      "RequirementImportByFileIdReqDTO": {
+        "type": "object",
+        "properties": {
+          "fileId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "fileId"
+        ]
+      },
       "RequirementSplitSubmitRespDTO": {
         "type": "object",
         "properties": {
@@ -13175,6 +13438,80 @@
           },
           "data": {
             "$ref": "#/components/schemas/RequirementSplitSubmitRespDTO"
+          },
+          "msg": {
+            "type": "string"
+          }
+        }
+      },
+      "FileUploadIntentReqDTO": {
+        "type": "object",
+        "properties": {
+          "fileName": {
+            "type": "string",
+            "minLength": 1
+          },
+          "contentType": {
+            "type": "string"
+          },
+          "fileSize": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "purpose": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "fileName",
+          "fileSize"
+        ]
+      },
+      "FileUploadIntentRespDTO": {
+        "type": "object",
+        "properties": {
+          "fileId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "uploadMode": {
+            "type": "string"
+          },
+          "uploadUrl": {
+            "type": "string"
+          },
+          "uploadId": {
+            "type": "string"
+          },
+          "partSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "partCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "expiresIn": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ResultFileUploadIntentRespDTO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "data": {
+            "$ref": "#/components/schemas/FileUploadIntentRespDTO"
           },
           "msg": {
             "type": "string"
@@ -14162,6 +14499,72 @@
           }
         }
       },
+      "FtEnvironmentConnectionTestRespDTO": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reachable": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "durationMs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Item"
+            }
+          }
+        }
+      },
+      "Item": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          },
+          "statusCode": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "durationMs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "ResultFtEnvironmentConnectionTestRespDTO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "data": {
+            "$ref": "#/components/schemas/FtEnvironmentConnectionTestRespDTO"
+          },
+          "msg": {
+            "type": "string"
+          }
+        }
+      },
       "ApiEnvironmentIdRespDTO": {
         "type": "object",
         "properties": {
@@ -14585,6 +14988,18 @@
           }
         }
       },
+      "BugAttachmentBindReqDTO": {
+        "type": "object",
+        "properties": {
+          "fileId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "fileId"
+        ]
+      },
       "BugAttachmentRespDTO": {
         "type": "object",
         "properties": {
@@ -14987,7 +15402,67 @@
           }
         }
       },
-      "FileResourceRespDTO": {
+      "FileMultipartPartUrlsReqDTO": {
+        "type": "object",
+        "properties": {
+          "partNumbers": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "maxItems": 100,
+            "minItems": 0
+          }
+        },
+        "required": [
+          "partNumbers"
+        ]
+      },
+      "ResultMapStringObject": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "msg": {
+            "type": "string"
+          }
+        }
+      },
+      "FileMultipartCompleteReqDTO": {
+        "type": "object",
+        "properties": {
+          "parts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Part"
+            },
+            "minItems": 1
+          }
+        },
+        "required": [
+          "parts"
+        ]
+      },
+      "Part": {
+        "type": "object",
+        "properties": {
+          "partNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "etag": {
+            "type": "string"
+          }
+        }
+      },
+      "FileCompleteRespDTO": {
         "type": "object",
         "properties": {
           "id": {
@@ -15004,15 +15479,21 @@
           "contentType": {
             "type": "string"
           },
-          "uploaderId": {
-            "type": "string",
-            "format": "uuid"
+          "status": {
+            "type": "string"
           },
-          "uploaderName": {
+          "contentPath": {
+            "type": "string"
+          },
+          "previewUrl": {
             "type": "string"
           },
           "downloadUrl": {
             "type": "string"
+          },
+          "expiresIn": {
+            "type": "integer",
+            "format": "int64"
           },
           "createdAt": {
             "type": "string",
@@ -15020,7 +15501,7 @@
           }
         }
       },
-      "ResultFileResourceRespDTO": {
+      "ResultFileCompleteRespDTO": {
         "type": "object",
         "properties": {
           "code": {
@@ -15028,7 +15509,7 @@
             "format": "int32"
           },
           "data": {
-            "$ref": "#/components/schemas/FileResourceRespDTO"
+            "$ref": "#/components/schemas/FileCompleteRespDTO"
           },
           "msg": {
             "type": "string"
@@ -15376,6 +15857,10 @@
             "type": "object",
             "additionalProperties": {}
           },
+          "abortMeta": {
+            "type": "object",
+            "additionalProperties": {}
+          },
           "documentMeta": {
             "$ref": "#/components/schemas/DocumentMeta"
           },
@@ -15445,6 +15930,86 @@
           },
           "data": {
             "$ref": "#/components/schemas/AiTaskRespDTO"
+          },
+          "msg": {
+            "type": "string"
+          }
+        }
+      },
+      "AiVerdictReviewSubmitReqDTO": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "consistent|inconsistent"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 0
+          }
+        },
+        "required": [
+          "result"
+        ]
+      },
+      "AiVerdictReviewRespDTO": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "recordId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "snapshotNodeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "caseSort": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "caseTitle": {
+            "type": "string"
+          },
+          "aiResult": {
+            "type": "string"
+          },
+          "aiNote": {
+            "type": "string"
+          },
+          "screenshotRef": {
+            "type": "string"
+          },
+          "reviewResult": {
+            "type": "string"
+          },
+          "reviewNote": {
+            "type": "string"
+          },
+          "reviewerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reviewedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ResultAiVerdictReviewRespDTO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "data": {
+            "$ref": "#/components/schemas/AiVerdictReviewRespDTO"
           },
           "msg": {
             "type": "string"
@@ -17730,6 +18295,244 @@
           }
         }
       },
+      "AiExecPrecheckRespDTO": {
+        "type": "object",
+        "description": "UI 执行发起预检结果",
+        "properties": {
+          "runnable": {
+            "type": "boolean",
+            "description": "当前是否可发起；false 时按 blockType 区分硬阻断与可修正阻断"
+          },
+          "blockReason": {
+            "type": "string",
+            "description": "阻断原因码：ai_disabled / plan_not_allowed / ui_execution_unavailable / duplicate_running / no_runner / runner_busy / environment_required / no_candidate / no_plan_cases",
+            "enum": [
+              "ai_disabled",
+              "plan_not_allowed",
+              "ui_execution_unavailable",
+              "duplicate_running",
+              "no_runner",
+              "runner_busy",
+              "environment_required",
+              "no_candidate",
+              "no_plan_cases"
+            ]
+          },
+          "blockType": {
+            "type": "string",
+            "description": "hard 为弹窗内不可纠正，correctable 为可修正后重检",
+            "enum": [
+              "hard",
+              "correctable"
+            ]
+          },
+          "correctableActions": {
+            "type": "array",
+            "description": "可修正动作提示",
+            "items": {
+              "type": "string"
+            }
+          },
+          "snapshotRevision": {
+            "type": "string",
+            "description": "当前计划结构版本，提交时原样回传"
+          },
+          "scopes": {
+            "type": "array",
+            "description": "可用发起范围",
+            "items": {
+              "type": "string"
+            }
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModelOption"
+            }
+          },
+          "environments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnvironmentOption"
+            }
+          },
+          "boundEnvironmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "boundEnvironmentName": {
+            "type": "string"
+          },
+          "legacyEnvironmentText": {
+            "type": "string"
+          },
+          "totalAssociated": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "candidateCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "cases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CaseItem"
+            }
+          },
+          "params": {
+            "$ref": "#/components/schemas/Params"
+          },
+          "runner": {
+            "$ref": "#/components/schemas/RunnerPrecheckSnapshotDTO"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/Progress"
+          }
+        }
+      },
+      "CaseItem": {
+        "type": "object",
+        "description": "计划关联用例及默认重发候选判定",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "string"
+          },
+          "documentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lastResult": {
+            "type": "string"
+          },
+          "actionOutcomeUnknown": {
+            "type": "boolean"
+          }
+        }
+      },
+      "EnvironmentOption": {
+        "type": "object",
+        "description": "项目内可选执行环境（只回名称与标识，不回账号凭据）",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "default": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ModelOption": {
+        "type": "object",
+        "description": "可选模型；imageInput 由 capabilities.vision 映射，仅作兼容信息字段，不影响发起与模型调用",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "imageInput": {
+            "type": "boolean"
+          },
+          "default": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Params": {
+        "type": "object",
+        "description": "提交允许的范围与默认参数上限",
+        "properties": {
+          "stepActionLimit": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "stepActionLimitMax": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "batchActionLimit": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "batchActionLimitMax": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "batchTokenLimit": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "batchCostLimit": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "Progress": {
+        "type": "object",
+        "description": "同计划进行中批次提示",
+        "properties": {
+          "runningTaskId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ResultAiExecPrecheckRespDTO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "data": {
+            "$ref": "#/components/schemas/AiExecPrecheckRespDTO"
+          },
+          "msg": {
+            "type": "string"
+          }
+        }
+      },
+      "RunnerPrecheckSnapshotDTO": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "busy": {
+            "type": "boolean"
+          },
+          "preferred": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "capacity": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "busyCount": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "ResultListProjectModuleTreeRespDTO": {
         "type": "object",
         "properties": {
@@ -19363,6 +20166,33 @@
           }
         }
       },
+      "FileAccessUrlRespDTO": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "expiresIn": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "ResultFileAccessUrlRespDTO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "data": {
+            "$ref": "#/components/schemas/FileAccessUrlRespDTO"
+          },
+          "msg": {
+            "type": "string"
+          }
+        }
+      },
       "ApiScenePageItemRespDTO": {
         "type": "object",
         "properties": {
@@ -19868,12 +20698,55 @@
           },
           "fileName": {
             "type": "string"
+          },
+          "status": {
+            "type": "string"
           }
         },
         "required": [
           "pageNo",
           "pageSize"
         ]
+      },
+      "FileResourceRespDTO": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "fileSize": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "declaredSize": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "contentType": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "errorMsg": {
+            "type": "string"
+          },
+          "uploaderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "uploaderName": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
       },
       "PageResultFileResourceRespDTO": {
         "type": "object",
@@ -19899,33 +20772,6 @@
           },
           "data": {
             "$ref": "#/components/schemas/PageResultFileResourceRespDTO"
-          },
-          "msg": {
-            "type": "string"
-          }
-        }
-      },
-      "FileAccessUrlRespDTO": {
-        "type": "object",
-        "properties": {
-          "url": {
-            "type": "string"
-          },
-          "expiresIn": {
-            "type": "integer",
-            "format": "int32"
-          }
-        }
-      },
-      "ResultFileAccessUrlRespDTO": {
-        "type": "object",
-        "properties": {
-          "code": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "data": {
-            "$ref": "#/components/schemas/FileAccessUrlRespDTO"
           },
           "msg": {
             "type": "string"
@@ -20273,6 +21119,44 @@
           }
         }
       },
+      "AiVerdictReviewListRespDTO": {
+        "type": "object",
+        "properties": {
+          "list": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiVerdictReviewRespDTO"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "requiredCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reviewedCount": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ResultAiVerdictReviewListRespDTO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "data": {
+            "$ref": "#/components/schemas/AiVerdictReviewListRespDTO"
+          },
+          "msg": {
+            "type": "string"
+          }
+        }
+      },
       "AiTaskProposalRespDTO": {
         "type": "object",
         "properties": {
@@ -20368,6 +21252,102 @@
           }
         }
       },
+      "AiActionLogRespDTO": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "executionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "snapshotNodeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "caseSort": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          },
+          "targetRef": {
+            "type": "string"
+          },
+          "params": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "reasonCode": {
+            "type": "string"
+          },
+          "observationDigest": {
+            "type": "string"
+          },
+          "observation": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "screenshotRef": {
+            "type": "string"
+          },
+          "tokensIn": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "tokensOut": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PageResultAiActionLogRespDTO": {
+        "type": "object",
+        "properties": {
+          "list": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiActionLogRespDTO"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ResultPageResultAiActionLogRespDTO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "data": {
+            "$ref": "#/components/schemas/PageResultAiActionLogRespDTO"
+          },
+          "msg": {
+            "type": "string"
+          }
+        }
+      },
       "AiTaskCountRespDTO": {
         "type": "object",
         "properties": {
@@ -20418,6 +21398,46 @@
           },
           "msg": {
             "type": "string"
+          }
+        }
+      },
+      "ResultRunnerInstanceMineRespDTO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "data": {
+            "$ref": "#/components/schemas/RunnerInstanceMineRespDTO"
+          },
+          "msg": {
+            "type": "string"
+          }
+        }
+      },
+      "RunnerInstanceMineRespDTO": {
+        "type": "object",
+        "properties": {
+          "runnerId": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "protocolVersion": {
+            "type": "string"
+          },
+          "lastHeartbeatAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "currentTaskId": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -21069,279 +22089,6 @@
         "required": [
           "ids"
         ]
-      },
-      "AiActionLogRespDTO": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "executionId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "snapshotNodeId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "caseSort": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "phase": {
-            "type": "string"
-          },
-          "seq": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "kind": {
-            "type": "string"
-          },
-          "action": {
-            "type": "string"
-          },
-          "targetRef": {
-            "type": "string"
-          },
-          "params": {
-            "type": "object",
-            "additionalProperties": {}
-          },
-          "reasonCode": {
-            "type": "string"
-          },
-          "observationDigest": {
-            "type": "string"
-          },
-          "observation": {
-            "type": "object",
-            "additionalProperties": {}
-          },
-          "screenshotRef": {
-            "type": "string"
-          },
-          "tokensIn": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "tokensOut": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        }
-      },
-      "PageResultAiActionLogRespDTO": {
-        "type": "object",
-        "properties": {
-          "list": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AiActionLogRespDTO"
-            }
-          },
-          "total": {
-            "type": "integer",
-            "format": "int64"
-          }
-        }
-      },
-      "ResultPageResultAiActionLogRespDTO": {
-        "type": "object",
-        "properties": {
-          "code": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "data": {
-            "$ref": "#/components/schemas/PageResultAiActionLogRespDTO"
-          },
-          "msg": {
-            "type": "string"
-          }
-        }
-      },
-      "AiVerdictReviewRespDTO": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "recordId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "snapshotNodeId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "caseSort": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "caseTitle": {
-            "type": "string"
-          },
-          "aiResult": {
-            "type": "string"
-          },
-          "aiNote": {
-            "type": "string"
-          },
-          "screenshotRef": {
-            "type": "string"
-          },
-          "reviewResult": {
-            "type": "string"
-          },
-          "reviewNote": {
-            "type": "string"
-          },
-          "reviewerId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "reviewedAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        }
-      },
-      "AiVerdictReviewListRespDTO": {
-        "type": "object",
-        "properties": {
-          "list": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AiVerdictReviewRespDTO"
-            }
-          },
-          "total": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "requiredCount": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "reviewedCount": {
-            "type": "integer",
-            "format": "int64"
-          }
-        }
-      },
-      "AiVerdictReviewSubmitReqDTO": {
-        "type": "object",
-        "properties": {
-          "result": {
-            "type": "string"
-          },
-          "note": {
-            "type": "string"
-          }
-        }
-      },
-      "ResultAiVerdictReviewRespDTO": {
-        "type": "object",
-        "properties": {
-          "code": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "data": {
-            "$ref": "#/components/schemas/AiVerdictReviewRespDTO"
-          },
-          "msg": {
-            "type": "string"
-          }
-        }
-      },
-      "ResultAiVerdictReviewListRespDTO": {
-        "type": "object",
-        "properties": {
-          "code": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "data": {
-            "$ref": "#/components/schemas/AiVerdictReviewListRespDTO"
-          },
-          "msg": {
-            "type": "string"
-          }
-        }
-      },
-      "FtEnvironmentConnectionTestRespDTO": {
-        "type": "object",
-        "properties": {
-          "success": {
-            "type": "boolean"
-          },
-          "total": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "reachable": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "durationMs": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Item"
-            }
-          }
-        }
-      },
-      "Item": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "url": {
-            "type": "string"
-          },
-          "success": {
-            "type": "boolean"
-          },
-          "statusCode": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "durationMs": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "message": {
-            "type": "string"
-          }
-        }
-      },
-      "ResultFtEnvironmentConnectionTestRespDTO": {
-        "type": "object",
-        "properties": {
-          "code": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "data": {
-            "$ref": "#/components/schemas/FtEnvironmentConnectionTestRespDTO"
-          },
-          "msg": {
-            "type": "string"
-          }
-        }
       }
     },
     "securitySchemes": {

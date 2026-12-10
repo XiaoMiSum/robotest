@@ -1,7 +1,8 @@
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { importRequirement } from '@/services/project'
+import { createRequirementImportIntent, submitRequirementImport } from '@/services/project'
+import { directUploadFileWithIntent } from '@/composables/common/fileDirectUpload'
 
 /** 导入白名单与后端 3.8 口径一致（Markdown / Word / 图片，Word 仅 .docx） */
 const IMPORT_EXTENSIONS = ['md', 'docx', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp']
@@ -28,7 +29,7 @@ function errorCode(error: unknown): number | undefined {
   return undefined
 }
 
-/** 需求导入（交互 06 §2.3）：文件预校验 → 提交 → 跳转需求管理导入结果审核页 */
+/** 需求导入（交互 06 §2.3）：文件预校验 → 直传 → 提交 → 跳转需求管理导入结果审核页 */
 export function useRequirementImport() {
   const router = useRouter()
   const selectedFile = ref<File | null>(null)
@@ -75,12 +76,12 @@ export function useRequirementImport() {
     }
     submitting.value = true
     try {
-      const result = await importRequirement(selectedFile.value)
+      const { fileId } = await directUploadFileWithIntent(selectedFile.value, createRequirementImportIntent)
+      const result = await submitRequirementImport(fileId)
       ElMessage.success('导入任务已提交')
       void router.push(`/workspace/projects/requirements/import-review/${result.taskId}`)
       return true
     } catch (err) {
-      // 同项目已有进行中导入任务：引导去任务中心看该任务（交互 06 §2.3.2）
       if (errorCode(err) === REQUIREMENT_TASK_IN_PROGRESS) {
         try {
           await ElMessageBox.confirm(

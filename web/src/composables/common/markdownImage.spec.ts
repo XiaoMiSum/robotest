@@ -2,14 +2,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
-  uploadFile: vi.fn(),
+  directUploadFile: vi.fn(),
   fetchFileAccessUrl: vi.fn(),
   warning: vi.fn(),
   error: vi.fn(),
 }))
 
+vi.mock('@/composables/common/fileDirectUpload', () => ({
+  directUploadFile: mocks.directUploadFile,
+}))
+
 vi.mock('@/services/files', () => ({
-  uploadFile: mocks.uploadFile,
   fetchFileAccessUrl: mocks.fetchFileAccessUrl,
 }))
 
@@ -31,7 +34,8 @@ afterEach(() => {
 })
 
 const FILE_ID = '7f3a1b2c-1111-4222-8333-444455556666'
-const DOWNLOAD_SRC = `/api/files/${FILE_ID}/download`
+const DOWNLOAD_SRC = `/api/files/${FILE_ID}/content`
+// const LEGACY_DOWNLOAD_SRC = `/api/files/${FILE_ID}/download`
 const SIGNED_URL = 'http://localhost:9000/robotest/objects/x?X-Amz-Signature=abc'
 
 function makeFile(name: string, type: string): File {
@@ -66,26 +70,26 @@ describe('正文贴图上传（缺陷详设 1.14 正文图片）', () => {
   })
 
   it('逐个上传并返回稳定下载路径', async () => {
-    mocks.uploadFile
-      .mockResolvedValueOnce({ downloadUrl: '/api/files/a/download' })
-      .mockResolvedValueOnce({ downloadUrl: '/api/files/b/download' })
+    mocks.directUploadFile
+      .mockResolvedValueOnce({ fileId: 'a' })
+      .mockResolvedValueOnce({ fileId: 'b' })
 
     const images = await uploadMarkdownImages([
       makeFile('a.png', 'image/png'),
       makeFile('b.jpg', 'image/jpeg'),
     ])
 
-    expect(mocks.uploadFile).toHaveBeenCalledTimes(2)
+    expect(mocks.directUploadFile).toHaveBeenCalledTimes(2)
     expect(images).toEqual([
-      { name: 'a.png', downloadUrl: '/api/files/a/download' },
-      { name: 'b.jpg', downloadUrl: '/api/files/b/download' },
+      { name: 'a.png', downloadUrl: '/api/files/a/content' },
+      { name: 'b.jpg', downloadUrl: '/api/files/b/content' },
     ])
   })
 
   it('超过 10MB 的图片跳过并提示', async () => {
     const images = await uploadMarkdownImages([makeOversizedFile('big.png')])
 
-    expect(mocks.uploadFile).not.toHaveBeenCalled()
+    expect(mocks.directUploadFile).not.toHaveBeenCalled()
     expect(mocks.warning).toHaveBeenCalledWith(expect.stringContaining('超过 10MB'))
     expect(images).toEqual([])
   })
@@ -93,7 +97,7 @@ describe('正文贴图上传（缺陷详设 1.14 正文图片）', () => {
   it('非白名单类型跳过并提示（与附件白名单同口径）', async () => {
     const images = await uploadMarkdownImages([makeFile('doc.pdf', 'application/pdf')])
 
-    expect(mocks.uploadFile).not.toHaveBeenCalled()
+    expect(mocks.directUploadFile).not.toHaveBeenCalled()
     expect(mocks.warning).toHaveBeenCalledWith(expect.stringContaining('不是支持的图片格式'))
     expect(images).toEqual([])
   })
@@ -101,14 +105,14 @@ describe('正文贴图上传（缺陷详设 1.14 正文图片）', () => {
   it('图片 MIME 但扩展名不在白名单（如 svg）同样拒绝', async () => {
     const images = await uploadMarkdownImages([makeFile('evil.svg', 'image/svg+xml')])
 
-    expect(mocks.uploadFile).not.toHaveBeenCalled()
+    expect(mocks.directUploadFile).not.toHaveBeenCalled()
     expect(mocks.warning).toHaveBeenCalledWith(expect.stringContaining('evil.svg'))
     expect(images).toEqual([])
   })
 
   it('单张失败只提示，不影响其余图片', async () => {
-    mocks.uploadFile.mockRejectedValueOnce(new Error('上传失败')).mockResolvedValueOnce({
-      downloadUrl: '/api/files/b/download',
+    mocks.directUploadFile.mockRejectedValueOnce(new Error('上传失败')).mockResolvedValueOnce({
+      fileId: 'b',
     })
 
     const images = await uploadMarkdownImages([
@@ -117,7 +121,7 @@ describe('正文贴图上传（缺陷详设 1.14 正文图片）', () => {
     ])
 
     expect(mocks.error).toHaveBeenCalledWith('上传失败')
-    expect(images).toEqual([{ name: 'b.png', downloadUrl: '/api/files/b/download' }])
+    expect(images).toEqual([{ name: 'b.png', downloadUrl: '/api/files/b/content' }])
   })
 })
 
@@ -223,13 +227,13 @@ describe('正文图片渲染换签（文件管理详设 3.3）', () => {
     stop()
 
     const added = document.createElement('img')
-    added.setAttribute('src', '/api/files/9f3a1b2c-1111-4222-8333-444455556666/download')
+    added.setAttribute('src', '/api/files/9f3a1b2c-1111-4222-8333-444455556666/content')
     root.appendChild(added)
 
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(mocks.fetchFileAccessUrl).toHaveBeenCalledTimes(1)
     expect(added.getAttribute('src')).toBe(
-      '/api/files/9f3a1b2c-1111-4222-8333-444455556666/download',
+      '/api/files/9f3a1b2c-1111-4222-8333-444455556666/content',
     )
   })
 })
@@ -258,7 +262,7 @@ describe('presigned 不回写正文（文件管理详设 3.3）', () => {
       '?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=abc'
 
     expect(normalizeMarkdownImageUrls(presigned)).toBe(
-      '/api/files/11111111-2222-3333-4444-555555555555/download',
+      '/api/files/11111111-2222-3333-4444-555555555555/content',
     )
   })
 
@@ -268,7 +272,7 @@ describe('presigned 不回写正文（文件管理详设 3.3）', () => {
   })
 
   it('渲染前只用已换签缓存替换，未缓存的保持稳定路径', async () => {
-    const markdown = `![a](${DOWNLOAD_SRC}) ![b](/api/files/22222222-3333-4444-5555-666666666666/download)`
+    const markdown = `![a](${DOWNLOAD_SRC}) ![b](/api/files/22222222-3333-4444-5555-666666666666/content)`
     expect(rewriteToSignedUrls(markdown)).toBe(markdown)
 
     const { root } = mountRoot()

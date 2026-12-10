@@ -1,6 +1,6 @@
 import { ElMessage } from 'element-plus'
 import { invalidImageReason } from '@/composables/common/markdownImage'
-import { uploadFile } from '@/services/files'
+import { directUploadFile } from '@/composables/common/fileDirectUpload'
 import { useAiAssistantStore } from '@/stores/aiAssistant'
 
 /** 每条消息附图上限（详设 3.6 与后端同口径） */
@@ -35,8 +35,8 @@ export function useAssistantImages() {
 
   async function upload(conversationKey: string, key: string, file: File): Promise<void> {
     try {
-      const item = await uploadFile(file)
-      store.updatePendingImage(conversationKey, key, { status: 'done', fileId: item.id })
+      const { fileId } = await directUploadFile(file, { purpose: 'markdown-image' })
+      store.updatePendingImage(conversationKey, key, { status: 'done', fileId })
     } catch {
       store.updatePendingImage(conversationKey, key, { status: 'failed' })
       ElMessage.error(`「${file.name}」上传失败，点击重试`)

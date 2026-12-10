@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+
 const mocks = vi.hoisted(() => ({
   router: { push: vi.fn() },
-  importRequirement: vi.fn(),
+  createRequirementImportIntent: vi.fn(),
+  submitRequirementImport: vi.fn(),
+  directUploadFileWithIntent: vi.fn(),
   ElMessage: { success: vi.fn(), error: vi.fn() },
   ElMessageBox: { confirm: vi.fn() },
 }))
@@ -11,7 +14,12 @@ vi.mock('vue-router', () => ({
 }))
 
 vi.mock('@/services/project', () => ({
-  importRequirement: mocks.importRequirement,
+  createRequirementImportIntent: mocks.createRequirementImportIntent,
+  submitRequirementImport: mocks.submitRequirementImport,
+}))
+
+vi.mock('@/composables/common/fileDirectUpload', () => ({
+  directUploadFileWithIntent: mocks.directUploadFileWithIntent,
 }))
 
 vi.mock('element-plus', () => ({
@@ -37,7 +45,8 @@ function inProgressError(): Error & { code: number } {
 describe('useRequirementImport', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mocks.importRequirement.mockResolvedValue({ taskId: 't1', splitRecordId: 's1', status: 'pending' })
+    mocks.directUploadFileWithIntent.mockResolvedValue({ fileId: 'f1' })
+    mocks.submitRequirementImport.mockResolvedValue({ taskId: 't1', splitRecordId: 's1', status: 'pending' })
     mocks.ElMessageBox.confirm.mockResolvedValue('confirm')
   })
 
@@ -74,7 +83,7 @@ describe('useRequirementImport', () => {
     it('未选文件时不发请求', async () => {
       const s = useRequirementImport()
       await expect(s.submit()).resolves.toBe(false)
-      expect(mocks.importRequirement).not.toHaveBeenCalled()
+      expect(mocks.directUploadFileWithIntent).not.toHaveBeenCalled()
       expect(s.fileError.value).toContain('请先选择')
     })
 
@@ -82,14 +91,18 @@ describe('useRequirementImport', () => {
       const s = useRequirementImport()
       s.pickFile(makeFile('需求.docx'))
       await expect(s.submit()).resolves.toBe(true)
-      expect(mocks.importRequirement).toHaveBeenCalledWith(s.selectedFile.value)
+      expect(mocks.directUploadFileWithIntent).toHaveBeenCalledWith(
+        s.selectedFile.value,
+        mocks.createRequirementImportIntent,
+      )
+      expect(mocks.submitRequirementImport).toHaveBeenCalledWith('f1')
       expect(mocks.ElMessage.success).toHaveBeenCalled()
       expect(mocks.router.push).toHaveBeenCalledWith('/workspace/projects/requirements/import-review/t1')
       expect(s.submitting.value).toBe(false)
     })
 
     it('1000018013 引导前往任务中心', async () => {
-      mocks.importRequirement.mockRejectedValueOnce(inProgressError())
+      mocks.submitRequirementImport.mockRejectedValueOnce(inProgressError())
       const s = useRequirementImport()
       s.pickFile(makeFile('需求.md'))
       await expect(s.submit()).resolves.toBe(false)
@@ -99,7 +112,7 @@ describe('useRequirementImport', () => {
     })
 
     it('1000018013 选择留在本页时不跳转', async () => {
-      mocks.importRequirement.mockRejectedValueOnce(inProgressError())
+      mocks.submitRequirementImport.mockRejectedValueOnce(inProgressError())
       mocks.ElMessageBox.confirm.mockRejectedValueOnce(new Error('cancel'))
       const s = useRequirementImport()
       s.pickFile(makeFile('需求.md'))
@@ -108,7 +121,7 @@ describe('useRequirementImport', () => {
     })
 
     it('其他错误保留文件并提示', async () => {
-      mocks.importRequirement.mockRejectedValueOnce(new Error('导入文件类型不支持'))
+      mocks.submitRequirementImport.mockRejectedValueOnce(new Error('导入文件类型不支持'))
       const s = useRequirementImport()
       s.pickFile(makeFile('需求.md'))
       await expect(s.submit()).resolves.toBe(false)

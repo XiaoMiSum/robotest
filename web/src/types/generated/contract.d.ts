@@ -1060,6 +1060,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/project/requirements/import/upload-intent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["importUploadIntent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/project/reports/{id}/share": {
         parameters: {
             query?: never;
@@ -1460,6 +1476,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/project/ft-environments/{id}/test-connection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["testConnection_1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/project/environments": {
         parameters: {
             query?: never;
@@ -1597,7 +1629,23 @@ export interface paths {
         };
         get: operations["getAttachments"];
         put?: never;
-        post: operations["uploadAttachment"];
+        post: operations["bindAttachment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/project/bugs/{id}/attachments/upload-intent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createAttachmentUploadIntent"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1716,16 +1764,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/files": {
+    "/api/files/{id}/multipart/part-urls": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get: operations["page_3"];
+        get?: never;
         put?: never;
-        post: operations["upload"];
+        post: operations["multipartPartUrls"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/files/{id}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["complete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/files/{id}/abort": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["abort"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/files/upload-intents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["uploadIntent"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1867,9 +1963,25 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["page_4"];
+        get: operations["page_3"];
         put?: never;
         post: operations["submit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai/tasks/{taskId}/verdict-reviews/{recordId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["submitVerdictReview"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1917,7 +2029,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["abort"];
+        post: operations["abort_1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2559,7 +2671,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["page_5"];
+        get: operations["page_4"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2624,6 +2736,26 @@ export interface paths {
             cookie?: never;
         };
         get: operations["getPlanModuleTree"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/project/plans/{id}/ai-exec/precheck": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * UI 执行预检
+         * @description 只读提示；不写库、不抢占执行端、不返回账号凭据；批次执行不可用时返回 ui_execution_unavailable 硬阻断，不按 no_runner 处理
+         */
+        get: operations["precheck"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2792,14 +2924,14 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/project/bugs/attachments/{attachmentId}/download": {
+    "/api/project/bugs/attachments/{attachmentId}/download-url": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get: operations["downloadAttachment"];
+        get: operations["getAttachmentDownloadUrl"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2860,14 +2992,14 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/files/{id}/download": {
+    "/api/files": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get: operations["download"];
+        get: operations["page_5"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2876,14 +3008,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/files/{id}/access-url": {
+    "/api/files/{id}/preview-url": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get: operations["accessUrl"];
+        get: operations["previewUrl"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/files/{id}/download-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["downloadUrl"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/files/{id}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["contentUrl"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2988,6 +3152,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ai/tasks/{taskId}/verdict-reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getVerdictReviews"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai/tasks/{taskId}/screenshots/access-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * UI 执行截图换签
+         * @description 按 action-logs 返回的 screenshotRef 换取临时访问 URL；仅 ui_execution 任务，URL 不持久化。
+         */
+        get: operations["screenshotAccessUrl"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ai/tasks/{taskId}/proposals/{proposalKey}": {
         parameters: {
             query?: never;
@@ -3020,6 +3220,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ai/tasks/{taskId}/action-logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getActionLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ai/tasks/running-count": {
         parameters: {
             query?: never;
@@ -3044,6 +3260,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["status_1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai/runner-instances/mine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["mine"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3255,90 +3487,6 @@ export interface paths {
         put?: never;
         post?: never;
         delete: operations["removeWorkspaceRoleUser"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/ai/tasks/{taskId}/action-logs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["getActionLogs"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/ai/tasks/{taskId}/screenshots/access-url": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * UI 执行截图换签
-         * @description 按 action-logs 返回的 screenshotRef 换取临时访问 URL；仅 ui_execution 任务，URL 不持久化。
-         */
-        get: operations["screenshotAccessUrl"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/ai/tasks/{taskId}/verdict-reviews": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["getVerdictReviews"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/ai/tasks/{taskId}/verdict-reviews/{recordId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["submitVerdictReview"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/project/ft-environments/{id}/test-connection": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["testConnection"];
-        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -4368,6 +4516,10 @@ export interface components {
             ownerId?: string;
             tags?: string[];
         };
+        RequirementImportByFileIdReqDTO: {
+            /** Format: uuid */
+            fileId: string;
+        };
         RequirementSplitSubmitRespDTO: {
             /** Format: uuid */
             taskId?: string;
@@ -4379,6 +4531,34 @@ export interface components {
             /** Format: int32 */
             code?: number;
             data?: components["schemas"]["RequirementSplitSubmitRespDTO"];
+            msg?: string;
+        };
+        FileUploadIntentReqDTO: {
+            fileName: string;
+            contentType?: string;
+            /** Format: int64 */
+            fileSize: number;
+            purpose?: string;
+        };
+        FileUploadIntentRespDTO: {
+            /** Format: uuid */
+            fileId?: string;
+            fileName?: string;
+            status?: string;
+            uploadMode?: string;
+            uploadUrl?: string;
+            uploadId?: string;
+            /** Format: int32 */
+            partSize?: number;
+            /** Format: int32 */
+            partCount?: number;
+            /** Format: int64 */
+            expiresIn?: number;
+        };
+        ResultFileUploadIntentRespDTO: {
+            /** Format: int32 */
+            code?: number;
+            data?: components["schemas"]["FileUploadIntentRespDTO"];
             msg?: string;
         };
         ApiReportShareReqDTO: {
@@ -4746,6 +4926,32 @@ export interface components {
             data?: components["schemas"]["ApiCustomFunctionIdRespDTO"];
             msg?: string;
         };
+        FtEnvironmentConnectionTestRespDTO: {
+            success?: boolean;
+            /** Format: int32 */
+            total?: number;
+            /** Format: int32 */
+            reachable?: number;
+            /** Format: int64 */
+            durationMs?: number;
+            items?: components["schemas"]["Item"][];
+        };
+        Item: {
+            name?: string;
+            url?: string;
+            success?: boolean;
+            /** Format: int32 */
+            statusCode?: number;
+            /** Format: int64 */
+            durationMs?: number;
+            message?: string;
+        };
+        ResultFtEnvironmentConnectionTestRespDTO: {
+            /** Format: int32 */
+            code?: number;
+            data?: components["schemas"]["FtEnvironmentConnectionTestRespDTO"];
+            msg?: string;
+        };
         ApiEnvironmentIdRespDTO: {
             id?: string;
         };
@@ -4909,6 +5115,10 @@ export interface components {
             data?: string;
             msg?: string;
         };
+        BugAttachmentBindReqDTO: {
+            /** Format: uuid */
+            fileId: string;
+        };
         BugAttachmentRespDTO: {
             /** Format: uuid */
             id?: string;
@@ -5066,24 +5276,45 @@ export interface components {
             data?: components["schemas"]["ApiSceneDraftExecuteRespDTO"];
             msg?: string;
         };
-        FileResourceRespDTO: {
+        FileMultipartPartUrlsReqDTO: {
+            partNumbers: number[];
+        };
+        ResultMapStringObject: {
+            /** Format: int32 */
+            code?: number;
+            data?: {
+                [key: string]: unknown;
+            };
+            msg?: string;
+        };
+        FileMultipartCompleteReqDTO: {
+            parts: components["schemas"]["Part"][];
+        };
+        Part: {
+            /** Format: int32 */
+            partNumber?: number;
+            etag?: string;
+        };
+        FileCompleteRespDTO: {
             /** Format: uuid */
             id?: string;
             fileName?: string;
             /** Format: int64 */
             fileSize?: number;
             contentType?: string;
-            /** Format: uuid */
-            uploaderId?: string;
-            uploaderName?: string;
+            status?: string;
+            contentPath?: string;
+            previewUrl?: string;
             downloadUrl?: string;
+            /** Format: int64 */
+            expiresIn?: number;
             /** Format: date-time */
             createdAt?: string;
         };
-        ResultFileResourceRespDTO: {
+        ResultFileCompleteRespDTO: {
             /** Format: int32 */
             code?: number;
-            data?: components["schemas"]["FileResourceRespDTO"];
+            data?: components["schemas"]["FileCompleteRespDTO"];
             msg?: string;
         };
         ApiGitBatchCompletionReqDTO: {
@@ -5215,6 +5446,9 @@ export interface components {
             resultMeta?: {
                 [key: string]: unknown;
             };
+            abortMeta?: {
+                [key: string]: unknown;
+            };
             documentMeta?: components["schemas"]["DocumentMeta"];
             proposals?: components["schemas"]["AiTaskProposalSummaryRespDTO"][];
             executions?: components["schemas"]["AiTaskExecutionRespDTO"][];
@@ -5241,6 +5475,36 @@ export interface components {
             /** Format: int32 */
             code?: number;
             data?: components["schemas"]["AiTaskRespDTO"];
+            msg?: string;
+        };
+        AiVerdictReviewSubmitReqDTO: {
+            result: string;
+            note?: string;
+        };
+        AiVerdictReviewRespDTO: {
+            /** Format: uuid */
+            id?: string;
+            /** Format: uuid */
+            recordId?: string;
+            /** Format: uuid */
+            snapshotNodeId?: string;
+            /** Format: int32 */
+            caseSort?: number;
+            caseTitle?: string;
+            aiResult?: string;
+            aiNote?: string;
+            screenshotRef?: string;
+            reviewResult?: string;
+            reviewNote?: string;
+            /** Format: uuid */
+            reviewerId?: string;
+            /** Format: date-time */
+            reviewedAt?: string;
+        };
+        ResultAiVerdictReviewRespDTO: {
+            /** Format: int32 */
+            code?: number;
+            data?: components["schemas"]["AiVerdictReviewRespDTO"];
             msg?: string;
         };
         AiTaskConfirmReqDTO: {
@@ -6090,6 +6354,104 @@ export interface components {
             aiGenerated?: boolean;
             children?: components["schemas"]["TestPlanSnapshotNodeRespDTO"][];
         };
+        /** @description UI 执行发起预检结果 */
+        AiExecPrecheckRespDTO: {
+            /** @description 当前是否可发起；false 时按 blockType 区分硬阻断与可修正阻断 */
+            runnable?: boolean;
+            /**
+             * @description 阻断原因码：ai_disabled / plan_not_allowed / ui_execution_unavailable / duplicate_running / no_runner / runner_busy / environment_required / no_candidate / no_plan_cases
+             * @enum {string}
+             */
+            blockReason?: "ai_disabled" | "plan_not_allowed" | "ui_execution_unavailable" | "duplicate_running" | "no_runner" | "runner_busy" | "environment_required" | "no_candidate" | "no_plan_cases";
+            /**
+             * @description hard 为弹窗内不可纠正，correctable 为可修正后重检
+             * @enum {string}
+             */
+            blockType?: "hard" | "correctable";
+            /** @description 可修正动作提示 */
+            correctableActions?: string[];
+            /** @description 当前计划结构版本，提交时原样回传 */
+            snapshotRevision?: string;
+            /** @description 可用发起范围 */
+            scopes?: string[];
+            models?: components["schemas"]["ModelOption"][];
+            environments?: components["schemas"]["EnvironmentOption"][];
+            /** Format: uuid */
+            boundEnvironmentId?: string;
+            boundEnvironmentName?: string;
+            legacyEnvironmentText?: string;
+            /** Format: int32 */
+            totalAssociated?: number;
+            /** Format: int32 */
+            candidateCount?: number;
+            cases?: components["schemas"]["CaseItem"][];
+            params?: components["schemas"]["Params"];
+            runner?: components["schemas"]["RunnerPrecheckSnapshotDTO"];
+            progress?: components["schemas"]["Progress"];
+        };
+        /** @description 计划关联用例及默认重发候选判定 */
+        CaseItem: {
+            /** Format: uuid */
+            id?: string;
+            title?: string;
+            priority?: string;
+            /** Format: uuid */
+            documentId?: string;
+            lastResult?: string;
+            actionOutcomeUnknown?: boolean;
+        };
+        /** @description 项目内可选执行环境（只回名称与标识，不回账号凭据） */
+        EnvironmentOption: {
+            /** Format: uuid */
+            id?: string;
+            name?: string;
+            default?: boolean;
+        };
+        /** @description 可选模型；imageInput 由 capabilities.vision 映射，仅作兼容信息字段，不影响发起与模型调用 */
+        ModelOption: {
+            /** Format: uuid */
+            id?: string;
+            name?: string;
+            imageInput?: boolean;
+            default?: boolean;
+        };
+        /** @description 提交允许的范围与默认参数上限 */
+        Params: {
+            /** Format: int32 */
+            stepActionLimit?: number;
+            /** Format: int32 */
+            stepActionLimitMax?: number;
+            /** Format: int32 */
+            batchActionLimit?: number;
+            /** Format: int32 */
+            batchActionLimitMax?: number;
+            /** Format: int32 */
+            batchTokenLimit?: number;
+            /** Format: int32 */
+            batchCostLimit?: number;
+        };
+        /** @description 同计划进行中批次提示 */
+        Progress: {
+            /** Format: uuid */
+            runningTaskId?: string;
+        };
+        ResultAiExecPrecheckRespDTO: {
+            /** Format: int32 */
+            code?: number;
+            data?: components["schemas"]["AiExecPrecheckRespDTO"];
+            msg?: string;
+        };
+        RunnerPrecheckSnapshotDTO: {
+            available?: boolean;
+            busy?: boolean;
+            preferred?: string;
+            /** Format: int32 */
+            count?: number;
+            /** Format: int32 */
+            capacity?: number;
+            /** Format: int32 */
+            busyCount?: number;
+        };
         ResultListProjectModuleTreeRespDTO: {
             /** Format: int32 */
             code?: number;
@@ -6735,6 +7097,17 @@ export interface components {
             data?: components["schemas"]["BugAttachmentRespDTO"][];
             msg?: string;
         };
+        FileAccessUrlRespDTO: {
+            url?: string;
+            /** Format: int32 */
+            expiresIn?: number;
+        };
+        ResultFileAccessUrlRespDTO: {
+            /** Format: int32 */
+            code?: number;
+            data?: components["schemas"]["FileAccessUrlRespDTO"];
+            msg?: string;
+        };
         ApiScenePageItemRespDTO: {
             /** Format: uuid */
             id?: string;
@@ -6946,6 +7319,24 @@ export interface components {
             /** Format: int32 */
             pageSize: number;
             fileName?: string;
+            status?: string;
+        };
+        FileResourceRespDTO: {
+            /** Format: uuid */
+            id?: string;
+            fileName?: string;
+            /** Format: int64 */
+            fileSize?: number;
+            /** Format: int64 */
+            declaredSize?: number;
+            contentType?: string;
+            status?: string;
+            errorMsg?: string;
+            /** Format: uuid */
+            uploaderId?: string;
+            uploaderName?: string;
+            /** Format: date-time */
+            createdAt?: string;
         };
         PageResultFileResourceRespDTO: {
             list?: components["schemas"]["FileResourceRespDTO"][];
@@ -6956,17 +7347,6 @@ export interface components {
             /** Format: int32 */
             code?: number;
             data?: components["schemas"]["PageResultFileResourceRespDTO"];
-            msg?: string;
-        };
-        FileAccessUrlRespDTO: {
-            url?: string;
-            /** Format: int32 */
-            expiresIn?: number;
-        };
-        ResultFileAccessUrlRespDTO: {
-            /** Format: int32 */
-            code?: number;
-            data?: components["schemas"]["FileAccessUrlRespDTO"];
             msg?: string;
         };
         ApiGitBatchManifestRespDTO: {
@@ -7101,6 +7481,21 @@ export interface components {
             data?: components["schemas"]["PageResultAiTaskRespDTO"];
             msg?: string;
         };
+        AiVerdictReviewListRespDTO: {
+            list?: components["schemas"]["AiVerdictReviewRespDTO"][];
+            /** Format: int64 */
+            total?: number;
+            /** Format: int64 */
+            requiredCount?: number;
+            /** Format: int64 */
+            reviewedCount?: number;
+        };
+        ResultAiVerdictReviewListRespDTO: {
+            /** Format: int32 */
+            code?: number;
+            data?: components["schemas"]["AiVerdictReviewListRespDTO"];
+            msg?: string;
+        };
         AiTaskProposalRespDTO: {
             key?: string;
             kind?: string;
@@ -7140,6 +7535,48 @@ export interface components {
             data?: components["schemas"]["AiTaskEventsRespDTO"];
             msg?: string;
         };
+        AiActionLogRespDTO: {
+            /** Format: uuid */
+            id?: string;
+            /** Format: uuid */
+            executionId?: string;
+            /** Format: uuid */
+            snapshotNodeId?: string;
+            /** Format: int32 */
+            caseSort?: number;
+            phase?: string;
+            /** Format: int32 */
+            seq?: number;
+            kind?: string;
+            action?: string;
+            targetRef?: string;
+            params?: {
+                [key: string]: unknown;
+            };
+            reasonCode?: string;
+            observationDigest?: string;
+            observation?: {
+                [key: string]: unknown;
+            };
+            screenshotRef?: string;
+            /** Format: int32 */
+            tokensIn?: number;
+            /** Format: int32 */
+            tokensOut?: number;
+            /** Format: date-time */
+            createdAt?: string;
+        };
+        PageResultAiActionLogRespDTO: {
+            list?: components["schemas"]["AiActionLogRespDTO"][];
+            /** Format: int64 */
+            total?: number;
+        };
+        ResultPageResultAiActionLogRespDTO: {
+            /** Format: int32 */
+            code?: number;
+            data?: components["schemas"]["PageResultAiActionLogRespDTO"];
+            msg?: string;
+        };
         AiTaskCountRespDTO: {
             /** Format: int64 */
             count?: number;
@@ -7160,6 +7597,22 @@ export interface components {
             code?: number;
             data?: components["schemas"]["AiStatusRespDTO"];
             msg?: string;
+        };
+        ResultRunnerInstanceMineRespDTO: {
+            /** Format: int32 */
+            code?: number;
+            data?: components["schemas"]["RunnerInstanceMineRespDTO"];
+            msg?: string;
+        };
+        RunnerInstanceMineRespDTO: {
+            runnerId?: string;
+            mode?: string;
+            status?: string;
+            protocolVersion?: string;
+            /** Format: date-time */
+            lastHeartbeatAt?: string;
+            /** Format: uuid */
+            currentTaskId?: string;
         };
         AiPromptListItemRespDTO: {
             scene?: string;
@@ -7401,119 +7854,6 @@ export interface components {
         };
         ApiSceneBatchDeleteReqDTO: {
             ids: string[];
-        };
-        AiActionLogRespDTO: {
-            /** Format: uuid */
-            id?: string;
-            /** Format: uuid */
-            executionId?: string;
-            /** Format: uuid */
-            snapshotNodeId?: string;
-            /** Format: int32 */
-            caseSort?: number;
-            phase?: string;
-            /** Format: int32 */
-            seq?: number;
-            kind?: string;
-            action?: string;
-            targetRef?: string;
-            params?: {
-                [key: string]: unknown;
-            };
-            reasonCode?: string;
-            observationDigest?: string;
-            observation?: {
-                [key: string]: unknown;
-            };
-            screenshotRef?: string;
-            /** Format: int32 */
-            tokensIn?: number;
-            /** Format: int32 */
-            tokensOut?: number;
-            /** Format: date-time */
-            createdAt?: string;
-        };
-        PageResultAiActionLogRespDTO: {
-            list?: components["schemas"]["AiActionLogRespDTO"][];
-            /** Format: int64 */
-            total?: number;
-        };
-        ResultPageResultAiActionLogRespDTO: {
-            /** Format: int32 */
-            code?: number;
-            data?: components["schemas"]["PageResultAiActionLogRespDTO"];
-            msg?: string;
-        };
-        AiVerdictReviewRespDTO: {
-            /** Format: uuid */
-            id?: string;
-            /** Format: uuid */
-            recordId?: string;
-            /** Format: uuid */
-            snapshotNodeId?: string;
-            /** Format: int32 */
-            caseSort?: number;
-            caseTitle?: string;
-            aiResult?: string;
-            aiNote?: string;
-            screenshotRef?: string;
-            reviewResult?: string;
-            reviewNote?: string;
-            /** Format: uuid */
-            reviewerId?: string;
-            /** Format: date-time */
-            reviewedAt?: string;
-        };
-        AiVerdictReviewListRespDTO: {
-            list?: components["schemas"]["AiVerdictReviewRespDTO"][];
-            /** Format: int64 */
-            total?: number;
-            /** Format: int64 */
-            requiredCount?: number;
-            /** Format: int64 */
-            reviewedCount?: number;
-        };
-        AiVerdictReviewSubmitReqDTO: {
-            result?: string;
-            note?: string;
-        };
-        ResultAiVerdictReviewRespDTO: {
-            /** Format: int32 */
-            code?: number;
-            data?: components["schemas"]["AiVerdictReviewRespDTO"];
-            msg?: string;
-        };
-        ResultAiVerdictReviewListRespDTO: {
-            /** Format: int32 */
-            code?: number;
-            data?: components["schemas"]["AiVerdictReviewListRespDTO"];
-            msg?: string;
-        };
-        FtEnvironmentConnectionTestRespDTO: {
-            success?: boolean;
-            /** Format: int32 */
-            total?: number;
-            /** Format: int32 */
-            reachable?: number;
-            /** Format: int64 */
-            durationMs?: number;
-            items?: components["schemas"]["Item"][];
-        };
-        Item: {
-            name?: string;
-            url?: string;
-            success?: boolean;
-            /** Format: int32 */
-            statusCode?: number;
-            /** Format: int64 */
-            durationMs?: number;
-            message?: string;
-        };
-        ResultFtEnvironmentConnectionTestRespDTO: {
-            /** Format: int32 */
-            code?: number;
-            data?: components["schemas"]["FtEnvironmentConnectionTestRespDTO"];
-            msg?: string;
         };
     };
     responses: never;
@@ -10246,12 +10586,9 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
-                "application/json": {
-                    /** Format: binary */
-                    file: string;
-                };
+                "application/json": components["schemas"]["RequirementImportByFileIdReqDTO"];
             };
         };
         responses: {
@@ -10262,6 +10599,30 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ResultRequirementSplitSubmitRespDTO"];
+                };
+            };
+        };
+    };
+    importUploadIntent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileUploadIntentReqDTO"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ResultFileUploadIntentRespDTO"];
                 };
             };
         };
@@ -11049,6 +11410,28 @@ export interface operations {
             };
         };
     };
+    testConnection_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ResultFtEnvironmentConnectionTestRespDTO"];
+                };
+            };
+        };
+    };
     list_1: {
         parameters: {
             query?: {
@@ -11354,7 +11737,7 @@ export interface operations {
             };
         };
     };
-    uploadAttachment: {
+    bindAttachment: {
         parameters: {
             query?: never;
             header?: never;
@@ -11363,12 +11746,9 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
-                "application/json": {
-                    /** Format: binary */
-                    file: string;
-                };
+                "application/json": components["schemas"]["BugAttachmentBindReqDTO"];
             };
         };
         responses: {
@@ -11379,6 +11759,32 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ResultBugAttachmentRespDTO"];
+                };
+            };
+        };
+    };
+    createAttachmentUploadIntent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileUploadIntentReqDTO"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ResultFileUploadIntentRespDTO"];
                 };
             };
         };
@@ -11631,13 +12037,65 @@ export interface operations {
             };
         };
     };
-    page_3: {
+    multipartPartUrls: {
         parameters: {
-            query: {
-                query: components["schemas"]["FilePageReqDTO"];
-            };
+            query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileMultipartPartUrlsReqDTO"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ResultMapStringObject"];
+                };
+            };
+        };
+    };
+    complete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["FileMultipartCompleteReqDTO"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ResultFileCompleteRespDTO"];
+                };
+            };
+        };
+    };
+    abort: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -11648,24 +12106,21 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ResultPageResultFileResourceRespDTO"];
+                    "*/*": components["schemas"]["ResultVoid"];
                 };
             };
         };
     };
-    upload: {
+    uploadIntent: {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
-                "application/json": {
-                    /** Format: binary */
-                    file: string;
-                };
+                "application/json": components["schemas"]["FileUploadIntentReqDTO"];
             };
         };
         responses: {
@@ -11675,7 +12130,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ResultFileResourceRespDTO"];
+                    "*/*": components["schemas"]["ResultFileUploadIntentRespDTO"];
                 };
             };
         };
@@ -11872,7 +12327,7 @@ export interface operations {
             };
         };
     };
-    page_4: {
+    page_3: {
         parameters: {
             query: {
                 pageReq: components["schemas"]["AiTaskPageReqDTO"];
@@ -11914,6 +12369,33 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ResultAiTaskRespDTO"];
+                };
+            };
+        };
+    };
+    submitVerdictReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+                recordId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiVerdictReviewSubmitReqDTO"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ResultAiVerdictReviewRespDTO"];
                 };
             };
         };
@@ -11970,7 +12452,7 @@ export interface operations {
             };
         };
     };
-    abort: {
+    abort_1: {
         parameters: {
             query?: never;
             header?: never;
@@ -13134,7 +13616,7 @@ export interface operations {
             };
         };
     };
-    page_5: {
+    page_4: {
         parameters: {
             query: {
                 pageParam: components["schemas"]["PageParam"];
@@ -13270,6 +13752,28 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ResultListSnapshotModuleTreeRespDTO"];
+                };
+            };
+        };
+    };
+    precheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ResultAiExecPrecheckRespDTO"];
                 };
             };
         };
@@ -13496,7 +14000,7 @@ export interface operations {
             };
         };
     };
-    downloadAttachment: {
+    getAttachmentDownloadUrl: {
         parameters: {
             query?: never;
             header?: never;
@@ -13513,7 +14017,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": string;
+                    "*/*": components["schemas"]["ResultFileAccessUrlRespDTO"];
                 };
             };
         };
@@ -13584,7 +14088,29 @@ export interface operations {
             };
         };
     };
-    download: {
+    page_5: {
+        parameters: {
+            query: {
+                query: components["schemas"]["FilePageReqDTO"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ResultPageResultFileResourceRespDTO"];
+                };
+            };
+        };
+    };
+    previewUrl: {
         parameters: {
             query?: never;
             header?: never;
@@ -13601,12 +14127,34 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": string;
+                    "*/*": components["schemas"]["ResultFileAccessUrlRespDTO"];
                 };
             };
         };
     };
-    accessUrl: {
+    downloadUrl: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ResultFileAccessUrlRespDTO"];
+                };
+            };
+        };
+    };
+    contentUrl: {
         parameters: {
             query?: never;
             header?: never;
@@ -13765,6 +14313,54 @@ export interface operations {
             };
         };
     };
+    getVerdictReviews: {
+        parameters: {
+            query?: {
+                executionId?: string;
+            };
+            header?: never;
+            path: {
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ResultAiVerdictReviewListRespDTO"];
+                };
+            };
+        };
+    };
+    screenshotAccessUrl: {
+        parameters: {
+            query: {
+                ref: string;
+            };
+            header?: never;
+            path: {
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ResultFileAccessUrlRespDTO"];
+                };
+            };
+        };
+    };
     getProposal: {
         parameters: {
             query?: {
@@ -13816,6 +14412,33 @@ export interface operations {
             };
         };
     };
+    getActionLogs: {
+        parameters: {
+            query?: {
+                executionId?: string;
+                snapshotNodeId?: string;
+                pageNo?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path: {
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ResultPageResultAiActionLogRespDTO"];
+                };
+            };
+        };
+    };
     runningCount: {
         parameters: {
             query?: never;
@@ -13852,6 +14475,26 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ResultAiStatusRespDTO"];
+                };
+            };
+        };
+    };
+    mine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ResultRunnerInstanceMineRespDTO"];
                 };
             };
         };
@@ -14150,130 +14793,6 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ResultVoid"];
-                };
-            };
-        };
-    };
-    getActionLogs: {
-        parameters: {
-            query?: {
-                executionId?: string;
-                snapshotNodeId?: string;
-                pageNo?: number;
-                pageSize?: number;
-            };
-            header?: never;
-            path: {
-                taskId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": components["schemas"]["ResultPageResultAiActionLogRespDTO"];
-                };
-            };
-        };
-    };
-    screenshotAccessUrl: {
-        parameters: {
-            query: {
-                ref: string;
-            };
-            header?: never;
-            path: {
-                taskId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": components["schemas"]["ResultFileAccessUrlRespDTO"];
-                };
-            };
-        };
-    };
-    getVerdictReviews: {
-        parameters: {
-            query?: {
-                executionId?: string;
-            };
-            header?: never;
-            path: {
-                taskId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": components["schemas"]["ResultAiVerdictReviewListRespDTO"];
-                };
-            };
-        };
-    };
-    submitVerdictReview: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                taskId: string;
-                recordId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AiVerdictReviewSubmitReqDTO"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": components["schemas"]["ResultAiVerdictReviewRespDTO"];
-                };
-            };
-        };
-    };
-    testConnection: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": components["schemas"]["ResultFtEnvironmentConnectionTestRespDTO"];
                 };
             };
         };

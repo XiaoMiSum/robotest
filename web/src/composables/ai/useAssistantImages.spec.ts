@@ -4,13 +4,13 @@ import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
 const mocks = vi.hoisted(() => ({
-  uploadFile: vi.fn(),
+  directUploadFile: vi.fn(),
   warning: vi.fn(),
   error: vi.fn(),
 }))
 
-vi.mock('@/services/files', () => ({
-  uploadFile: mocks.uploadFile,
+vi.mock('@/composables/common/fileDirectUpload', () => ({
+  directUploadFile: mocks.directUploadFile,
 }))
 
 vi.mock('element-plus', () => ({
@@ -33,14 +33,14 @@ describe('composables/ai/useAssistantImages', () => {
   })
 
   it('选择即上传，完成后回写 fileId', async () => {
-    mocks.uploadFile.mockResolvedValue({ id: 'f1' })
+    mocks.directUploadFile.mockResolvedValue({ fileId: 'f1' })
     const store = useAiAssistantStore()
     const images = useAssistantImages()
 
     images.addImages([imageFile('a.png')])
     await flushPromises()
 
-    expect(mocks.uploadFile).toHaveBeenCalledTimes(1)
+    expect(mocks.directUploadFile).toHaveBeenCalledTimes(1)
     expect(store.imagesForCurrent[0]).toMatchObject({ status: 'done', fileId: 'f1' })
   })
 
@@ -54,14 +54,14 @@ describe('composables/ai/useAssistantImages', () => {
     ])
     await flushPromises()
 
-    expect(mocks.uploadFile).not.toHaveBeenCalled()
+    expect(mocks.directUploadFile).not.toHaveBeenCalled()
     expect(store.imagesForCurrent).toHaveLength(0)
     expect(mocks.warning).toHaveBeenCalledWith(expect.stringContaining('超过 10MB'))
     expect(mocks.warning).toHaveBeenCalledWith(expect.stringContaining('不是支持的图片格式'))
   })
 
   it('张数上限 3：超出部分提示且不登记', async () => {
-    mocks.uploadFile.mockResolvedValue({ id: 'f1' })
+    mocks.directUploadFile.mockResolvedValue({ fileId: 'f1' })
     const store = useAiAssistantStore()
     const images = useAssistantImages()
 
@@ -73,7 +73,7 @@ describe('composables/ai/useAssistantImages', () => {
   })
 
   it('上传失败保留失败态，重试成功后转完成', async () => {
-    mocks.uploadFile.mockRejectedValueOnce(new Error('网络错误')).mockResolvedValueOnce({ id: 'f1' })
+    mocks.directUploadFile.mockRejectedValueOnce(new Error('网络错误')).mockResolvedValueOnce({ fileId: 'f1' })
     const store = useAiAssistantStore()
     const images = useAssistantImages()
 
@@ -90,7 +90,7 @@ describe('composables/ai/useAssistantImages', () => {
   })
 
   it('移除图片后本会话待发附图清空', async () => {
-    mocks.uploadFile.mockResolvedValue({ id: 'f1' })
+    mocks.directUploadFile.mockResolvedValue({ fileId: 'f1' })
     const store = useAiAssistantStore()
     const images = useAssistantImages()
 

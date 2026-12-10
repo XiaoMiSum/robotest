@@ -1,5 +1,6 @@
 import { ElMessage } from 'element-plus'
-import { fetchFileAccessUrl, uploadFile } from '@/services/files'
+import { fetchFileAccessUrl } from '@/services/files'
+import { directUploadFile } from '@/composables/common/fileDirectUpload'
 import { getRuntimeConfig } from '@/utils/runtimeConfig'
 
 // 单张上限与缺陷附件口径一致；大小与类型校验放在编辑器前置执行（文件管理详设 5.2），
@@ -20,11 +21,11 @@ function escapeRegExp(value: string): string {
 }
 
 // 桌面壳渲染在 app:// 下，稳定路径会带 serverOrigin；同一资源需同时识别相对与绝对形态
-function downloadPathPattern(global: boolean, anchored = false): RegExp {
+function contentPathPattern(global: boolean, anchored = false): RegExp {
   const config = getRuntimeConfig()
   const prefix = config === null ? '' : `(?:${escapeRegExp(config.serverOrigin)})?`
   return new RegExp(
-    `${anchored ? '^' : ''}${prefix}/api/files/(${FILE_ID})/download/?${anchored ? '$' : ''}`,
+    `${anchored ? '^' : ''}${prefix}/api/files/(${FILE_ID})/(?:content|download)/?${anchored ? '$' : ''}`,
     global ? 'gi' : 'i',
   )
 }
@@ -69,7 +70,7 @@ export function invalidImageReason(file: File): string | null {
   return null
 }
 
-/** 上传正文图片，逐个提交；单张失败只提示并跳过，不阻断其余图片 */
+/** 上传正文图片（presigned 直传），逐个提交；单张失败只提示并跳过，不阻断其余图片 */
 export async function uploadMarkdownImages(files: File[]): Promise<BodyImage[]> {
   const images: BodyImage[] = []
   for (const file of files) {
@@ -79,8 +80,8 @@ export async function uploadMarkdownImages(files: File[]): Promise<BodyImage[]> 
       continue
     }
     try {
-      const item = await uploadFile(file)
-      images.push({ name: file.name, downloadUrl: item.downloadUrl })
+      const { fileId } = await directUploadFile(file, { purpose: 'markdown-image' })
+      images.push({ name: file.name, downloadUrl: `/api/files/${fileId}/content` })
     } catch (err) {
       ElMessage.error(err instanceof Error ? err.message : '图片上传失败')
     }
@@ -104,7 +105,7 @@ export async function signedUrlFor(fileId: string): Promise<string> {
  * 避免先按失效地址加载一次裂图再换签（文件管理详设 3.3）。
  */
 export function rewriteToSignedUrls(markdown: string): string {
-  return markdown.replace(downloadPathPattern(true), (path, fileId: string) => {
+  return markdown.replace(contentPathPattern(true), (path, fileId: string) => {
     const cached = signedUrlCache.get(fileId)
     return cached && cached.expiresAt > Date.now() ? cached.url : path
   })
@@ -117,10 +118,10 @@ export function rewriteToSignedUrls(markdown: string): string {
  */
 export function normalizeMarkdownImageUrls(markdown: string): string {
   return markdown
-    .replace(downloadPathPattern(true), (_path, fileId: string) => `/api/files/${fileId}/download`)
+    .replace(contentPathPattern(true), (_path, fileId: string) => `/api/files/${fileId}/content`)
     .replace(/\bhttps?:\/\/[^\s)"'<>]+/g, (url) => {
       const fileId = fileIdBySignedUrl.get(url) ?? PRESIGNED_URL.exec(url)?.[1]
-      return fileId ? `/api/files/${fileId}/download` : url
+      return fileId ? `/api/files/${fileId}/content` : url
     })
 }
 
@@ -132,7 +133,7 @@ function markBroken(img: HTMLImageElement): void {
 }
 
 async function resolveImage(img: HTMLImageElement): Promise<void> {
-  const fileId = downloadPathPattern(false, true).exec(img.getAttribute('src') ?? '')?.[1]
+  const fileId = contentPathPattern(false, true).exec(img.getAttribute('src') ?? '')?.[1]
   if (!fileId || pendingImages.has(img)) return
   pendingImages.add(img)
   try {
