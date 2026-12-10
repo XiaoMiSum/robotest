@@ -686,20 +686,30 @@
                       <li role="treeitem" aria-expanded="true" aria-selected="true" data-type="case" data-prio="P0" data-req-id="r1"><span class="mm-node-wrap"><span class="mm-node mm-node--sel"><span class="mm-text">下单页优惠券叠加校验</span></span><button class="mm-add-btn mm-add-btn--child" type="button" data-add="child" title="新增下级节点" aria-label="新增下级节点"><span data-icon="plus" aria-hidden="true"></span></button><button class="mm-add-btn mm-add-btn--sibling" type="button" data-add="sibling" title="新增同级节点" aria-label="新增同级节点"><span data-icon="plus" aria-hidden="true"></span></button></span>
                         <ul role="group">
                           <li role="treeitem" data-type="precondition"><span class="mm-node"><span class="mm-text">已登录并持有可用优惠券</span></span></li>
-                          <li role="treeitem" data-type="step"><span class="mm-node"><span class="mm-text">提交含两张券的订单</span></span></li>
-                          <li role="treeitem" data-type="expected"><span class="mm-node"><span class="mm-text">优惠金额为各券之和</span></span></li>
+                          <li role="treeitem" aria-expanded="true" data-type="step"><span class="mm-node"><span class="mm-text">提交含两张券的订单</span></span>
+                            <ul role="group">
+                              <li role="treeitem" data-type="expected"><span class="mm-node"><span class="mm-text">优惠金额为各券之和</span></span></li>
+                            </ul>
+                          </li>
                         </ul>
                       </li>
                       <li role="treeitem" aria-expanded="true" data-type="case" data-prio="P1"><span class="mm-node"><span class="mm-text">库存不足时下单拦截</span></span>
                         <ul role="group">
                           <li role="treeitem" data-type="precondition"><span class="mm-node"><span class="mm-text">目标商品库存为 0</span></span></li>
-                          <li role="treeitem" data-type="expected"><span class="mm-node"><span class="mm-text">提示库存不足并阻止下单</span></span></li>
+                          <li role="treeitem" aria-expanded="true" data-type="step"><span class="mm-node"><span class="mm-text">提交下单</span></span>
+                            <ul role="group">
+                              <li role="treeitem" data-type="expected"><span class="mm-node"><span class="mm-text">提示库存不足并阻止下单</span></span></li>
+                            </ul>
+                          </li>
                         </ul>
                       </li>
                       <li role="treeitem" aria-expanded="true" data-type="case" data-prio="P0" data-ai="true"><span class="mm-node"><span class="mm-text">多优惠券互斥规则</span></span>
                         <ul role="group">
-                          <li role="treeitem" data-type="step"><span class="mm-node"><span class="mm-text">勾选互斥的两张券</span></span></li>
-                          <li role="treeitem" data-type="expected"><span class="mm-node"><span class="mm-text">提示互斥，仅可使用一张</span></span></li>
+                          <li role="treeitem" aria-expanded="true" data-type="step"><span class="mm-node"><span class="mm-text">勾选互斥的两张券</span></span>
+                            <ul role="group">
+                              <li role="treeitem" data-type="expected"><span class="mm-node"><span class="mm-text">提示互斥，仅可使用一张</span></span></li>
+                            </ul>
+                          </li>
                         </ul>
                       </li>
                       <li role="treeitem" data-type="case" data-prio="P2"><span class="mm-node"><span class="mm-text">历史订单导出上限</span></span></li>
