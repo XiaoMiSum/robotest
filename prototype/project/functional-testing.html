@@ -205,6 +205,32 @@
   }
   .mm-node--root { background: var(--brand-50); border-color: var(--brand-200); color: var(--brand-600); font-weight: 600; }
   .mm-node--sel { border-color: var(--brand-500); box-shadow: 0 0 0 3px var(--brand-50); }
+
+  /* 选中节点快捷新增：右侧=下级、下方=同级（CirclePlus），按节点类型约束选项 */
+  .mm-node-wrap { position: relative; display: inline-flex; }
+  .mm-add-btn {
+    position: absolute; z-index: 5;
+    width: 20px; height: 20px; padding: 0;
+    border: 1px solid var(--brand-300); border-radius: 50%;
+    background: var(--n-0); color: var(--brand-500);
+    display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; box-shadow: var(--shadow-card);
+  }
+  .mm-add-btn:hover { background: var(--brand-50); color: var(--brand-600); border-color: var(--brand-500); }
+  .mm-add-btn svg { width: 12px; height: 12px; }
+  .mm-add-btn--child { right: -26px; top: 50%; transform: translateY(-50%); }
+  .mm-add-btn--sibling { left: 50%; bottom: -24px; transform: translateX(-50%); }
+  .mm-add-menu {
+    position: fixed; z-index: 260; min-width: 132px; padding: 4px;
+    background: var(--n-0); border: 1px solid var(--n-200); border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-lg);
+  }
+  .mm-add-menu__item {
+    display: flex; width: 100%; padding: 7px 10px; border: none; border-radius: var(--radius-md);
+    background: none; font: inherit; font-size: var(--font-size-sm); color: var(--n-700);
+    text-align: left; cursor: pointer;
+  }
+  .mm-add-menu__item:hover { background: var(--n-50); color: var(--n-900); }
   /* 节点徽标：对齐 minder badges.ts——[优先级][类型][AI] 色块白字，向文本左侧堆叠 */
   .mm-badge {
     display: inline-flex; align-items: center; flex-shrink: 0;
@@ -657,7 +683,7 @@
                 <ul role="tree" aria-label="用例节点">
                   <li role="treeitem" aria-expanded="true"><span class="mm-node mm-node--root"><span data-icon="document" aria-hidden="true"></span><span class="mm-text" id="mmRootName">优惠券叠加规则</span></span>
                     <ul role="group">
-                      <li role="treeitem" aria-expanded="true" aria-selected="true" data-type="case" data-prio="P0" data-req-id="r1"><span class="mm-node mm-node--sel"><span class="mm-text">下单页优惠券叠加校验</span></span>
+                      <li role="treeitem" aria-expanded="true" aria-selected="true" data-type="case" data-prio="P0" data-req-id="r1"><span class="mm-node-wrap"><span class="mm-node mm-node--sel"><span class="mm-text">下单页优惠券叠加校验</span></span><button class="mm-add-btn mm-add-btn--child" type="button" data-add="child" title="新增下级节点" aria-label="新增下级节点"><span data-icon="plus" aria-hidden="true"></span></button><button class="mm-add-btn mm-add-btn--sibling" type="button" data-add="sibling" title="新增同级节点" aria-label="新增同级节点"><span data-icon="plus" aria-hidden="true"></span></button></span>
                         <ul role="group">
                           <li role="treeitem" data-type="precondition"><span class="mm-node"><span class="mm-text">已登录并持有可用优惠券</span></span></li>
                           <li role="treeitem" data-type="step"><span class="mm-node"><span class="mm-text">提交含两张券的订单</span></span></li>
@@ -820,6 +846,13 @@
 <div class="case-node-popover" id="casePopover" hidden>
   <button class="cnp-item cnp-item--ai" type="button" id="popAiBtn" title="对选中用例发起 AI 优化" aria-label="AI 优化"><span data-icon="ai" aria-hidden="true"></span></button>
   <button class="cnp-item cnp-item--link" type="button" id="popLinkBtn" title="维护当前用例关联的需求"><span data-icon="link" aria-hidden="true"></span>关联需求</button>
+</div>
+
+<!-- 快捷新增类型选择（选中节点右侧/下方 CirclePlus 触发） -->
+<div class="mm-add-menu" id="mmAddMenu" role="menu" aria-label="新增节点类型" hidden>
+  <button class="mm-add-menu__item" type="button" data-add-type="normal">普通节点</button>
+  <button class="mm-add-menu__item" type="button" data-add-type="precondition">前置条件</button>
+  <button class="mm-add-menu__item" type="button" data-add-type="step">执行步骤</button>
 </div>
 
 <!-- AI 优化弹窗：进行中展示进度，完成后切换为对照面板（AssistComparePanel） -->
@@ -1545,6 +1578,54 @@
       if (html) node.insertAdjacentHTML('afterbegin', html)
     }
 
+    function lineHasCase(li) {
+      // “上下级一条线”：从根到该节点的祖先链 + 该节点自身 + 该节点子树
+      var cur = li
+      while (cur && cur.getAttribute) {
+        if (cur.getAttribute('data-type') === 'case') return true
+        var p = cur.parentElement
+        cur = p ? p.closest('li') : null
+      }
+      return !!li.querySelector('li[data-type="case"]')
+    }
+
+    function addOptionsFor(li) {
+      var type = li.getAttribute('data-type') || 'normal'
+      if (type === 'precondition' || type === 'expected') return []
+      if (type === 'case') return [
+        { type: 'normal', label: '普通节点' },
+        { type: 'precondition', label: '前置条件' },
+        { type: 'step', label: '执行步骤' }
+      ]
+      if (type === 'step') return [{ type: 'expected', label: '预期结果' }]
+      // normal
+      if (lineHasCase(li)) return [{ type: 'normal', label: '普通节点' }]
+      return [{ type: 'normal', label: '普通节点' }, { type: 'case', label: '测试用例' }]
+    }
+
+    function syncAddButtons(li) {
+      mmInner.querySelectorAll('.mm-node-wrap .mm-add-btn').forEach(function (b) { b.hidden = true })
+      mmInner.querySelectorAll('.mm-node-wrap').forEach(function (w) { w.classList.remove('mm-node-wrap--active') })
+      if (!li) return
+      var node = li.querySelector(':scope > .mm-node')
+      if (!node) return
+      var wrap = node.parentElement
+      if (!wrap || !wrap.classList.contains('mm-node-wrap')) {
+        wrap = document.createElement('span')
+        wrap.className = 'mm-node-wrap'
+        node.parentNode.insertBefore(wrap, node)
+        wrap.appendChild(node)
+        wrap.insertAdjacentHTML('beforeend',
+          '<button class="mm-add-btn mm-add-btn--child" type="button" data-add="child" title="新增下级节点" aria-label="新增下级节点"><span data-icon="plus" aria-hidden="true"></span></button>' +
+          '<button class="mm-add-btn mm-add-btn--sibling" type="button" data-add="sibling" title="新增同级节点" aria-label="新增同级节点"><span data-icon="plus" aria-hidden="true"></span></button>')
+        if (window.RTIcons) window.RTIcons.hydrate(wrap)
+      }
+      var opts = addOptionsFor(li)
+      var show = opts.length > 0
+      wrap.querySelectorAll('.mm-add-btn').forEach(function (b) { b.hidden = !show })
+      wrap.classList.toggle('mm-node-wrap--active', show)
+    }
+
     function selectLi(li) {
       if (!li) return
       mmInner.querySelectorAll('li[aria-selected="true"]').forEach(function (el) {
@@ -1560,6 +1641,8 @@
       // 关联需求存于节点 data（useCaseRequirementLink 的 requirementId），随选中同步
       S.nodeReqId = li.getAttribute('data-req-id') || ''
       renderMarks()
+      syncAddButtons(li)
+      closeAddMenu()
     }
 
     function renderMarks() {
@@ -1636,21 +1719,25 @@
       return ul
     }
 
-    function addChild() {
+    function addChild(type) {
       var li = selectedLi()
       if (!li) return
       pushHistory()
-      var nli = buildLi('normal', NODE_DEFAULT)
+      var nli = buildLi(type || 'normal', NODE_DEFAULT)
+      if (type === 'case') nli.setAttribute('data-prio', 'P2')
+      renderBadges(nli)
       childUl(li).appendChild(nli)
       selectLi(nli)
     }
 
-    function addSibling() {
+    function addSibling(type) {
       var li = selectedLi()
       // 根节点没有同级，AppendSiblingNode 静默不生效
       if (!li || isRootLi(li)) return
       pushHistory()
-      var nli = buildLi('normal', NODE_DEFAULT)
+      var nli = buildLi(type || 'normal', NODE_DEFAULT)
+      if (type === 'case') nli.setAttribute('data-prio', 'P2')
+      renderBadges(nli)
       li.parentNode.insertBefore(nli, li.nextSibling)
       selectLi(nli)
     }
@@ -1750,11 +1837,31 @@
       window.setTimeout(function () { mmInner.classList.remove('is-tidying') }, 260)
     }
 
+    var addMenu = $('mmAddMenu')
+    var pendingAdd = null
+
+    function closeAddMenu() { if (addMenu) addMenu.hidden = true; pendingAdd = null }
+
+    function openAddMenu(mode, anchorEl) {
+      var li = selectedLi()
+      if (!li || !addMenu) return
+      var opts = addOptionsFor(li)
+      if (!opts.length) return
+      pendingAdd = { mode: mode, li: li }
+      addMenu.innerHTML = opts.map(function (o) {
+        return '<button class="mm-add-menu__item" type="button" data-add-type="' + o.type + '">' + o.label + '</button>'
+      }).join('')
+      addMenu.hidden = false
+      var r = anchorEl.getBoundingClientRect()
+      addMenu.style.left = Math.round(r.left) + 'px'
+      addMenu.style.top = Math.round(r.bottom + 6) + 'px'
+    }
+
     var OPS = {
       undo: undo,
       redo: redo,
-      'add-child': addChild,
-      'add-sibling': addSibling,
+      'add-child': function () { addChild() },
+      'add-sibling': function () { addSibling() },
       edit: editText,
       'delete-node': deleteNode,
       tidy: tidyLayout,
@@ -1764,6 +1871,22 @@
     }
 
     document.addEventListener('click', function (e) {
+      var addBtn = e.target.closest('[data-add]')
+      if (addBtn) {
+        e.preventDefault(); e.stopPropagation()
+        openAddMenu(addBtn.getAttribute('data-add'), addBtn)
+        return
+      }
+      var addType = e.target.closest('[data-add-type]')
+      if (addType) {
+        var t = addType.getAttribute('data-add-type')
+        var mode = pendingAdd && pendingAdd.mode
+        closeAddMenu()
+        if (mode === 'child') addChild(t)
+        else if (mode === 'sibling') addSibling(t)
+        return
+      }
+      if (addMenu && !addMenu.hidden && !e.target.closest('#mmAddMenu')) closeAddMenu()
       var opEl = e.target.closest('[data-op]')
       if (opEl) {
         // 右键菜单/编辑下拉点任意项即整体关闭，置灰项也不例外
