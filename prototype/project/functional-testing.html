@@ -1885,9 +1885,14 @@
       if (addBtn) {
         e.preventDefault(); e.stopPropagation()
         var mode = addBtn.getAttribute('data-add')
+        var li = selectedLi()
         if (mode === 'sibling') {
           closeAddMenu()
           addSibling('normal')
+        } else if (li && li.getAttribute('data-type') === 'step') {
+          // step 右侧按钮：直接新增预期结果子节点，无需选择
+          closeAddMenu()
+          addChild('expected')
         } else {
           openAddMenu(mode, addBtn)
         }
