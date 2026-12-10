@@ -32,11 +32,11 @@ import io.github.xiaomisum.robotest.repository.workspace.ProjectMapper;
 import io.github.xiaomisum.robotest.repository.workspace.WorkspaceUserMapper;
 import io.github.xiaomisum.robotest.service.ai.task.AiTaskService;
 import io.github.xiaomisum.robotest.service.ai.vector.VectorIndexService;
+import io.github.xiaomisum.robotest.service.domain.file.FilePurpose;
 import io.github.xiaomisum.robotest.service.domain.file.FileResourceService;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.multipart.MultipartFile;
 import xyz.migoo.framework.common.exception.ServiceExceptionUtil;
 import xyz.migoo.framework.common.pojo.PageParam;
 import xyz.migoo.framework.common.pojo.PageResult;
@@ -302,29 +302,56 @@ public class RequirementServiceImpl implements RequirementService {
         return buildDetail(requirementMapper.selectById(id));
     }
 
-    // ---------- 3.8 导入需求文档 ----------
+    // ---------- 3.8 导入需求文档（presigned 直连，详设 4.10） ----------
+
+    @Override
+    public io.github.xiaomisum.robotest.model.dto.response.file.FileUploadIntentRespDTO createImportUploadIntent(
+            io.github.xiaomisum.robotest.model.dto.request.file.FileUploadIntentReqDTO req, UUID userId) {
+        validateRequirementImportIntent(req);
+        // 用途由业务端点指定，不接受客户端声明（文件管理详设 4.10 / 5.2）
+        req.setPurpose(FilePurpose.REQUIREMENT_IMPORT);
+        return fileResourceService.createUploadIntent(req, userId);
+    }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     @AuditLog(action = "IMPORT:Requirement")
-    public RequirementSplitSubmitRespDTO importDocument(MultipartFile file, UUID projectId, UUID userId) {
-        validateImportFile(file);
+    public RequirementSplitSubmitRespDTO importByFileId(UUID fileId, UUID projectId, UUID userId) {
+        if (fileId == null) {
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.REQUIREMENT_SOURCE_FILE_NOT_FOUND);
+        }
         if (hasInProgressImport(projectId)) {
             throw ServiceExceptionUtil.get(ErrorCodeConstants.REQUIREMENT_TASK_IN_PROGRESS);
         }
-        // 源文件经文件管理模块落盘（WP-2.0），拆解记录与需求条目以 source_file_id 关联（2.4）
-        FileResourceRespDTO stored = fileResourceService.upload(file, userId);
+        FileResource file = fileResourceMapper.selectById(fileId);
+        if (file == null || file.getIsDeleted() == Boolean.TRUE) {
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.REQUIREMENT_SOURCE_FILE_NOT_FOUND);
+        }
+        if (!userId.equals(file.getUploaderId())) {
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.REQUIREMENT_SOURCE_FILE_NOT_FOUND);
+        }
+        if (!"ready".equals(file.getStatus())) {
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.FILE_NOT_READY);
+        }
+        String ext = importExtension(file.getFileName());
+        if (!IMPORT_EXTENSIONS.contains(ext)) {
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.REQUIREMENT_IMPORT_TYPE_UNSUPPORTED);
+        }
+        if (file.getFileSize() != null && file.getFileSize() > MAX_IMPORT_SIZE) {
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.REQUIREMENT_IMPORT_SIZE_EXCEEDED);
+        }
+        if (file.getFileSize() == null || file.getFileSize() <= 0) {
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.REQUIREMENT_IMPORT_EMPTY);
+        }
         Project project = projectMapper.selectById(projectId);
-        // 任务行与拆解记录同事务（3.8 / 4.5）：任一步失败整体回滚；创建即启动，事务提交后单次触发
         AiTaskRespDTO task = aiTaskService.submitInternal(Constants.AiTaskType.REQUIREMENT_IMPORT,
-                Map.of("fileId", stored.getId().toString()), userId, projectId,
+                Map.of("fileId", file.getId().toString()), userId, projectId,
                 project == null ? null : project.getWorkspaceId());
         RequirementSplitRecord record = new RequirementSplitRecord();
         record.setProjectId(projectId);
         record.setSourceType("document");
-        record.setSourceFileId(stored.getId());
+        record.setSourceFileId(file.getId());
         record.setAiTaskId(task.getTaskId());
-        // 拆解记录自有状态（pending → adopted / rejected），与任务双状态机解耦
         record.setStatus(SPLIT_PENDING);
         splitRecordMapper.insert(record);
 
@@ -335,23 +362,17 @@ public class RequirementServiceImpl implements RequirementService {
         return resp;
     }
 
-    /** 3.8 校验顺序：类型（1000018006）→ 大小（1000018007）→ 空文件与内容嗅探（1000018008） */
-    private static void validateImportFile(MultipartFile file) {
-        String ext = importExtension(file == null ? null : file.getOriginalFilename());
+    private void validateRequirementImportIntent(io.github.xiaomisum.robotest.model.dto.request.file.FileUploadIntentReqDTO req) {
+        String ext = importExtension(req == null ? null : req.getFileName());
         if (!IMPORT_EXTENSIONS.contains(ext)) {
             throw ServiceExceptionUtil.get(ErrorCodeConstants.REQUIREMENT_IMPORT_TYPE_UNSUPPORTED);
         }
-        if (file.getSize() > MAX_IMPORT_SIZE) {
-            throw ServiceExceptionUtil.get(ErrorCodeConstants.REQUIREMENT_IMPORT_SIZE_EXCEEDED);
-        }
-        if (file.isEmpty()) {
+        if (req.getFileSize() == null || req.getFileSize() <= 0) {
             throw ServiceExceptionUtil.get(ErrorCodeConstants.REQUIREMENT_IMPORT_EMPTY);
         }
-        byte[] head = AttachmentFileValidator.readHead(file, ErrorCodeConstants.REQUIREMENT_IMPORT_EMPTY);
-        // 白名单 + 文件头嗅探（安全规范 6.3）：伪造后缀按不可解析拒绝
-        AttachmentFileValidator.validate(ext, head,
-                ErrorCodeConstants.REQUIREMENT_IMPORT_TYPE_UNSUPPORTED,
-                ErrorCodeConstants.REQUIREMENT_IMPORT_EMPTY);
+        if (req.getFileSize() > MAX_IMPORT_SIZE) {
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.REQUIREMENT_IMPORT_SIZE_EXCEEDED);
+        }
     }
 
     private static String importExtension(String fileName) {

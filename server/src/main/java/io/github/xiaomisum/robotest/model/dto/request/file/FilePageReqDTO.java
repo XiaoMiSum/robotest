@@ -13,4 +13,7 @@ public class FilePageReqDTO extends PageParam {
 
     /** 文件名模糊过滤 */
     private String fileName;
+
+    /** 上传生命周期筛选：pending / uploading / ready / failed */
+    private String status;
 }

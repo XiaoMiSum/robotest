@@ -1,36 +1,33 @@
 package io.github.xiaomisum.robotest.controller.admin;
 
 import io.github.xiaomisum.robotest.framework.security.LoginUser;
+import io.github.xiaomisum.robotest.model.dto.request.file.FileMultipartCompleteReqDTO;
+import io.github.xiaomisum.robotest.model.dto.request.file.FileMultipartPartUrlsReqDTO;
 import io.github.xiaomisum.robotest.model.dto.request.file.FilePageReqDTO;
+import io.github.xiaomisum.robotest.model.dto.request.file.FileUploadIntentReqDTO;
 import io.github.xiaomisum.robotest.model.dto.response.file.FileAccessUrlRespDTO;
+import io.github.xiaomisum.robotest.model.dto.response.file.FileCompleteRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.file.FileResourceRespDTO;
-import io.github.xiaomisum.robotest.service.domain.file.FileContent;
+import io.github.xiaomisum.robotest.model.dto.response.file.FileUploadIntentRespDTO;
 import io.github.xiaomisum.robotest.service.domain.file.FileResourceService;
 import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.multipart.MultipartFile;
 import xyz.migoo.framework.common.pojo.PageResult;
 import xyz.migoo.framework.common.pojo.Result;
 
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
 /**
- * 文件管理（文件管理详设 4.1）：泛化附件资源，不挂工作空间 / 项目上下文（C4 无上下文可传）。
- * 上传 / 下载 / 换签为登录态通用能力，列表 / 删除以权限点收口（file:view / file:delete）。
+ * 文件管理（文件管理详设 4.1）：泛化附件资源，presigned 直连上传。
  */
 @RestController
 @RequestMapping("/api/files")
@@ -39,12 +36,34 @@ public class FileController {
     @Resource
     private FileResourceService fileResourceService;
 
-    // 上传 / 下载 / 换签为登录态通用能力（详设 5.1）；SEC-002 守卫要求管理包内显式声明鉴权
-    @PostMapping
+    @PostMapping("/upload-intents")
     @PreAuthorize("isAuthenticated()")
-    public Result<FileResourceRespDTO> upload(@AuthenticationPrincipal LoginUser loginUser,
-                                              @RequestParam("file") MultipartFile file) {
-        return Result.ok(fileResourceService.upload(file, loginUser.getId()));
+    public Result<FileUploadIntentRespDTO> uploadIntent(@AuthenticationPrincipal LoginUser loginUser,
+                                                        @Valid @RequestBody FileUploadIntentReqDTO req) {
+        return Result.ok(fileResourceService.createUploadIntent(req, loginUser.getId()));
+    }
+
+    @PostMapping("/{id}/multipart/part-urls")
+    @PreAuthorize("isAuthenticated()")
+    public Result<java.util.Map<String, Object>> multipartPartUrls(@AuthenticationPrincipal LoginUser loginUser,
+                                                                   @PathVariable UUID id,
+                                                                   @Valid @RequestBody FileMultipartPartUrlsReqDTO req) {
+        return Result.ok(fileResourceService.getPresignUploadPartUrls(id, req.getPartNumbers(), loginUser.getId()));
+    }
+
+    @PostMapping("/{id}/complete")
+    @PreAuthorize("isAuthenticated()")
+    public Result<FileCompleteRespDTO> complete(@AuthenticationPrincipal LoginUser loginUser,
+                                                @PathVariable UUID id,
+                                                @RequestBody(required = false) FileMultipartCompleteReqDTO req) {
+        return Result.ok(fileResourceService.complete(id, req, loginUser.getId()));
+    }
+
+    @PostMapping("/{id}/abort")
+    @PreAuthorize("isAuthenticated()")
+    public Result<Void> abort(@AuthenticationPrincipal LoginUser loginUser, @PathVariable UUID id) {
+        fileResourceService.abort(id, loginUser.getId());
+        return Result.ok();
     }
 
     @GetMapping
@@ -53,22 +72,22 @@ public class FileController {
         return Result.ok(fileResourceService.page(query));
     }
 
-    @GetMapping("/{id}/download")
+    @GetMapping("/{id}/preview-url")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<byte[]> download(@PathVariable UUID id) {
-        FileContent file = fileResourceService.readBytes(id);
-        String encoded = URLEncoder.encode(file.fileName(), StandardCharsets.UTF_8).replace("+", "%20");
-        return ResponseEntity.ok()
-                .contentType(MediaType.parseMediaType(file.contentType()))
-                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename*=UTF-8''" + encoded)
-                .contentLength(file.content().length)
-                .body(file.content());
+    public Result<FileAccessUrlRespDTO> previewUrl(@PathVariable UUID id) {
+        return Result.ok(fileResourceService.previewUrl(id));
     }
 
-    @GetMapping("/{id}/access-url")
+    @GetMapping("/{id}/content")
     @PreAuthorize("isAuthenticated()")
-    public Result<FileAccessUrlRespDTO> accessUrl(@PathVariable UUID id) {
-        return Result.ok(fileResourceService.accessUrl(id));
+    public Result<FileAccessUrlRespDTO> contentUrl(@PathVariable UUID id) {
+        return Result.ok(fileResourceService.previewUrl(id));
+    }
+
+    @GetMapping("/{id}/download-url")
+    @PreAuthorize("isAuthenticated()")
+    public Result<FileAccessUrlRespDTO> downloadUrl(@PathVariable UUID id) {
+        return Result.ok(fileResourceService.downloadUrl(id));
     }
 
     @DeleteMapping("/{id}")

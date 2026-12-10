@@ -38,8 +38,12 @@ public interface RequirementService {
     /** 取消归档：仅归档态可取消，一律回到 draft（3.7） */
     RequirementDetailRespDTO unarchive(UUID id, UUID projectId, UUID userId);
 
-    /** 导入需求文档（3.8）：类型 / 大小 / 空文件校验、落盘与任务提交同事务，返回任务入口 */
-    RequirementSplitSubmitRespDTO importDocument(MultipartFile file, UUID projectId, UUID userId);
+    /** 导入需求文档：创建上传意向（详设 4.10，presigned 直连）。 */
+    io.github.xiaomisum.robotest.model.dto.response.file.FileUploadIntentRespDTO createImportUploadIntent(
+            io.github.xiaomisum.robotest.model.dto.request.file.FileUploadIntentReqDTO req, UUID userId);
+
+    /** 导入需求文档（详设 4.10）：校验已完成上传的文件并提交 AI 任务，返回任务入口。 */
+    RequirementSplitSubmitRespDTO importByFileId(UUID fileId, UUID projectId, UUID userId);
 
     PageResult<RequirementChangeLogRespDTO> getChangeLogs(UUID id, UUID projectId, PageParam pageParam);
 

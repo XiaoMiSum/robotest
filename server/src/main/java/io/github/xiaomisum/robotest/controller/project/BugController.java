@@ -2,28 +2,25 @@ package io.github.xiaomisum.robotest.controller.project;
 
 import io.github.xiaomisum.robotest.framework.security.LoginUser;
 import io.github.xiaomisum.robotest.model.dto.request.bug.BugAssignReqDTO;
+import io.github.xiaomisum.robotest.model.dto.request.bug.BugAttachmentBindReqDTO;
 import io.github.xiaomisum.robotest.model.dto.request.bug.BugCreateReqDTO;
 import io.github.xiaomisum.robotest.model.dto.request.bug.BugStatusChangeReqDTO;
 import io.github.xiaomisum.robotest.model.dto.request.bug.BugUpdateReqDTO;
-import io.github.xiaomisum.robotest.model.dto.response.bug.BugAttachmentDownloadRespDTO;
+import io.github.xiaomisum.robotest.model.dto.request.file.FileUploadIntentReqDTO;
 import io.github.xiaomisum.robotest.model.dto.response.bug.BugAttachmentRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.bug.BugDetailRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.bug.BugListRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.bug.BugLogRespDTO;
+import io.github.xiaomisum.robotest.model.dto.response.file.FileAccessUrlRespDTO;
+import io.github.xiaomisum.robotest.model.dto.response.file.FileUploadIntentRespDTO;
 import io.github.xiaomisum.robotest.service.domain.bug.BugAttachmentService;
 import io.github.xiaomisum.robotest.service.domain.bug.BugQueryService;
 import io.github.xiaomisum.robotest.service.domain.bug.BugService;
 import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
-import org.springframework.http.ContentDisposition;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.InvalidMediaTypeException;
-import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.multipart.MultipartFile;
 
 import xyz.migoo.framework.common.pojo.PageResult;
 import xyz.migoo.framework.common.pojo.Result;
@@ -118,13 +115,21 @@ public class BugController {
         return Result.ok();
     }
 
-    @PostMapping("/{id}/attachments")
-    @ResponseStatus(HttpStatus.CREATED)
-    public Result<BugAttachmentRespDTO> uploadAttachment(
+    @PostMapping("/{id}/attachments/upload-intent")
+    public Result<FileUploadIntentRespDTO> createAttachmentUploadIntent(
             @AuthenticationPrincipal LoginUser loginUser,
             @PathVariable UUID id,
-            @RequestParam("file") MultipartFile file) {
-        return Result.ok(bugAttachmentService.uploadAttachment(loginUser.getActiveProjectId(), id, loginUser.getId(), file));
+            @RequestBody @Valid FileUploadIntentReqDTO req) {
+        return Result.ok(bugAttachmentService.createUploadIntent(loginUser.getActiveProjectId(), id, loginUser.getId(), req));
+    }
+
+    @PostMapping("/{id}/attachments")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Result<BugAttachmentRespDTO> bindAttachment(
+            @AuthenticationPrincipal LoginUser loginUser,
+            @PathVariable UUID id,
+            @RequestBody @Valid BugAttachmentBindReqDTO req) {
+        return Result.ok(bugAttachmentService.bindAttachment(loginUser.getActiveProjectId(), id, loginUser.getId(), req.getFileId()));
     }
 
     @GetMapping("/{id}/attachments")
@@ -134,25 +139,11 @@ public class BugController {
         return Result.ok(bugAttachmentService.getAttachments(loginUser.getActiveProjectId(), id, loginUser.getId()));
     }
 
-    @GetMapping("/attachments/{attachmentId}/download")
-    public ResponseEntity<byte[]> downloadAttachment(
+    @GetMapping("/attachments/{attachmentId}/download-url")
+    public Result<FileAccessUrlRespDTO> getAttachmentDownloadUrl(
             @AuthenticationPrincipal LoginUser loginUser,
             @PathVariable UUID attachmentId) {
-        BugAttachmentDownloadRespDTO dto = bugAttachmentService.downloadAttachment(loginUser.getActiveProjectId(), attachmentId, loginUser.getId());
-        // 客户端声明的 contentType 不可信：解析失败回退二进制流，并禁止浏览器嗅探改写类型（安全规范 6.3）
-        MediaType mediaType;
-        try {
-            mediaType = MediaType.parseMediaType(dto.getContentType());
-        } catch (InvalidMediaTypeException exception) {
-            mediaType = MediaType.APPLICATION_OCTET_STREAM;
-        }
-        return ResponseEntity.ok()
-                .contentType(mediaType)
-                .header("X-Content-Type-Options", "nosniff")
-                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
-                        .filename(dto.getFileName(), java.nio.charset.StandardCharsets.UTF_8)
-                        .build().toString())
-                .body(dto.getContent());
+        return Result.ok(bugAttachmentService.getDownloadUrl(loginUser.getActiveProjectId(), attachmentId, loginUser.getId()));
     }
 
     @DeleteMapping("/attachments/{attachmentId}")

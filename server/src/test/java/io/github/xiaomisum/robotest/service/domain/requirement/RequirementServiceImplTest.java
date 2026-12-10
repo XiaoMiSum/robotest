@@ -653,20 +653,25 @@ class RequirementServiceImplTest {
     }
 
     @Test
-    void importDocument_validFile_submitsTaskAndCreatesDocumentRecord() {
+    void importByFileId_validFile_submitsTaskAndCreatesDocumentRecord() {
         stubProject();
         stubSplitRecordInserted();
         UUID storedId = UUID.randomUUID();
-        FileResourceRespDTO stored = new FileResourceRespDTO();
-        stored.setId(storedId);
-        when(fileResourceService.upload(any(), eq(OPERATOR_ID))).thenReturn(stored);
         when(splitRecordMapper.selectPendingImportByProject(PROJECT_ID)).thenReturn(List.of());
         AiTaskRespDTO task = new AiTaskRespDTO();
         task.setTaskId(TASK_ID);
         when(aiTaskService.submitInternal(eq("requirement_import"), any(), eq(OPERATOR_ID), eq(PROJECT_ID), any()))
                 .thenReturn(task);
+        FileResource fr = new FileResource();
+        fr.setId(storedId);
+        fr.setFileName("PRD.md");
+        fr.setFileSize(10L);
+        fr.setStatus("ready");
+        fr.setUploaderId(OPERATOR_ID);
+        fr.setIsDeleted(false);
+        when(fileResourceMapper.selectById(storedId)).thenReturn(fr);
 
-        RequirementSplitSubmitRespDTO resp = service.importDocument(importFile("PRD.md"), PROJECT_ID, OPERATOR_ID);
+        RequirementSplitSubmitRespDTO resp = service.importByFileId(storedId, PROJECT_ID, OPERATOR_ID);
 
         assertEquals(TASK_ID, resp.getTaskId());
         assertEquals(RECORD_ID, resp.getSplitRecordId());
@@ -686,46 +691,76 @@ class RequirementServiceImplTest {
     }
 
     @Test
-    void importDocument_unsupportedType_throwsTypeUnsupported() {
+    void importByFileId_unsupportedType_throwsTypeUnsupported() {
+        UUID storedId = UUID.randomUUID();
+        FileResource fr = new FileResource();
+        fr.setId(storedId);
+        fr.setFileName("a.pdf");
+        fr.setFileSize(10L);
+        fr.setStatus("ready");
+        fr.setUploaderId(OPERATOR_ID);
+        fr.setIsDeleted(false);
+        when(splitRecordMapper.selectPendingImportByProject(PROJECT_ID)).thenReturn(List.of());
+        when(fileResourceMapper.selectById(storedId)).thenReturn(fr);
         ServiceException exception = assertThrows(ServiceException.class,
-                () -> service.importDocument(importFile("a.pdf", "%PDF-1.4".getBytes(StandardCharsets.UTF_8)),
-                        PROJECT_ID, OPERATOR_ID));
+                () -> service.importByFileId(storedId, PROJECT_ID, OPERATOR_ID));
         assertEquals(ErrorCodeConstants.REQUIREMENT_IMPORT_TYPE_UNSUPPORTED.code(), exception.getCode());
-        verifyNoInteractions(fileResourceService, aiTaskService, splitRecordMapper);
+        verify(aiTaskService, never()).submitInternal(any(), any(), any(), any(), any());
+        verify(splitRecordMapper, never()).insert(any(RequirementSplitRecord.class));
     }
 
     @Test
-    void importDocument_tooLarge_throwsSizeExceeded() {
-        MultipartFile file = mock(MultipartFile.class);
-        when(file.getOriginalFilename()).thenReturn("a.md");
-        when(file.getSize()).thenReturn(21L * 1024 * 1024);
-
+    void importByFileId_tooLarge_throwsSizeExceeded() {
+        UUID storedId = UUID.randomUUID();
+        FileResource fr = new FileResource();
+        fr.setId(storedId);
+        fr.setFileName("a.md");
+        fr.setFileSize(21L * 1024 * 1024);
+        fr.setStatus("ready");
+        fr.setUploaderId(OPERATOR_ID);
+        fr.setIsDeleted(false);
+        when(splitRecordMapper.selectPendingImportByProject(PROJECT_ID)).thenReturn(List.of());
+        when(fileResourceMapper.selectById(storedId)).thenReturn(fr);
         ServiceException exception = assertThrows(ServiceException.class,
-                () -> service.importDocument(file, PROJECT_ID, OPERATOR_ID));
+                () -> service.importByFileId(storedId, PROJECT_ID, OPERATOR_ID));
         assertEquals(ErrorCodeConstants.REQUIREMENT_IMPORT_SIZE_EXCEEDED.code(), exception.getCode());
-        verifyNoInteractions(fileResourceService, aiTaskService, splitRecordMapper);
+        verify(aiTaskService, never()).submitInternal(any(), any(), any(), any(), any());
+        verify(splitRecordMapper, never()).insert(any(RequirementSplitRecord.class));
     }
 
     @Test
-    void importDocument_emptyFile_throwsEmpty() {
+    void importByFileId_notReady_throwsNotReady() {
+        UUID storedId = UUID.randomUUID();
+        FileResource fr = new FileResource();
+        fr.setId(storedId);
+        fr.setFileName("a.md");
+        fr.setFileSize(1L);
+        fr.setStatus("uploading");
+        fr.setUploaderId(OPERATOR_ID);
+        fr.setIsDeleted(false);
+        when(splitRecordMapper.selectPendingImportByProject(PROJECT_ID)).thenReturn(List.of());
+        when(fileResourceMapper.selectById(storedId)).thenReturn(fr);
         ServiceException exception = assertThrows(ServiceException.class,
-                () -> service.importDocument(importFile("a.md", new byte[0]), PROJECT_ID, OPERATOR_ID));
-        assertEquals(ErrorCodeConstants.REQUIREMENT_IMPORT_EMPTY.code(), exception.getCode());
-        verifyNoInteractions(fileResourceService, aiTaskService, splitRecordMapper);
+                () -> service.importByFileId(storedId, PROJECT_ID, OPERATOR_ID));
+        assertEquals(ErrorCodeConstants.FILE_NOT_READY.code(), exception.getCode());
+        verify(aiTaskService, never()).submitInternal(any(), any(), any(), any(), any());
+        verify(splitRecordMapper, never()).insert(any(RequirementSplitRecord.class));
     }
 
     @Test
-    void importDocument_fakeExtensionContent_throwsEmpty() {
-        // docx 后缀但内容非 zip（文件头嗅探，安全规范 6.3）
+    void importByFileId_fileMissing_throwsNotFound() {
+        UUID storedId = UUID.randomUUID();
+        when(splitRecordMapper.selectPendingImportByProject(PROJECT_ID)).thenReturn(List.of());
+        when(fileResourceMapper.selectById(storedId)).thenReturn(null);
         ServiceException exception = assertThrows(ServiceException.class,
-                () -> service.importDocument(importFile("a.docx", "plain text".getBytes(StandardCharsets.UTF_8)),
-                        PROJECT_ID, OPERATOR_ID));
-        assertEquals(ErrorCodeConstants.REQUIREMENT_IMPORT_EMPTY.code(), exception.getCode());
-        verifyNoInteractions(fileResourceService, aiTaskService, splitRecordMapper);
+                () -> service.importByFileId(storedId, PROJECT_ID, OPERATOR_ID));
+        assertEquals(ErrorCodeConstants.REQUIREMENT_SOURCE_FILE_NOT_FOUND.code(), exception.getCode());
+        verify(aiTaskService, never()).submitInternal(any(), any(), any(), any(), any());
+        verify(splitRecordMapper, never()).insert(any(RequirementSplitRecord.class));
     }
 
     @Test
-    void importDocument_inProgressImport_throwsTaskInProgress() {
+    void importByFileId_inProgressImport_throwsTaskInProgress() {
         RequirementSplitRecord record = new RequirementSplitRecord();
         record.setId(UUID.randomUUID());
         record.setAiTaskId(TASK_ID);
@@ -733,14 +768,13 @@ class RequirementServiceImplTest {
         when(aiTaskService.isTaskRunning(TASK_ID)).thenReturn(true);
 
         ServiceException exception = assertThrows(ServiceException.class,
-                () -> service.importDocument(importFile("PRD.md"), PROJECT_ID, OPERATOR_ID));
+                () -> service.importByFileId(UUID.randomUUID(), PROJECT_ID, OPERATOR_ID));
         assertEquals(ErrorCodeConstants.REQUIREMENT_TASK_IN_PROGRESS.code(), exception.getCode());
-        verifyNoInteractions(fileResourceService);
         verify(aiTaskService, never()).submitInternal(any(), any(), any(), any(), any());
     }
 
     @Test
-    void importDocument_staleFailedTaskRecord_allowsResubmit() {
+    void importByFileId_staleFailedTaskRecord_allowsResubmit() {
         stubProject();
         stubSplitRecordInserted();
         RequirementSplitRecord stale = new RequirementSplitRecord();
@@ -748,30 +782,40 @@ class RequirementServiceImplTest {
         stale.setAiTaskId(TASK_ID);
         when(splitRecordMapper.selectPendingImportByProject(PROJECT_ID)).thenReturn(List.of(stale));
         when(aiTaskService.isTaskRunning(TASK_ID)).thenReturn(false);
-        FileResourceRespDTO stored = new FileResourceRespDTO();
-        stored.setId(FILE_ID);
-        when(fileResourceService.upload(any(), eq(OPERATOR_ID))).thenReturn(stored);
+        FileResource fr = new FileResource();
+        fr.setId(FILE_ID);
+        fr.setFileName("PRD.md");
+        fr.setFileSize(10L);
+        fr.setStatus("ready");
+        fr.setUploaderId(OPERATOR_ID);
+        fr.setIsDeleted(false);
+        when(fileResourceMapper.selectById(FILE_ID)).thenReturn(fr);
         AiTaskRespDTO task = new AiTaskRespDTO();
         task.setTaskId(TASK_ID);
         when(aiTaskService.submitInternal(eq("requirement_import"), any(), any(), any(), any())).thenReturn(task);
 
-        service.importDocument(importFile("PRD.md"), PROJECT_ID, OPERATOR_ID);
+        service.importByFileId(FILE_ID, PROJECT_ID, OPERATOR_ID);
 
         verify(aiTaskService).submitInternal(eq("requirement_import"), any(), eq(OPERATOR_ID), eq(PROJECT_ID), any());
     }
 
     @Test
-    void importDocument_submitFails_recordNotInserted() {
+    void importByFileId_submitFails_recordNotInserted() {
         stubProject();
         when(splitRecordMapper.selectPendingImportByProject(PROJECT_ID)).thenReturn(List.of());
-        FileResourceRespDTO stored = new FileResourceRespDTO();
-        stored.setId(FILE_ID);
-        when(fileResourceService.upload(any(), eq(OPERATOR_ID))).thenReturn(stored);
+        FileResource fr = new FileResource();
+        fr.setId(FILE_ID);
+        fr.setFileName("PRD.md");
+        fr.setFileSize(10L);
+        fr.setStatus("ready");
+        fr.setUploaderId(OPERATOR_ID);
+        fr.setIsDeleted(false);
+        when(fileResourceMapper.selectById(FILE_ID)).thenReturn(fr);
         when(aiTaskService.submitInternal(any(), any(), any(), any(), any()))
                 .thenThrow(ServiceExceptionUtil.get(ErrorCodeConstants.AI_DISABLED));
 
         ServiceException exception = assertThrows(ServiceException.class,
-                () -> service.importDocument(importFile("PRD.md"), PROJECT_ID, OPERATOR_ID));
+                () -> service.importByFileId(FILE_ID, PROJECT_ID, OPERATOR_ID));
         assertEquals(ErrorCodeConstants.AI_DISABLED.code(), exception.getCode());
         verify(splitRecordMapper, never()).insert(any(RequirementSplitRecord.class));
     }

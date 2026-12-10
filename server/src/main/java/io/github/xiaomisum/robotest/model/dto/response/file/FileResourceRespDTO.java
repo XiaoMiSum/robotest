@@ -17,15 +17,18 @@ public class FileResourceRespDTO {
 
     private Long fileSize;
 
+    private Long declaredSize;
+
     private String contentType;
+
+    private String status;
+
+    private String errorMsg;
 
     private UUID uploaderId;
 
     /** 列表查询回填（上传响应为 null） */
     private String uploaderName;
-
-    /** 稳定访问地址（相对路径，使用方按此关联，详设 3.3）；下载时前端带鉴权取流 */
-    private String downloadUrl;
 
     private LocalDateTime createdAt;
 }

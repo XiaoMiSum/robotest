@@ -2,29 +2,35 @@ package io.github.xiaomisum.robotest.service.domain.bug;
 
 import io.github.xiaomisum.robotest.framework.common.Constants;
 import io.github.xiaomisum.robotest.framework.common.ErrorCodeConstants;
-import io.github.xiaomisum.robotest.model.convert.BugConvertMapper;
 import io.github.xiaomisum.robotest.framework.security.AttachmentFileValidator;
 import io.github.xiaomisum.robotest.framework.security.ProjectAccessGuard;
-import io.github.xiaomisum.robotest.model.dto.response.bug.BugAttachmentDownloadRespDTO;
+import io.github.xiaomisum.robotest.model.convert.BugConvertMapper;
+import io.github.xiaomisum.robotest.model.dto.request.file.FileUploadIntentReqDTO;
 import io.github.xiaomisum.robotest.model.dto.response.bug.BugAttachmentRespDTO;
+import io.github.xiaomisum.robotest.model.dto.response.file.FileAccessUrlRespDTO;
+import io.github.xiaomisum.robotest.model.dto.response.file.FileUploadIntentRespDTO;
+import io.github.xiaomisum.robotest.model.entity.admin.SysUser;
 import io.github.xiaomisum.robotest.model.entity.bug.Bug;
 import io.github.xiaomisum.robotest.model.entity.bug.BugAttachment;
 import io.github.xiaomisum.robotest.model.entity.bug.BugLog;
-import io.github.xiaomisum.robotest.model.entity.admin.SysUser;
-import io.github.xiaomisum.robotest.model.dto.response.file.FileResourceRespDTO;
+import io.github.xiaomisum.robotest.model.entity.file.FileResource;
+import io.github.xiaomisum.robotest.repository.admin.SysUserMapper;
 import io.github.xiaomisum.robotest.repository.bug.BugAttachmentMapper;
 import io.github.xiaomisum.robotest.repository.bug.BugLogMapper;
 import io.github.xiaomisum.robotest.repository.bug.BugMapper;
-import io.github.xiaomisum.robotest.repository.admin.SysUserMapper;
+import io.github.xiaomisum.robotest.repository.file.FileResourceMapper;
+import io.github.xiaomisum.robotest.service.domain.bug.BugStatus;
+import io.github.xiaomisum.robotest.service.domain.file.FilePurpose;
 import io.github.xiaomisum.robotest.service.domain.file.FileResourceService;
 import jakarta.annotation.Resource;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
-import org.springframework.web.multipart.MultipartFile;
 import xyz.migoo.framework.common.exception.ServiceExceptionUtil;
+
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -32,10 +38,12 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+/**
+ * 缺陷附件服务：上传改为 presigned 直连 + 绑定（文件管理详设 4.9）。
+ */
 @Service
 public class BugAttachmentServiceImpl implements BugAttachmentService {
 
-    // 单文件大小上限 10MB，与 spring.servlet.multipart 配置保持一致
     private static final long MAX_FILE_SIZE = 10L * 1024 * 1024;
 
     @Resource
@@ -52,43 +60,70 @@ public class BugAttachmentServiceImpl implements BugAttachmentService {
     private BugConvertMapper bugConvertMapper;
     @Resource
     private FileResourceService fileResourceService;
+    @Resource
+    private FileResourceMapper fileResourceMapper;
 
     @Value("${robotest.upload.dir:./uploads/bug}")
     private String uploadDir;
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
-    public BugAttachmentRespDTO uploadAttachment(UUID projectId, UUID bugId, UUID userId, MultipartFile file) {
+    public FileUploadIntentRespDTO createUploadIntent(UUID projectId, UUID bugId, UUID userId,
+                                                      FileUploadIntentReqDTO req) {
         Bug bug = validateBugOperable(projectId, bugId);
         projectAccessGuard.requireProjectMember(bug.getProjectId(), userId);
-
-        if (file == null || file.isEmpty()) {
+        if (req == null || req.getFileSize() == null || req.getFileSize() <= 0) {
             throw ServiceExceptionUtil.get(ErrorCodeConstants.BUG_ATTACHMENT_STORE_FAILED);
         }
-        if (file.getSize() > MAX_FILE_SIZE) {
+        if (req.getFileSize() > MAX_FILE_SIZE) {
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.BUG_ATTACHMENT_SIZE_EXCEEDED);
+        }
+        String fileName = StringUtils.hasText(req.getFileName()) ? req.getFileName() : "unnamed";
+        String ext = extractExtension(fileName);
+        if (!AttachmentFileValidator.isAllowedExtension(ext)) {
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.BUG_ATTACHMENT_TYPE_NOT_ALLOWED);
+        }
+        // 用途由业务端点指定，不接受客户端声明（文件管理详设 4.9 / 5.2）
+        req.setPurpose(FilePurpose.BUG_ATTACHMENT);
+        return fileResourceService.createUploadIntent(req, userId);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public BugAttachmentRespDTO bindAttachment(UUID projectId, UUID bugId, UUID userId, UUID fileId) {
+        Bug bug = validateBugOperable(projectId, bugId);
+        projectAccessGuard.requireProjectMember(bug.getProjectId(), userId);
+        if (fileId == null) {
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.BUG_ATTACHMENT_STORE_FAILED);
+        }
+        FileResource file = fileResourceMapper.selectById(fileId);
+        if (file == null || Boolean.TRUE.equals(file.getIsDeleted())) {
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.BUG_ATTACHMENT_NOT_FOUND);
+        }
+        if (!userId.equals(file.getUploaderId())) {
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.BUG_ATTACHMENT_STORE_FAILED);
+        }
+        if (!"ready".equals(file.getStatus())) {
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.FILE_NOT_READY);
+        }
+        String ext = extractExtension(file.getFileName());
+        if (!AttachmentFileValidator.isAllowedExtension(ext)) {
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.BUG_ATTACHMENT_TYPE_NOT_ALLOWED);
+        }
+        if (file.getFileSize() != null && file.getFileSize() > MAX_FILE_SIZE) {
             throw ServiceExceptionUtil.get(ErrorCodeConstants.BUG_ATTACHMENT_SIZE_EXCEEDED);
         }
 
-        String originalName = StringUtils.hasText(file.getOriginalFilename())
-                ? file.getOriginalFilename() : "unnamed";
-        String ext = extractExtension(originalName);
-        // 安全规范 6.3：缺陷侧保留既有校验与错误码（文件管理详设 4.3 校验分工）
-        AttachmentFileValidator.validate(ext,
-                AttachmentFileValidator.readHead(file, ErrorCodeConstants.BUG_ATTACHMENT_STORE_FAILED));
-        // 存储统一走文件管理模块（落对象存储、写 file_resource）；storage_path 历史列不再写入
-        FileResourceRespDTO stored = fileResourceService.upload(file, userId);
-
         BugAttachment attachment = new BugAttachment();
         attachment.setBugId(bugId);
-        attachment.setFileName(originalName);
-        attachment.setFileResourceId(stored.getId());
-        attachment.setFileSize(file.getSize());
+        attachment.setFileName(file.getFileName());
+        attachment.setFileResourceId(file.getId());
+        attachment.setFileSize(file.getFileSize() != null ? file.getFileSize() : 0L);
         attachment.setContentType(file.getContentType());
         attachment.setUploaderId(userId);
         bugAttachmentMapper.insert(attachment);
 
         writeBugLog(bugId, userId, Constants.BugOperation.ATTACHMENT_UPLOAD,
-                String.format("上传附件「%s」", originalName));
+                String.format("上传附件「%s」", file.getFileName()));
 
         return toAttachmentRespDTO(attachment);
     }
@@ -102,7 +137,8 @@ public class BugAttachmentServiceImpl implements BugAttachmentService {
     }
 
     @Override
-    public BugAttachmentDownloadRespDTO downloadAttachment(UUID projectId, UUID attachmentId, UUID userId) {
+    @Transactional(rollbackFor = Exception.class)
+    public FileAccessUrlRespDTO getDownloadUrl(UUID projectId, UUID attachmentId, UUID userId) {
         BugAttachment attachment = bugAttachmentMapper.selectById(attachmentId);
         if (attachment == null) {
             throw ServiceExceptionUtil.get(ErrorCodeConstants.BUG_ATTACHMENT_NOT_FOUND);
@@ -112,23 +148,60 @@ public class BugAttachmentServiceImpl implements BugAttachmentService {
             throw ServiceExceptionUtil.get(ErrorCodeConstants.BUG_NOT_FOUND);
         }
         projectAccessGuard.requireProjectMember(bug.getProjectId(), userId);
+        UUID fileId = attachment.getFileResourceId();
+        if (fileId == null) {
+            fileId = migrateLegacyAttachment(attachment);
+        }
+        return fileResourceService.downloadUrl(fileId);
+    }
 
-        BugAttachmentDownloadRespDTO dto = new BugAttachmentDownloadRespDTO();
-        dto.setFileName(attachment.getFileName());
-        dto.setContentType(StringUtils.hasText(attachment.getContentType())
-                ? attachment.getContentType() : "application/octet-stream");
-        dto.setContent(readBytes(attachment));
-        return dto;
+    /** 历史附件按需迁移（文件管理详设 4.9 / 7.2）：本地 storage_path 迁入对象存储并回填 file_resource_id。 */
+    private UUID migrateLegacyAttachment(BugAttachment attachment) {
+        Path path = resolveLegacyPath(attachment.getStoragePath());
+        if (path == null || !Files.isRegularFile(path)) {
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.BUG_ATTACHMENT_NOT_FOUND);
+        }
+        long size;
+        try {
+            size = Files.size(path);
+        } catch (IOException e) {
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.BUG_ATTACHMENT_NOT_FOUND);
+        }
+        FileResource stored = fileResourceService.store(attachment.getFileName(), attachment.getContentType(), size,
+                () -> {
+                    try {
+                        return Files.newInputStream(path);
+                    } catch (IOException e) {
+                        throw new UncheckedIOException(e);
+                    }
+                }, attachment.getUploaderId());
+        BugAttachment patch = new BugAttachment();
+        patch.setId(attachment.getId());
+        patch.setFileResourceId(stored.getId());
+        bugAttachmentMapper.updateById(patch);
+        attachment.setFileResourceId(stored.getId());
+        return stored.getId();
+    }
+
+    /** 本地存量路径解析：限定在上传根目录内，避免 storage_path 越界。 */
+    private Path resolveLegacyPath(String storagePath) {
+        if (!StringUtils.hasText(storagePath)) {
+            return null;
+        }
+        Path base = Paths.get(uploadDir).toAbsolutePath().normalize();
+        Path path = base.resolve(storagePath).normalize();
+        return path.startsWith(base) ? path : null;
     }
 
     @Override
     public byte[] readBytes(BugAttachment attachment) {
         if (attachment.getFileResourceId() != null) {
-            // 已回填：读文件管理模块（对象存储）字节（文件管理详设 4.3）
             return fileResourceService.readBytes(attachment.getFileResourceId()).content();
         }
-        // 回填前兼容：仍读本地历史文件（文件管理详设 7.2）
-        Path path = Paths.get(uploadDir).resolve(attachment.getStoragePath());
+        Path path = resolveLegacyPath(attachment.getStoragePath());
+        if (path == null) {
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.BUG_ATTACHMENT_NOT_FOUND);
+        }
         try {
             return Files.readAllBytes(path);
         } catch (IOException e) {
@@ -145,10 +218,7 @@ public class BugAttachmentServiceImpl implements BugAttachmentService {
         }
         Bug bug = validateBugOperable(projectId, attachment.getBugId());
         projectAccessGuard.requireProjectMember(bug.getProjectId(), userId);
-
-        // 逻辑删除附件记录；存储对象保留供审计追溯，孤儿资源由文件管理页治理（文件管理详设 4.3）
         bugAttachmentMapper.deleteById(attachmentId);
-
         writeBugLog(attachment.getBugId(), userId, Constants.BugOperation.ATTACHMENT_DELETE,
                 String.format("删除附件「%s」", attachment.getFileName()));
     }
@@ -165,8 +235,10 @@ public class BugAttachmentServiceImpl implements BugAttachmentService {
     }
 
     private String extractExtension(String fileName) {
+        if (!StringUtils.hasText(fileName)) {
+            return "";
+        }
         int dotIndex = fileName.lastIndexOf('.');
-        // 后缀限制长度，防止异常文件名生成超长路径
         if (dotIndex < 0 || fileName.length() - dotIndex > 20) {
             return "";
         }

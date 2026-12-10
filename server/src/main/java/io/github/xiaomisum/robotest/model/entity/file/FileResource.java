@@ -27,6 +27,18 @@ public class FileResource extends BaseUuidDO<FileResource> {
 
     private Long fileSize;
 
+    private Long declaredSize;
+
+    private String status;
+
+    private String uploadId;
+
+    private Integer partSize;
+
+    private Integer partCount;
+
+    private String errorMsg;
+
     @TableField(typeHandler = UUIDTypeHandler.class)
     private UUID uploaderId;
 }

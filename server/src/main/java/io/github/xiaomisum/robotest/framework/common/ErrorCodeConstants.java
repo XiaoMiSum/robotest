@@ -250,6 +250,10 @@ public class ErrorCodeConstants {
     public static final ErrorCode FILE_DOWNLOAD_FAILED = ErrorCode.of(1000018026, "文件下载失败");
     public static final ErrorCode FILE_ACCESS_URL_FAILED = ErrorCode.of(1000018027, "文件访问地址签发失败");
     public static final ErrorCode FILE_DELETE_FAILED = ErrorCode.of(1000018028, "文件删除失败");
+    public static final ErrorCode FILE_NOT_READY = ErrorCode.of(1000018029, "文件尚未就绪");
+    public static final ErrorCode FILE_STATUS_NOT_ALLOWED = ErrorCode.of(1000018030, "当前状态不允许该操作");
+    public static final ErrorCode FILE_MULTIPART_INVALID = ErrorCode.of(1000018031, "分片号 / ETag / 分片数量无效");
+    public static final ErrorCode FILE_UPLOAD_ABORT_FAILED = ErrorCode.of(1000018032, "取消分片上传失败");
 
     // ========== AI 配置与任务引擎 1,000,018,101-1,000,018,124（AI 底座详设 6） ==========
     public static final ErrorCode AI_DISABLED = ErrorCode.of(1000018101, "AI 能力未启用（总开关关闭）");

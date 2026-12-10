@@ -2,8 +2,10 @@ package io.github.xiaomisum.robotest.controller.project;
 
 import io.github.xiaomisum.robotest.framework.security.LoginUser;
 import io.github.xiaomisum.robotest.model.dto.request.requirement.RequirementCreateReqDTO;
+import io.github.xiaomisum.robotest.model.dto.request.requirement.RequirementImportByFileIdReqDTO;
 import io.github.xiaomisum.robotest.model.dto.request.requirement.RequirementPageReqDTO;
 import io.github.xiaomisum.robotest.model.dto.request.requirement.RequirementUpdateReqDTO;
+import io.github.xiaomisum.robotest.model.dto.response.file.FileUploadIntentRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.requirement.RequirementChangeLogRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.requirement.RequirementDetailRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.requirement.RequirementListRespDTO;
@@ -24,7 +26,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.multipart.MultipartFile;
 import xyz.migoo.framework.common.pojo.PageParam;
 import xyz.migoo.framework.common.pojo.PageResult;
 import xyz.migoo.framework.common.pojo.Result;
@@ -93,12 +94,20 @@ public class RequirementController {
         return Result.ok(requirementService.unarchive(id, loginUser.getActiveProjectId(), loginUser.getId()));
     }
 
-    /** 导入需求文档（3.8）：multipart 提交即返回任务入口，进度与产物确认走 AI 任务资源 */
+    /** 导入需求文档：创建上传意向（presigned 直连）。 */
+    @PostMapping("/import/upload-intent")
+    public Result<FileUploadIntentRespDTO> importUploadIntent(
+            @AuthenticationPrincipal LoginUser loginUser,
+            @RequestBody @Valid io.github.xiaomisum.robotest.model.dto.request.file.FileUploadIntentReqDTO req) {
+        return Result.ok(requirementService.createImportUploadIntent(req, loginUser.getId()));
+    }
+
+    /** 导入需求文档（详设 4.10）：提交已完成上传的 fileId。 */
     @PostMapping("/import")
     public Result<RequirementSplitSubmitRespDTO> importRequirements(
             @AuthenticationPrincipal LoginUser loginUser,
-            @RequestParam("file") MultipartFile file) {
-        return Result.ok(requirementService.importDocument(file, loginUser.getActiveProjectId(),
+            @RequestBody @Valid RequirementImportByFileIdReqDTO req) {
+        return Result.ok(requirementService.importByFileId(req.getFileId(), loginUser.getActiveProjectId(),
                 loginUser.getId()));
     }
 

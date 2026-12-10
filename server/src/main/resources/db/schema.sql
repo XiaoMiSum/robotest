@@ -2059,25 +2059,38 @@ COMMENT ON COLUMN ai_vector_index.embedding_version IS '生成时的「模型 + 
 COMMENT ON COLUMN ai_vector_index.indexed_at IS '最近重建时间';
 
 -- ============================================================
--- 20. 文件管理（泛化附件资源，文件管理详设 2.1）
+-- 20. 文件管理（泛化附件资源，文件管理详设 2.1，presigned 直连）
 -- ============================================================
 CREATE TABLE file_resource (
     id            UUID         PRIMARY KEY,
     object_key    VARCHAR(500) NOT NULL,
     file_name     VARCHAR(255) NOT NULL,
     content_type  VARCHAR(100) NULL,
-    file_size     BIGINT       NOT NULL,
+    file_size     BIGINT       NULL,
+    declared_size BIGINT       NULL,
+    status        VARCHAR(20)  NOT NULL DEFAULT 'pending',
+    upload_id     VARCHAR(200) NULL,
+    part_size     INT          NULL,
+    part_count    INT          NULL,
+    error_msg     VARCHAR(500) NULL,
     uploader_id   UUID         NOT NULL,
     created_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
     is_deleted    BOOLEAN      NOT NULL DEFAULT FALSE
 );
 
+CREATE UNIQUE INDEX uk_file_resource_object_key ON file_resource (object_key);
 CREATE INDEX idx_file_resource_uploader ON file_resource (uploader_id);
+CREATE INDEX idx_file_resource_status_created ON file_resource (status, created_at);
 CREATE INDEX idx_file_resource_created ON file_resource (created_at);
 
-COMMENT ON TABLE file_resource IS '泛化附件资源：不挂工作空间/项目，使用方以 ID 或访问 URL 关联（文件管理详设 2.1）';
+COMMENT ON TABLE file_resource IS '泛化附件资源：不挂工作空间/项目，使用方以 ID 或稳定内容引用关联（文件管理详设 2.1）';
 COMMENT ON COLUMN file_resource.object_key IS '对象存储对象键（服务端生成 objects/{uuid}{ext}，不含用户可控路径）';
+COMMENT ON COLUMN file_resource.file_size IS '确认完成后的实际字节数；pending / uploading / failed 可为空';
+COMMENT ON COLUMN file_resource.declared_size IS '创建上传意向时客户端声明的字节数，用于上限与分片规划';
+COMMENT ON COLUMN file_resource.status IS '上传生命周期：pending / uploading / ready / failed（见 2.2）';
+COMMENT ON COLUMN file_resource.upload_id IS 'S3 Multipart Upload 标识；仅分片上传使用';
+COMMENT ON COLUMN file_resource.error_msg IS 'failed 状态的失败原因摘要，供管理页排查';
 COMMENT ON COLUMN file_resource.uploader_id IS '上传者（sys_user.id，逻辑外键）';
 
 -- ============================================================
