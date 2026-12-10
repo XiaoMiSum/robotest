@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  deriveUploadUrl,
+  deriveApiBase,
   HttpScreenshotUploader,
   ScreenshotUploadError,
   UnavailableScreenshotUploader,
@@ -18,14 +18,16 @@ const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 
 
 interface CapturedRequest {
   url?: URL;
+  method?: string;
   headers?: Record<string, string>;
-  body?: Uint8Array;
+  body?: Uint8Array | undefined;
 }
 
 function respondingTransport(response: ScreenshotResponse, capture?: CapturedRequest): ScreenshotTransport {
-  return async (url, headers, body) => {
+  return async (url, method, headers, body) => {
     if (capture !== undefined) {
       capture.url = url;
+      capture.method = method;
       capture.headers = headers;
       capture.body = body;
     }
@@ -38,34 +40,35 @@ function successResponse(body = JSON.stringify({ data: { id: TEST_SCREENSHOT_REF
 }
 
 describe('登录态文件上传客户端（详设 3.3.2）', () => {
-  it('上传地址由显式 API 基础地址推导固定路径，不接受 ws(s) 或凭据', () => {
-    assert.equal(deriveUploadUrl(API_BASE_URL).toString(), UPLOAD_URL);
-    assert.equal(deriveUploadUrl('http://127.0.0.1:58080').port, '58080');
-    assert.equal(deriveUploadUrl(`${API_BASE_URL}/`).toString(), UPLOAD_URL);
-    assert.throws(() => deriveUploadUrl('wss://server.example.com/ws/runner'), /http\(s\)/);
-    assert.throws(() => deriveUploadUrl('ws://server.example.com/ws/runner'), /http\(s\)/);
-    assert.throws(() => deriveUploadUrl('https://user:pass@server.example.com'), /credentials/);
-    assert.throws(() => deriveUploadUrl('https://server.example.com?x=1'), /query/);
+  it('上传地址由显式 API 基础地址推导，不接受 ws(s) 或凭据', () => {
+    assert.equal(deriveApiBase(API_BASE_URL).toString(), `${API_BASE_URL}/`);
+    assert.equal(deriveApiBase('http://127.0.0.1:58080').port, '58080');
+    assert.throws(() => deriveApiBase('wss://server.example.com/ws/runner'), /http\(s\)/);
+    assert.throws(() => deriveApiBase('ws://server.example.com/ws/runner'), /http\(s\)/);
+    assert.throws(() => deriveApiBase('https://user:pass@server.example.com'), /credentials/);
+    assert.throws(() => deriveApiBase('https://server.example.com?x=1'), /query/);
   });
 
-  it('使用登录态 Bearer JWT 以 multipart 字段 file 上传，返回文件资源 UUID', async () => {
-    const capture: CapturedRequest = {};
-    const uploader = new HttpScreenshotUploader(API_BASE_URL, {
-      accessToken: ACCESS_TOKEN,
-      transport: respondingTransport(successResponse(), capture),
-    });
+  it('使用登录态 Bearer JWT 按 presigned 直传流程上传并返回文件资源 UUID', async () => {
+    const calls: Array<{ url: string; method: string; headers?: Record<string, string>; body?: Uint8Array }> = [];
+    const transport: ScreenshotTransport = async (url, method, headers, body) => {
+      calls.push({ url: url.toString(), method, headers, body });
+      if (method === 'POST' && url.pathname.endsWith('/upload-intents')) {
+        return { statusCode: 200, body: JSON.stringify({ data: { fileId: TEST_SCREENSHOT_REF, uploadMode: 'single', uploadUrl: 'https://s3.example.com/put' } }) };
+      }
+      if (method === 'PUT' && url.origin === 'https://s3.example.com') {
+        return { statusCode: 200, body: '' };
+      }
+      if (method === 'POST' && url.pathname.includes('/complete')) {
+        return { statusCode: 200, body: JSON.stringify({}) };
+      }
+      return { statusCode: 500, body: '' };
+    };
+    const uploader = new HttpScreenshotUploader(API_BASE_URL, { accessToken: ACCESS_TOKEN, transport });
     const ref = await uploader.upload({ png: PNG });
-
     assert.equal(ref, TEST_SCREENSHOT_REF);
-    assert.equal(capture.url?.toString(), UPLOAD_URL);
-    assert.equal(capture.headers?.['Authorization'], `Bearer ${ACCESS_TOKEN}`);
-    assert.match(capture.headers?.['Content-Type'] ?? '', /^multipart\/form-data; boundary=/);
-    assert.equal(capture.headers?.['Content-Length'], String(capture.body?.length));
-    const body = Buffer.from(capture.body ?? []).toString('latin1');
-    assert.match(body, /name="file"; filename="ai-ui-screenshot\.png"/);
-    assert.match(body, /Content-Type: image\/png/);
-    assert.notEqual(Buffer.from(capture.body ?? []).indexOf(Buffer.from(PNG)), -1);
-    assert.doesNotMatch(body, /ai-ui\//);
+    assert.equal(calls[0]?.headers?.['Authorization'], `Bearer ${ACCESS_TOKEN}`);
+    assert.equal(calls[1]?.method, 'PUT');
   });
 
   it('缺少登录态、无效 PNG 与超限请求体在上传前即拒绝', async () => {

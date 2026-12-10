@@ -2,12 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 
-const UPLOAD_PATH = '/api/files';
+const INTENT_PATH = '/api/files/upload-intents';
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const MAX_PNG_BYTES = 307_200;
 const MAX_RESPONSE_BYTES = 64 * 1024;
 const MAX_TOKEN_LENGTH = 8192;
-const UPLOAD_TIMEOUT_MS = 10_000;
+const REQUEST_TIMEOUT_MS = 10_000;
 const FILE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface ScreenshotUploadRequest {
@@ -26,8 +26,9 @@ export interface ScreenshotResponse {
 
 export type ScreenshotTransport = (
   url: URL,
+  method: string,
   headers: Record<string, string>,
-  body: Uint8Array,
+  body: Uint8Array | undefined,
 ) => Promise<ScreenshotResponse>;
 
 export class ScreenshotUploadError extends Error {
@@ -45,7 +46,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** 上传地址只由桌面壳显式注入的 API 基础地址推导，绝不取页面或帧载荷。 */
-export function deriveUploadUrl(apiBaseUrl: string): URL {
+export function deriveApiBase(apiBaseUrl: string): URL {
   let parsed: URL;
   try {
     parsed = new URL(apiBaseUrl);
@@ -57,27 +58,28 @@ export function deriveUploadUrl(apiBaseUrl: string): URL {
   }
   if (parsed.username || parsed.password) throw new Error('runner api base url must not contain credentials');
   if (parsed.search || parsed.hash) throw new Error('runner api base url must not contain query or fragment');
-  return new URL(`${parsed.toString().replace(/\/$/, '')}${UPLOAD_PATH}`);
+  return parsed;
 }
 
 function defaultTransport(
   url: URL,
+  method: string,
   headers: Record<string, string>,
-  body: Uint8Array,
+  body: Uint8Array | undefined,
 ): Promise<ScreenshotResponse> {
   const send = url.protocol === 'http:' ? httpRequest : httpsRequest;
   return new Promise((resolve, reject) => {
     const req = send(url, {
-      method: 'POST',
+      method,
       headers,
-      timeout: UPLOAD_TIMEOUT_MS,
+      timeout: REQUEST_TIMEOUT_MS,
     }, (res) => {
       const chunks: Buffer[] = [];
       let size = 0;
       res.on('data', (chunk: Buffer) => {
         size += chunk.length;
         if (size > MAX_RESPONSE_BYTES) {
-          res.destroy(new ScreenshotUploadError('upload response too large'));
+          res.destroy(new ScreenshotUploadError('response too large'));
           return;
         }
         chunks.push(chunk);
@@ -87,29 +89,46 @@ function defaultTransport(
     });
     req.on('error', reject);
     req.on('timeout', () => req.destroy(new ScreenshotUploadError('upload timeout')));
-    req.end(Buffer.from(body));
+    if (body && body.length > 0) req.write(Buffer.from(body));
+    req.end();
   });
 }
 
-function multipartBody(png: Buffer): { body: Buffer; boundary: string } {
-  const boundary = `----robotest${randomUUID()}`;
-  const head = Buffer.from(
-    `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="ai-ui-screenshot.png"\r\n`
-      + 'Content-Type: image/png\r\n\r\n',
-    'utf8',
-  );
-  const tail = Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8');
-  return { body: Buffer.concat([head, png, tail]), boundary };
+function jsonHeaders(token: string): Record<string, string> {
+  return {
+    Authorization: `Bearer ${token}`,
+    'Content-Type': 'application/json',
+  };
 }
 
-/** 登录态文件上传：固定路径、Bearer JWT、multipart 字段 file、不跟随重定向。 */
+async function postJson(
+  transport: ScreenshotTransport,
+  url: URL,
+  token: string,
+  payload: unknown,
+): Promise<unknown> {
+  const body = Buffer.from(JSON.stringify(payload), 'utf8');
+  const response = await transport(url, 'POST', jsonHeaders(token), body);
+  const status = response.statusCode;
+  if (status >= 300 && status < 400) throw new ScreenshotUploadError('upload redirect refused', status);
+  if (status < 200 || status >= 300) {
+    throw new ScreenshotUploadError(`upload rejected (${status})`, status);
+  }
+  try {
+    return JSON.parse(response.body) as unknown;
+  } catch {
+    throw new ScreenshotUploadError('invalid upload response');
+  }
+}
+
+/** 登录态文件上传（presigned 直传）：upload-intents -> PUT -> complete */
 export class HttpScreenshotUploader implements ScreenshotUploader {
-  readonly url: URL;
+  readonly apiBase: URL;
   private readonly accessToken: string | undefined;
   private readonly transport: ScreenshotTransport;
 
   constructor(apiBaseUrl: string, options: { accessToken?: string; transport?: ScreenshotTransport } = {}) {
-    this.url = deriveUploadUrl(apiBaseUrl);
+    this.apiBase = deriveApiBase(apiBaseUrl);
     this.accessToken = options.accessToken;
     this.transport = options.transport ?? defaultTransport;
   }
@@ -124,26 +143,35 @@ export class HttpScreenshotUploader implements ScreenshotUploader {
       throw new ScreenshotUploadError('invalid png payload');
     }
 
-    const { body, boundary } = multipartBody(png);
-    const response = await this.transport(this.url, {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': `multipart/form-data; boundary=${boundary}`,
-      'Content-Length': String(body.length),
-    }, body);
-    const status = response.statusCode;
-    if (status >= 300 && status < 400) throw new ScreenshotUploadError('upload redirect refused', status);
-    if (status < 200 || status >= 300) throw new ScreenshotUploadError(`upload rejected (${status})`, status);
-
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(response.body) as unknown;
-    } catch {
-      throw new ScreenshotUploadError('invalid upload response');
+    const intentUrl = new URL(INTENT_PATH, this.apiBase);
+    const intentResp = await postJson(this.transport, intentUrl, token, {
+      fileName: 'ai-ui-screenshot.png',
+      contentType: 'image/png',
+      fileSize: png.length,
+      purpose: 'runner-screenshot',
+    });
+    if (!isRecord(intentResp) || !isRecord(intentResp['data'])) throw new ScreenshotUploadError('invalid upload intent response');
+    const data = intentResp['data'] as Record<string, unknown>;
+    const fileId = data['fileId'];
+    if (typeof fileId !== 'string' || !FILE_ID.test(fileId)) throw new ScreenshotUploadError('invalid file id');
+    const uploadMode = data['uploadMode'];
+    const uploadUrl = data['uploadUrl'];
+    if (uploadMode !== 'single' || typeof uploadUrl !== 'string' || uploadUrl.length === 0) {
+      throw new ScreenshotUploadError('multipart screenshot not supported');
     }
-    if (!isRecord(parsed) || !isRecord(parsed['data'])) throw new ScreenshotUploadError('invalid upload response');
-    const ref = parsed['data']['id'];
-    if (typeof ref !== 'string' || !FILE_ID.test(ref)) throw new ScreenshotUploadError('invalid file id');
-    return ref;
+
+    const putParsed = new URL(uploadUrl);
+    if (putParsed.protocol !== 'http:' && putParsed.protocol !== 'https:') {
+      throw new ScreenshotUploadError('invalid presigned put url');
+    }
+    const putRes = await this.transport(putParsed, 'PUT', { 'Content-Type': 'image/png' }, png);
+    if (putRes.statusCode < 200 || putRes.statusCode >= 300) {
+      throw new ScreenshotUploadError(`upload put rejected (${putRes.statusCode})`, putRes.statusCode);
+    }
+
+    const completeUrl = new URL(`/api/files/${fileId}/complete`, this.apiBase);
+    await postJson(this.transport, completeUrl, token, {});
+    return fileId;
   }
 }
 
