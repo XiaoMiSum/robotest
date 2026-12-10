@@ -53,6 +53,7 @@
     users: 'admin/users.html',
     roles: 'admin/roles.html',
     workspaces: 'admin/workspaces.html',
+    files: 'admin/files.html',
     'ai-config': 'admin/ai-config.html',
     // project 页左侧导航
     'ft-cases': 'project/functional-testing.html',
@@ -201,6 +202,12 @@
         { key: 'users', label: '用户管理', icon: 'user' },
         { key: 'roles', label: '角色管理', icon: 'lock' },
         { key: 'workspaces', label: '空间管理', icon: 'building' },
+      ],
+    },
+    {
+      title: '资源管理',
+      items: [
+        { key: 'files', label: '文件管理', icon: 'folder-open' },
       ],
     },
     {

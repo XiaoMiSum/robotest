@@ -1192,6 +1192,21 @@
 
     renderCreatedList();
     if (window.RTIcons) window.RTIcons.hydrate(byId('bug-created'));
+    // 附件在缺陷创建后逐个直传：先展示进度，全部确认后回填文件名
+    if (pickedFiles.length) {
+      var totalFiles = pickedFiles.length;
+      var uploadedFiles = 0;
+      byId('created-files').textContent = '正在直传附件 0/' + totalFiles + '…';
+      var uploadTimer = window.setInterval(function () {
+        uploadedFiles += 1;
+        if (uploadedFiles >= totalFiles) {
+          window.clearInterval(uploadTimer);
+          byId('created-files').textContent = bug.files + '（已确认）';
+        } else {
+          byId('created-files').textContent = '正在直传附件 ' + uploadedFiles + '/' + totalFiles + '…';
+        }
+      }, 500);
+    }
     byId('bug-form').hidden = true;
     byId('bug-created').hidden = false;
     byId('btn-submit').hidden = true;

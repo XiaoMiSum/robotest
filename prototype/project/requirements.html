@@ -136,6 +136,10 @@
   .upload-item__remove { display: flex; padding: 2px; border: 0; background: none; color: var(--n-400); cursor: pointer; }
   .upload-item__remove:hover { color: var(--st-danger); }
   .upload-item__remove svg { width: 14px; height: 14px; }
+  .upload-progress { margin-top: 10px; }
+  .upload-progress__head { display: flex; justify-content: space-between; margin-bottom: 6px; font-size: var(--font-size-xs); color: var(--n-500); }
+  .upload-progress__track { height: 6px; border-radius: 999px; background: var(--n-100); overflow: hidden; }
+  .upload-progress__bar { width: 0; height: 100%; border-radius: 999px; background: var(--brand-500); transition: width .25s ease; }
 
   .import-error { margin-top: var(--space-md); }
   .import-error [data-icon] { display: inline-flex; }
@@ -414,6 +418,10 @@
       </div>
       <div class="upload-hint">支持 Markdown（.md）、Word（.docx）与图片，单文件不超过 20MB；提交后在需求管理页跟踪进度并审核导入结果</div>
       <div class="upload-list" id="imp-list" hidden></div>
+      <div class="upload-progress" id="imp-progress" hidden>
+        <div class="upload-progress__head"><span id="imp-progress-text">正在直传对象存储…</span><span id="imp-progress-pct">0%</span></div>
+        <div class="upload-progress__track"><div class="upload-progress__bar" id="imp-progress-bar"></div></div>
+      </div>
       <div class="alert alert--danger import-error" id="imp-error" hidden>
         <span data-icon="alert-circle"></span><span id="imp-error-text"></span>
       </div>
@@ -880,7 +888,15 @@
     byId('imp-file').value = '';
     setImportError('');
     renderImportFile();
+    byId('imp-progress').hidden = true;
+    setUploadProgress(0, '');
     byId('imp-submit').disabled = true;
+  }
+
+  function setUploadProgress(pct, text) {
+    byId('imp-progress-bar').style.width = pct + '%';
+    byId('imp-progress-pct').textContent = pct + '%';
+    if (text !== undefined) byId('imp-progress-text').textContent = text;
   }
 
   function pickImportFile(file) {
@@ -954,14 +970,38 @@
   byId('imp-submit').addEventListener('click', function () {
     if (!impFile) { setImportError('请先选择要导入的文件'); return; }
     var file = impFile;
-    closeDialog('import-dialog');
-    addImportedRequirement(file);
-    reset();
-    toast('已导入 1 条需求', {
-      type: 'success',
-      actionLabel: '查看导入结果',
-      onAction: function () { window.location.href = 'requirement-import-review.html'; }
-    });
+    var submitBtn = byId('imp-submit');
+    submitBtn.disabled = true;
+    setImportError('');
+    byId('imp-progress').hidden = false;
+    setUploadProgress(0, '正在申请上传凭证…');
+
+    var stages = [
+      { pct: 18, text: '正在直传对象存储…' },
+      { pct: 64, text: '正在直传对象存储…' },
+      { pct: 100, text: '正在确认文件完整性…' }
+    ];
+    var index = 0;
+    function tick() {
+      if (index < stages.length) {
+        setUploadProgress(stages[index].pct, stages[index].text);
+        index += 1;
+        window.setTimeout(tick, 360);
+        return;
+      }
+      window.setTimeout(finish, 420);
+    }
+    function finish() {
+      closeDialog('import-dialog');
+      addImportedRequirement(file);
+      reset();
+      toast('已导入 1 条需求', {
+        type: 'success',
+        actionLabel: '查看导入结果',
+        onAction: function () { window.location.href = 'requirement-import-review.html'; }
+      });
+    }
+    tick();
   });
 
   applyColumns();

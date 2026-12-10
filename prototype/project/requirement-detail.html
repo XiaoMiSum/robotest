@@ -114,6 +114,20 @@
   .md-toolbar__btn:hover { background: var(--n-100); color: var(--n-900); }
   .md-toolbar__sep { width: 1px; height: 14px; margin: 0 5px; background: var(--n-200); }
   .md-toolbar__spacer { flex: 1; }
+  .md-upload-hint {
+    display: flex; align-items: center; gap: 8px; margin-top: 8px;
+    padding: 7px 10px; border: 1px solid var(--n-200); border-radius: var(--radius-md);
+    background: var(--n-50); font-size: var(--font-size-xs); color: var(--n-600);
+  }
+  .md-upload-hint::before {
+    content: ''; width: 6px; height: 6px; flex-shrink: 0; border-radius: 50%;
+    background: var(--brand-500); animation: md-pulse 1s ease-in-out infinite;
+  }
+  @keyframes md-pulse { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+  .md-image { margin: 12px 0; padding: 0; }
+  .md-image img { display: block; max-width: 100%; border: 1px solid var(--n-200); border-radius: var(--radius-md); }
+  .md-image figcaption { margin-top: 6px; font-size: var(--font-size-xs); color: var(--n-400); text-align: center; }
+  .md-inline-image { max-width: 100%; vertical-align: middle; border-radius: var(--radius-sm); }
   .md-editor { border-radius: 0 0 var(--radius-md) var(--radius-md); resize: none; }
 
   /* 属性卡片：页签贴顶，内容区超出在卡片内滚动 */
@@ -157,6 +171,19 @@
   .tag-input.is-disabled > input { color: var(--n-400); cursor: not-allowed; }
 
   .source-value { font-size: var(--font-size-base); color: var(--n-900); }
+
+  /* 来源附件：仅导入需求展示；预览/下载走文件管理换签，缺失时降级提示（1000018011） */
+  .source-file { flex-shrink: 0; }
+  .source-file__body {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: var(--space-sm); flex-wrap: wrap;
+  }
+  .source-file__name {
+    display: inline-flex; align-items: center; gap: 6px;
+    min-width: 0; color: var(--n-900); font-size: var(--font-size-sm);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .source-file__actions { display: flex; align-items: center; gap: var(--space-xs); }
 
   /* 变更记录 */
   .logs-count { font-size: var(--font-size-sm); color: var(--n-400); margin-bottom: var(--space-sm); display: block; }
@@ -323,10 +350,24 @@
           <button class="md-toolbar__btn" type="button" data-md="wrap" data-token="`">代码</button>
           <span class="md-toolbar__sep"></span>
           <button class="md-toolbar__btn" type="button" data-md="insert" data-token="[链接文字](https://)">链接</button>
+          <button class="md-toolbar__btn" type="button" id="btn-md-image" title="插入图片">图片</button>
           <span class="md-toolbar__spacer"></span>
           <button class="md-toolbar__btn" type="button" id="btn-preview" title="预览">预览</button>
         </div>
         <textarea class="textarea md-editor" id="f-desc" placeholder="需求描述（支持 Markdown）"></textarea>
+        <div class="md-upload-hint" id="md-upload-hint" hidden></div>
+      </div>
+
+      <!-- 来源附件：source=import 且 fileId 存在时展示（详设 3.4 / 交互 07）；预览与下载均走文件管理换签 -->
+      <div class="card source-file">
+        <div class="card__header"><span class="card__title">来源附件</span></div>
+        <div class="card__body source-file__body">
+          <span class="source-file__name" id="source-file-name">PRD-v2.docx</span>
+          <div class="source-file__actions">
+            <button class="btn btn--default" type="button" id="source-preview">预览</button>
+            <button class="btn btn--default" type="button" id="source-download">下载</button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -421,8 +462,31 @@
 
   function inlineMd(text) {
     return text
+      .replace(/!\[([^\]]*)\]\(([^)]+)\)/g, function (_, alt, ref) {
+        return '<img class="md-inline-image" src="' + previewImageUrl(ref) + '" alt="' + alt + '">';
+      })
       .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
       .replace(/`([^`]+)`/g, '<code>$1</code>');
+  }
+
+  /* 正文内只保存稳定内容引用，渲染时换签为可访问地址；原型用内联 SVG 模拟预览图 */
+  var DEMO_IMAGE = 'data:image/svg+xml,' + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360">' +
+    '<rect width="640" height="360" fill="#f2f4f8"/>' +
+    '<rect x="24" y="20" width="592" height="320" rx="10" fill="#fff" stroke="#d8dee9"/>' +
+    '<rect x="24" y="20" width="592" height="36" rx="10" fill="#eef2f8"/>' +
+    '<circle cx="44" cy="38" r="5" fill="#f07070"/><circle cx="60" cy="38" r="5" fill="#f0b34a"/><circle cx="76" cy="38" r="5" fill="#58c07a"/>' +
+    '<rect x="64" y="96" width="300" height="18" rx="4" fill="#c9d4e5"/>' +
+    '<rect x="64" y="130" width="420" height="12" rx="4" fill="#e1e7f0"/>' +
+    '<rect x="64" y="154" width="360" height="12" rx="4" fill="#e1e7f0"/>' +
+    '<rect x="64" y="200" width="512" height="96" rx="8" fill="#f7f9fc" stroke="#dde4ef"/>' +
+    '<text x="320" y="254" font-family="system-ui,sans-serif" font-size="16" fill="#7b8798" text-anchor="middle">正文图片（presigned 预览）</text>' +
+    '</svg>'
+  );
+
+  function previewImageUrl(ref) {
+    if (/^\/api\/files\/[^/]+\/content$/.test(ref)) return DEMO_IMAGE;
+    return ref;
   }
 
   function renderMd(src) {
@@ -434,7 +498,10 @@
     }
     lines.forEach(function (line) {
       var m;
-      if ((m = line.match(/^(#{1,2})\s+(.*)$/))) {
+      if ((m = line.match(/^!\[([^\]]*)\]\(([^)]+)\)$/))) {
+        closeList();
+        html += '<figure class="md-image"><img src="' + previewImageUrl(m[2]) + '" alt="' + m[1] + '"><figcaption>' + m[1] + '</figcaption></figure>';
+      } else if ((m = line.match(/^(#{1,2})\s+(.*)$/))) {
         closeList();
         html += m[1].length === 1 ? '<h2>' + inlineMd(m[2]) + '</h2>' : '<h3>' + inlineMd(m[2]) + '</h3>';
       } else if ((m = line.match(/^-\s+(.*)$/))) {
@@ -876,6 +943,25 @@
       descInput.setSelectionRange(cursor, cursor);
       touch();
     });
+  });
+
+  // ==================== 描述图片：申请意向 → 直传 → 确认 → 插入稳定引用 ====================
+  byId('btn-md-image').addEventListener('click', function () {
+    var hint = byId('md-upload-hint');
+    hint.hidden = false;
+    hint.textContent = '正在申请上传凭证…';
+    window.setTimeout(function () { hint.textContent = '正在直传对象存储… 72%'; }, 320);
+    window.setTimeout(function () { hint.textContent = '正在确认文件完整性…'; }, 720);
+    window.setTimeout(function () {
+      var snippet = '\n\n![缺陷截图](/api/files/b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3/content)\n';
+      var start = descInput.selectionStart == null ? descInput.value.length : descInput.selectionStart;
+      var end = descInput.selectionEnd == null ? start : descInput.selectionEnd;
+      descInput.value = descInput.value.slice(0, start) + snippet + descInput.value.slice(end);
+      descInput.selectionStart = descInput.selectionEnd = start + snippet.length;
+      descInput.focus();
+      hint.textContent = '图片已插入正文，正文只保存稳定内容引用';
+      window.setTimeout(function () { hint.hidden = true; }, 1600);
+    }, 1100);
   });
 
   // ==================== 描述预览：编辑器内容渲染进最大化浮层 ====================

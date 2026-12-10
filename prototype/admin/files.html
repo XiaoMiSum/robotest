@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>文件管理 · 系统管理 · RoboTest</title>
+<link rel="stylesheet" href="../assets/tokens.css">
+<link rel="stylesheet" href="../assets/base.css">
+<link rel="stylesheet" href="../assets/ux.css">
+<style>
+  [hidden] { display: none !important; }
+
+  .file-cell { display: flex; align-items: center; gap: var(--space-sm); min-width: 0; }
+  .file-cell__icon {
+    width: 28px; height: 28px; flex-shrink: 0; border-radius: var(--radius-sm);
+    display: flex; align-items: center; justify-content: center;
+    background: var(--n-50); color: var(--n-500);
+  }
+  .file-cell__lines { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
+  .file-cell__name {
+    font-size: var(--font-size-base); font-weight: 500; color: var(--n-800);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .file-cell__meta { font-size: var(--font-size-2xs); color: var(--n-400); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .size-cell { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .size-cell__hint { display: block; font-size: var(--font-size-2xs); color: var(--n-400); }
+
+  .table-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; }
+  .btn--link-danger { color: var(--st-danger); }
+  .btn--link-danger:hover { color: var(--st-danger-strong); background: var(--st-danger-light); }
+
+  .list-pager {
+    display: flex; flex-wrap: wrap; flex-shrink: 0; align-items: center; justify-content: space-between;
+    gap: var(--space-md); padding: 14px 20px; border-top: 1px solid var(--n-100);
+  }
+  .list-pager__total { color: var(--n-500); font-size: var(--font-size-sm); }
+  .list-pager__right { display: flex; align-items: center; gap: 6px; }
+
+  .list-feedback { padding: 20px; }
+  .list-feedback__empty { padding: 40px 24px; text-align: center; color: var(--n-500); font-size: var(--font-size-sm); }
+
+  .dialog-tip { margin: 0 0 var(--space-md); color: var(--n-500); font-size: var(--font-size-xs); line-height: 1.6; }
+</style>
+</head>
+<body data-shell="admin" data-active="files" data-mode="admin">
+
+<main class="content content--admin">
+
+  <div class="page-head">
+    <div>
+      <h1 class="page-head__title">文件管理</h1>
+      <p class="page-head__desc">对象存储资源、上传状态与生命周期治理</p>
+    </div>
+    <div class="page-head__actions">
+      <button class="btn btn--default" type="button" id="refresh-btn"><span data-icon="refresh"></span>刷新</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="toolbar">
+      <div class="toolbar__filters">
+        <div class="input-wrap"><span data-icon="search"></span><input class="input" id="kw-input" placeholder="搜索文件名" style="width:240px"></div>
+        <select class="select" id="status-filter" style="width:140px">
+          <option value="">全部状态</option>
+          <option value="pending">待上传</option>
+          <option value="uploading">上传中</option>
+          <option value="ready">可用</option>
+          <option value="failed">失败</option>
+        </select>
+        <button class="btn btn--primary" type="button" id="query-btn"><span data-icon="search"></span>查询</button>
+        <button class="btn btn--default" type="button" id="reset-btn">重置</button>
+      </div>
+      <div class="toolbar__count" id="toolbar-count">共 6 个文件</div>
+    </div>
+
+    <div class="table-wrap" id="table-wrap">
+      <table class="table" id="file-table">
+        <thead>
+          <tr>
+            <th style="min-width:260px">文件名</th>
+            <th style="width:110px">状态</th>
+            <th style="width:130px">大小</th>
+            <th style="width:170px">类型</th>
+            <th style="width:130px">上传者</th>
+            <th style="width:170px">上传时间</th>
+            <th style="width:260px">操作</th>
+          </tr>
+        </thead>
+        <tbody id="file-tbody">
+          <tr data-status="ready" data-name="srs-登录模块.md">
+            <td>
+              <div class="file-cell">
+                <span class="file-cell__icon" data-icon="document"></span>
+                <div class="file-cell__lines">
+                  <span class="file-cell__name">SRS-登录模块.md</span>
+                  <span class="file-cell__meta">objects/7f3a…9c1e.md</span>
+                </div>
+              </div>
+            </td>
+            <td><span class="tag tag--success tag--sm"><span class="dot"></span>可用</span></td>
+            <td class="size-cell">1.2 MB</td>
+            <td class="muted">text/markdown</td>
+            <td>张明</td>
+            <td class="muted">2026-12-07 10:12</td>
+            <td>
+              <div class="table-actions">
+                <button class="btn btn--link btn--sm" type="button" data-action="preview"><span data-icon="eye"></span>预览</button>
+                <button class="btn btn--link btn--sm" type="button" data-action="download"><span data-icon="download"></span>下载</button>
+                <button class="btn btn--link btn--sm" type="button" data-action="copy"><span data-icon="copy"></span>复制链接</button>
+                <button class="btn btn--link btn--sm btn--link-danger" type="button" data-action="delete"><span data-icon="trash"></span>删除</button>
+              </div>
+            </td>
+          </tr>
+          <tr data-status="uploading" data-name="测试数据.zip">
+            <td>
+              <div class="file-cell">
+                <span class="file-cell__icon" data-icon="document"></span>
+                <div class="file-cell__lines">
+                  <span class="file-cell__name">测试数据.zip</span>
+                  <span class="file-cell__meta">分片上传 · 第 12 / 48 片</span>
+                </div>
+              </div>
+            </td>
+            <td><span class="tag tag--info tag--sm"><span class="dot"></span>上传中</span></td>
+            <td class="size-cell">380 MB<span class="size-cell__hint">目标大小</span></td>
+            <td class="muted">application/zip</td>
+            <td>李娜</td>
+            <td class="muted">2026-12-07 10:20</td>
+            <td>
+              <div class="table-actions">
+                <button class="btn btn--link btn--sm btn--link-danger" type="button" data-action="abort">取消上传</button>
+                <button class="btn btn--link btn--sm btn--link-danger" type="button" data-action="delete"><span data-icon="trash"></span>删除</button>
+              </div>
+            </td>
+          </tr>
+          <tr data-status="pending" data-name="缺陷截图.png">
+            <td>
+              <div class="file-cell">
+                <span class="file-cell__icon" data-icon="document"></span>
+                <div class="file-cell__lines">
+                  <span class="file-cell__name">缺陷截图.png</span>
+                  <span class="file-cell__meta">等待客户端直传</span>
+                </div>
+              </div>
+            </td>
+            <td><span class="tag tag--warning tag--sm"><span class="dot"></span>待上传</span></td>
+            <td class="size-cell">240 KB<span class="size-cell__hint">声明大小</span></td>
+            <td class="muted">image/png</td>
+            <td>王芳</td>
+            <td class="muted">2026-12-07 10:25</td>
+            <td>
+              <div class="table-actions">
+                <button class="btn btn--link btn--sm btn--link-danger" type="button" data-action="abort">取消上传</button>
+                <button class="btn btn--link btn--sm btn--link-danger" type="button" data-action="delete"><span data-icon="trash"></span>删除</button>
+              </div>
+            </td>
+          </tr>
+          <tr data-status="ready" data-name="prd-v3.docx">
+            <td>
+              <div class="file-cell">
+                <span class="file-cell__icon" data-icon="document"></span>
+                <div class="file-cell__lines">
+                  <span class="file-cell__name">PRD-v3.docx</span>
+                  <span class="file-cell__meta">objects/a2c5…41fb.docx</span>
+                </div>
+              </div>
+            </td>
+            <td><span class="tag tag--success tag--sm"><span class="dot"></span>可用</span></td>
+            <td class="size-cell">8.4 MB</td>
+            <td class="muted">application/vnd.openxmlformats-officedocument.wordprocessingml.document</td>
+            <td>张明</td>
+            <td class="muted">2026-12-06 18:40</td>
+            <td>
+              <div class="table-actions">
+                <button class="btn btn--link btn--sm" type="button" data-action="preview"><span data-icon="eye"></span>预览</button>
+                <button class="btn btn--link btn--sm" type="button" data-action="download"><span data-icon="download"></span>下载</button>
+                <button class="btn btn--link btn--sm" type="button" data-action="copy"><span data-icon="copy"></span>复制链接</button>
+                <button class="btn btn--link btn--sm btn--link-danger" type="button" data-action="delete"><span data-icon="trash"></span>删除</button>
+              </div>
+            </td>
+          </tr>
+          <tr data-status="ready" data-name="首页截图.png">
+            <td>
+              <div class="file-cell">
+                <span class="file-cell__icon" data-icon="document"></span>
+                <div class="file-cell__lines">
+                  <span class="file-cell__name">首页截图.png</span>
+                  <span class="file-cell__meta">objects/9d17…c2a8.png</span>
+                </div>
+              </div>
+            </td>
+            <td><span class="tag tag--success tag--sm"><span class="dot"></span>可用</span></td>
+            <td class="size-cell">286 KB</td>
+            <td class="muted">image/png</td>
+            <td>系统</td>
+            <td class="muted">2026-12-06 09:05</td>
+            <td>
+              <div class="table-actions">
+                <button class="btn btn--link btn--sm" type="button" data-action="preview"><span data-icon="eye"></span>预览</button>
+                <button class="btn btn--link btn--sm" type="button" data-action="download"><span data-icon="download"></span>下载</button>
+                <button class="btn btn--link btn--sm" type="button" data-action="copy"><span data-icon="copy"></span>复制链接</button>
+                <button class="btn btn--link btn--sm btn--link-danger" type="button" data-action="delete"><span data-icon="trash"></span>删除</button>
+              </div>
+            </td>
+          </tr>
+          <tr data-status="failed" data-name="服务日志.log">
+            <td>
+              <div class="file-cell">
+                <span class="file-cell__icon" data-icon="document"></span>
+                <div class="file-cell__lines">
+                  <span class="file-cell__name">服务日志.log</span>
+                  <span class="file-cell__meta">文件头与扩展名不一致，已回收对象</span>
+                </div>
+              </div>
+            </td>
+            <td><span class="tag tag--danger tag--sm"><span class="dot"></span>失败</span></td>
+            <td class="size-cell">—<span class="size-cell__hint">声明 2 MB</span></td>
+            <td class="muted">text/plain</td>
+            <td>张明</td>
+            <td class="muted">2026-12-05 14:22</td>
+            <td>
+              <div class="table-actions">
+                <button class="btn btn--link btn--sm btn--link-danger" type="button" data-action="delete"><span data-icon="trash"></span>删除</button>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="list-feedback" id="state-empty" hidden>
+      <div class="list-feedback__empty">没有匹配的文件，调整筛选条件后重试。</div>
+    </div>
+
+    <div class="list-pager" id="list-pager">
+      <div class="list-pager__left">
+        <span class="list-pager__total" id="pager-total">共 6 条 · 每页 20 条</span>
+      </div>
+      <div class="list-pager__right">
+        <select class="select" style="width:96px" aria-label="每页条数">
+          <option>20 条/页</option>
+          <option>50 条/页</option>
+          <option>100 条/页</option>
+        </select>
+        <button class="btn btn--default btn--sm" type="button" disabled>上一页</button>
+        <button class="btn btn--primary btn--sm" type="button">1</button>
+        <button class="btn btn--default btn--sm" type="button" disabled>下一页</button>
+      </div>
+    </div>
+  </div>
+
+</main>
+
+<div class="dialog-mask" id="delete-dialog" data-mask-close hidden>
+  <div class="dialog" style="width:420px">
+    <div class="dialog__header">
+      <span class="dialog__title">删除文件</span>
+      <button class="dialog__close" data-close="delete-dialog" aria-label="关闭" type="button"><span data-icon="x"></span></button>
+    </div>
+    <div class="dialog__body">
+      <p class="dialog-tip">即将删除「<span id="delete-name">—</span>」。未完成的上传会先中止，对象删除后不可恢复，被业务内容引用的图片或附件将无法再预览。</p>
+    </div>
+    <div class="dialog__footer">
+      <button class="btn btn--default" type="button" data-close="delete-dialog">取消</button>
+      <button class="btn btn--danger" type="button" id="delete-confirm">确认删除</button>
+    </div>
+  </div>
+</div>
+
+<script src="../assets/icons.js"></script>
+<script src="../assets/ux.js"></script>
+<script src="../assets/shell.js"></script>
+<script>
+  (function () {
+    var byId = function (id) { return document.getElementById(id); };
+    var tbody = byId('file-tbody');
+    var rows = Array.prototype.slice.call(tbody.querySelectorAll('tr'));
+    var deleteRow = null;
+
+    function toast(msg, type) {
+      if (window.RTUX) window.RTUX.toast(msg, { type: type || 'success' });
+    }
+
+    function applyFilters() {
+      var kw = (byId('kw-input').value || '').trim().toLowerCase();
+      var status = byId('status-filter').value;
+      var visible = 0;
+      rows.forEach(function (row) {
+        var name = (row.getAttribute('data-name') || '').toLowerCase();
+        var ok = (!kw || name.indexOf(kw) >= 0) && (!status || row.getAttribute('data-status') === status);
+        row.hidden = !ok;
+        if (ok) visible += 1;
+      });
+      byId('toolbar-count').textContent = '共 ' + visible + ' 个文件';
+      byId('pager-total').textContent = '共 ' + visible + ' 条 · 每页 20 条';
+      byId('state-empty').hidden = visible !== 0;
+      byId('table-wrap').hidden = visible === 0;
+    }
+
+    byId('query-btn').addEventListener('click', applyFilters);
+    byId('reset-btn').addEventListener('click', function () {
+      byId('kw-input').value = '';
+      byId('status-filter').value = '';
+      applyFilters();
+    });
+    byId('kw-input').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') applyFilters();
+    });
+    byId('status-filter').addEventListener('change', applyFilters);
+    byId('refresh-btn').addEventListener('click', function () {
+      applyFilters();
+      toast('已刷新文件列表');
+    });
+
+    tbody.addEventListener('click', function (e) {
+      var btn = e.target.closest('[data-action]');
+      if (!btn) return;
+      var row = btn.closest('tr');
+      var name = row.getAttribute('data-name');
+      var action = btn.getAttribute('data-action');
+      if (action === 'preview') {
+        toast('正在换取预览地址：' + name);
+      } else if (action === 'download') {
+        toast('正在换取下载地址：' + name);
+      } else if (action === 'copy') {
+        toast('已复制临时下载链接（15 分钟内有效）');
+      } else if (action === 'abort') {
+        toast('已取消上传并回收分片：' + name, 'warning');
+        row.setAttribute('data-status', 'failed');
+      } else if (action === 'delete') {
+        deleteRow = row;
+        byId('delete-name').textContent = name;
+        byId('delete-dialog').hidden = false;
+      }
+    });
+
+    function closeDialog(id) {
+      byId(id).hidden = true;
+    }
+
+    byId('delete-confirm').addEventListener('click', function () {
+      if (deleteRow) {
+        deleteRow.remove();
+        rows = rows.filter(function (r) { return r !== deleteRow; });
+        deleteRow = null;
+      }
+      closeDialog('delete-dialog');
+      applyFilters();
+      toast('文件已删除');
+    });
+
+    document.querySelectorAll('[data-close]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        closeDialog(btn.getAttribute('data-close'));
+      });
+    });
+    document.querySelectorAll('[data-mask-close]').forEach(function (mask) {
+      mask.addEventListener('click', function (e) {
+        if (e.target === mask) closeDialog(mask.id);
+      });
+    });
+
+    applyFilters();
+  })();
+</script>
+</body>
+</html>

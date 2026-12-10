@@ -1068,12 +1068,29 @@
     tr.innerHTML = '<td class="flex-center flex-gap-sm"><span data-icon="document" style="width:15px;height:15px;color:var(--n-400)"></span>' +
       '<span class="mono text-sm">' + esc(file.name) + '</span></td>' +
       '<td>' + fmtSize(file.size) + '</td><td>' + CURRENT_USER + '</td><td class="num">' + nowStr() + '</td>' +
-      '<td><button class="btn btn--link-primary btn--sm" type="button" data-dl>下载</button><button class="btn btn--link-danger btn--sm edit-only" type="button" data-del>删除</button></td>';
+      '<td><span class="muted text-sm" data-upload-state>申请上传凭证…</span></td>';
     attachBody.appendChild(tr);
     if (window.RTIcons) window.RTIcons.hydrate(tr);
     updateAttachEmpty();
-    addLog('attachment_upload', '上传附件「' + file.name + '」');
-    toast('附件已上传', 'success');
+
+    var state = tr.querySelector('[data-upload-state]');
+    var stages = ['正在直传对象存储…', '正在直传对象存储… 68%', '正在确认文件完整性…'];
+    var index = 0;
+    var timer = window.setInterval(function () {
+      if (index < stages.length) {
+        state.textContent = stages[index];
+        index += 1;
+        return;
+      }
+      window.clearInterval(timer);
+      tr.innerHTML = '<td class="flex-center flex-gap-sm"><span data-icon="document" style="width:15px;height:15px;color:var(--n-400)"></span>' +
+        '<span class="mono text-sm">' + esc(file.name) + '</span></td>' +
+        '<td>' + fmtSize(file.size) + '</td><td>' + CURRENT_USER + '</td><td class="num">' + nowStr() + '</td>' +
+        '<td><button class="btn btn--link-primary btn--sm" type="button" data-dl>下载</button><button class="btn btn--link-danger btn--sm edit-only" type="button" data-del>删除</button></td>';
+      if (window.RTIcons) window.RTIcons.hydrate(tr);
+      addLog('attachment_upload', '上传附件「' + file.name + '」');
+      toast('附件已上传并确认', 'success');
+    }, 420);
   });
 
   function downloadAttachment(name) {
