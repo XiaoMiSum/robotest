@@ -19,7 +19,9 @@ import CaseNodeActionPopover from './CaseNodeActionPopover.vue'
 import AssistComparePanel from '@/components/project/ai/AssistComparePanel.vue'
 import AiCaseGenerationPanel from '@/components/project/functional-testing/case/AiCaseGenerationPanel.vue'
 import RequirementPickerDialog from '@/components/common/RequirementPickerDialog.vue'
-import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue'
+import { computed, ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { CirclePlus } from '@element-plus/icons-vue'
+import type { CaseNodeType } from '@/types'
 import aiIcon from '@/assets/icon/ai.svg'
 
 const props = defineProps<{ docId: string }>()
@@ -64,8 +66,178 @@ const yjs = useMindmapYjs(
   persistence.schedulePersist,
 )
 
-// 左键单击用例节点展开悬浮窗：按节点渲染框定位，避免浮层遮挡被点击节点（交互 04 §1.2）
+// 左键单击用例节点展开节点工具栏：按节点渲染框定位，浮于节点上方（交互 04 §1.2）
 const caseNodePopover = useCaseNodePopover()
+// 上方空间不足时工具栏需翻转到节点下方，故记录被点击节点高度
+const caseNodePopoverNodeHeight = ref(0)
+
+type AddMode = 'child' | 'sibling'
+interface QuickAddOption { type: CaseNodeType; label: string }
+
+const quickAddVisible = ref(false)
+const quickAddMode = ref<AddMode>('child')
+const quickAddChildAnchor = ref({ x: 0, y: 0 })
+const quickAddSiblingAnchor = ref({ x: 0, y: 0 })
+const quickAddMenuAnchor = ref({ x: 0, y: 0 })
+const quickAddOptions = ref<QuickAddOption[]>([])
+
+function selectedMinderNode() {
+  return getMinderTyped()?.getSelectedNode() ?? null
+}
+
+type QuickAddNode = {
+  data: Record<string, unknown>
+  parent?: QuickAddNode | null
+  getChildren: () => QuickAddNode[]
+  traverse: (fn: (n: QuickAddNode) => void) => void
+}
+
+function hasCaseInLine(node: QuickAddNode): boolean {
+  const root = getMinderTyped()?.getRoot() as unknown as QuickAddNode | null
+  if (!root) return false
+  // 祖先链（根 -> 该节点，含自身）
+  let current: QuickAddNode | null = node
+  while (current) {
+    if (current.data.type === 'case') return true
+    if (current === root) break
+    current = current.parent ?? null
+  }
+  // 子树（不含自身）
+  let found = false
+  node.getChildren().forEach((child) => {
+    if (found) return
+    child.traverse((n) => { if (n.data.type === 'case') found = true })
+  })
+  return found
+}
+
+function quickAddChildOptions(node: QuickAddNode): QuickAddOption[] {
+  const t = (node.data.type as CaseNodeType | undefined) ?? 'normal'
+  if (t === 'precondition' || t === 'expected') return []
+  if (t === 'case') return [
+    { type: 'normal', label: '普通节点' },
+    { type: 'precondition', label: '前置条件' },
+    { type: 'step', label: '执行步骤' },
+  ]
+  if (t === 'step') return [{ type: 'expected', label: '预期结果' }]
+  // normal
+  if (hasCaseInLine(node)) return [{ type: 'normal', label: '普通节点' }]
+  return [{ type: 'normal', label: '普通节点' }, { type: 'case', label: '测试用例' }]
+}
+
+const canShowQuickAdd = computed(() => {
+  // 依赖选中态，确保节点类型变化后重算
+  void selectedNodeId.value
+  void selectedType.value
+  const node = selectedMinderNode()
+  if (!node) return false
+  const t = (node.data.type as CaseNodeType | undefined) ?? 'normal'
+  return t !== 'precondition' && t !== 'expected'
+})
+
+const canShowQuickAddSibling = computed(() => {
+  void selectedNodeId.value
+  const node = selectedMinderNode()
+  const minder = getMinderTyped()
+  if (!node || !minder) return false
+  if (node === minder.getRoot()) return false
+  return canShowQuickAdd.value
+})
+
+function refreshQuickAddAnchor(): void {
+  const node = selectedMinderNode() as unknown as { getRenderBox?: (rendererType?: string, refer?: string) => { x: number; y: number; width: number; height: number } } | null
+  if (!node?.getRenderBox) return
+  const box = node.getRenderBox('TextRenderer', 'screen')
+  quickAddChildAnchor.value = { x: Math.round(box.x + box.width + 8), y: Math.round(box.y + box.height / 2 - 10) }
+  // 用例节点下方会显示 case 悬浮窗，向下错开避免重叠
+  const siblingOffsetY = caseNodePopover.visible.value ? 44 : 8
+  quickAddSiblingAnchor.value = { x: Math.round(box.x + box.width / 2 - 10), y: Math.round(box.y + box.height + siblingOffsetY) }
+  quickAddMenuAnchor.value = { x: Math.round(box.x + box.width + 34), y: Math.round(box.y + box.height / 2 - 8) }
+}
+
+let quickAddListenersAttached = false
+
+function removeQuickAddListeners(): void {
+  if (!quickAddListenersAttached) return
+  document.removeEventListener('mousedown', closeQuickAddOnOutsidePress, true)
+  document.removeEventListener('keydown', closeQuickAddOnEsc, true)
+  document.removeEventListener('wheel', closeQuickAdd, true)
+  quickAddListenersAttached = false
+}
+
+function addQuickAddListeners(): void {
+  if (quickAddListenersAttached) return
+  document.addEventListener('mousedown', closeQuickAddOnOutsidePress, true)
+  document.addEventListener('keydown', closeQuickAddOnEsc, true)
+  document.addEventListener('wheel', closeQuickAdd, true)
+  quickAddListenersAttached = true
+}
+
+function closeQuickAdd(): void {
+  quickAddVisible.value = false
+  removeQuickAddListeners()
+}
+
+function closeQuickAddOnOutsidePress(event: MouseEvent): void {
+  const target = event.target as HTMLElement | null
+  if (target?.closest?.('.quick-add-menu') || target?.closest?.('.quick-add-btn')) return
+  closeQuickAdd()
+}
+
+function closeQuickAddOnEsc(event: KeyboardEvent): void {
+  if (event.key !== 'Escape') return
+  event.stopPropagation()
+  closeQuickAdd()
+}
+
+watch(quickAddVisible, (v) => {
+  if (v) addQuickAddListeners()
+  else removeQuickAddListeners()
+})
+
+onBeforeUnmount(() => {
+  removeQuickAddListeners()
+})
+
+async function openQuickAddChild(): Promise<void> {
+  const node = selectedMinderNode() as unknown as QuickAddNode | null
+  if (!node) return
+  const opts = quickAddChildOptions(node)
+  if (opts.length === 0) return
+  // step：直接新增预期结果子节点，不弹选择
+  if (opts.length === 1 && opts[0].type === 'expected' && node.data.type === 'step') {
+    nodeOps.addChildWithType('expected')
+    await nextTick()
+    refreshQuickAddAnchor()
+    return
+  }
+  refreshQuickAddAnchor()
+  quickAddMode.value = 'child'
+  quickAddOptions.value = opts
+  quickAddVisible.value = true
+}
+
+async function onQuickAddSibling(): Promise<void> {
+  closeQuickAdd()
+  nodeOps.addSiblingWithType('normal')
+  await nextTick()
+  refreshQuickAddAnchor()
+}
+
+async function onQuickAddSelect(type: CaseNodeType): Promise<void> {
+  if (quickAddMode.value === 'child') {
+    nodeOps.addChildWithType(type)
+  }
+  closeQuickAdd()
+  await nextTick()
+  refreshQuickAddAnchor()
+}
+
+watch([selectedNodeId, selectedType], async () => {
+  closeQuickAdd()
+  await nextTick()
+  refreshQuickAddAnchor()
+})
 
 const { menuVisible, menuPos, onContextMenu, closeContextMenu, initMinder, loadError } = useMindmapInit({
   docId: () => props.docId,
@@ -99,12 +271,17 @@ function handleNodeClick(node: ClickedMinderNode): void {
     caseNodePopover.close()
     return
   }
-  caseNodePopover.open(nodeId, { x: Math.round(box.x), y: Math.round(box.y + box.height + 4) })
+  caseNodePopoverNodeHeight.value = box.height
+  // 锚点取节点上沿中心，工具栏默认浮于节点上方
+  caseNodePopover.open(nodeId, { x: Math.round(box.x + box.width / 2), y: Math.round(box.y) })
 }
 
 // 右键菜单与节点悬浮窗互斥，避免两层浮叠在同一节点上
 watch(menuVisible, (visible) => {
-  if (visible) caseNodePopover.close()
+  if (visible) {
+    caseNodePopover.close()
+    closeQuickAdd()
+  }
 })
 
 // 用例优化的节点操作在当前脑图树上执行，不再重载整棵脑图（交互 2.1.2）
@@ -197,6 +374,12 @@ function openOptimizeFromPopover(): void {
 function openRequirementFromPopover(): void {
   caseNodePopover.close()
   void requirementLink.open()
+}
+
+function markPriorityFromPopover(priority: string): void {
+  nodeOps.markPriority(priority)
+  // 工具栏是轻量操作层，标记后立即收起，避免持续遮挡节点内容
+  caseNodePopover.close()
 }
 
 
@@ -369,17 +552,6 @@ const handleLayoutCommand = (command: unknown) => {
           <el-button text :disabled="!hasSelectedNode" @click="nodeOps.clearMark"><el-icon><CircleClose /></el-icon></el-button>
         </el-tooltip>
       </div>
-      <el-divider direction="vertical" />
-      <div class="toolbar-group">
-        <el-button
-          v-for="p in ['P0', 'P1', 'P2', 'P3']"
-          :key="p"
-          text
-          :class="['priority-btn', `priority-btn--${p.toLowerCase()}`, { 'is-selected': nodeOps.selectedPriority.value === p }]"
-          :disabled="!hasSelectedNode"
-          @click="nodeOps.markPriority(p)"
-        >{{ p }}</el-button>
-      </div>
 
       <!-- AI覆盖雷达入口常驻工具条最右，全屏与非全屏共用同一按钮（详设 5.1） -->
       <div v-if="caseGenEntryVisible" class="toolbar-ai-entry">
@@ -433,15 +605,6 @@ const handleLayoutCommand = (command: unknown) => {
         <span :class="['menu-chip', { 'is-selected': selectedType === 'expected' }]" @click="nodeOps.markAs('expected')"><span class="type-dot type-dot--expected" />预期</span>
         <span class="menu-chip" title="取消标记" @click="nodeOps.clearMark"><el-icon><CircleClose /></el-icon></span>
       </div>
-      <div class="menu-chip-row">
-        <span class="menu-chip-label">等级</span>
-        <span
-          v-for="p in ['P0', 'P1', 'P2', 'P3']"
-          :key="p"
-          :class="['menu-chip', `menu-chip--${p.toLowerCase()}`, { 'is-selected': nodeOps.selectedPriority.value === p, 'is-disabled': !hasSelectedNode }]"
-          @click="nodeOps.markPriority(p)"
-        >{{ p }}</span>
-      </div>
       <div class="mindmap-context-menu__divider" />
       <div class="mindmap-context-menu__item mindmap-context-menu__item--danger menu-action" @click="nodeOps.deleteNode"><span>删除节点</span><span class="menu-shortcut">Delete</span></div>
     </MinderContextMenu>
@@ -451,12 +614,56 @@ const handleLayoutCommand = (command: unknown) => {
       :visible="caseNodePopover.visible.value"
       :x="caseNodePopover.anchor.value.x"
       :y="caseNodePopover.anchor.value.y"
+      :node-height="caseNodePopoverNodeHeight"
       :ai-entry-visible="assistEntryVisible"
       :ai-gate-reason="assistGateReason"
       :can-launch-ai="canLaunchAssist"
+      :selected-priority="nodeOps.selectedPriority.value"
       @ai-optimize="openOptimizeFromPopover"
       @link-requirement="openRequirementFromPopover"
+      @mark-priority="markPriorityFromPopover"
     />
+
+    <teleport :to="menuTeleportTarget">
+      <button
+        v-if="canShowQuickAdd"
+        class="quick-add-btn quick-add-btn--child"
+        :style="{ left: quickAddChildAnchor.x + 'px', top: quickAddChildAnchor.y + 'px' }"
+        type="button"
+        title="新增下级节点"
+        aria-label="新增下级节点"
+        @click.stop="openQuickAddChild"
+      >
+        <el-icon><CirclePlus /></el-icon>
+      </button>
+      <button
+        v-if="canShowQuickAddSibling"
+        class="quick-add-btn quick-add-btn--sibling"
+        :style="{ left: quickAddSiblingAnchor.x + 'px', top: quickAddSiblingAnchor.y + 'px' }"
+        type="button"
+        title="新增同级节点"
+        aria-label="新增同级节点"
+        @click.stop="onQuickAddSibling"
+      >
+        <el-icon><CirclePlus /></el-icon>
+      </button>
+      <div
+        v-if="quickAddVisible"
+        class="quick-add-menu"
+        :style="{ left: quickAddMenuAnchor.x + 'px', top: quickAddMenuAnchor.y + 'px' }"
+        @click.stop
+      >
+        <button
+          v-for="opt in quickAddOptions"
+          :key="opt.type"
+          type="button"
+          class="quick-add-menu__item"
+          @click="onQuickAddSelect(opt.type)"
+        >
+          {{ opt.label }}
+        </button>
+      </div>
+    </teleport>
 
     <!-- AI 优化面板：进行中展示进度入口，完成后切换为对照面板（交互 2.3） -->
     <el-dialog
@@ -725,6 +932,57 @@ $priorities: p0, p1, p2, p3;
     pointer-events: auto;
     caret-color: var(--el-color-primary);
   }
+}
+
+.quick-add-btn {
+  position: fixed;
+  z-index: 240;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--el-color-primary-light-5);
+  border-radius: 50%;
+  background: var(--el-bg-color);
+  color: var(--el-color-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: var(--el-box-shadow-lighter);
+}
+.quick-add-btn:hover {
+  color: var(--el-color-primary-dark-2);
+  border-color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+}
+.quick-add-btn :deep(.el-icon) { font-size: 14px; }
+
+.quick-add-menu {
+  position: fixed;
+  z-index: 250;
+  min-width: 132px;
+  padding: 4px;
+  background: var(--el-bg-color);
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 8px;
+  box-shadow: var(--el-box-shadow-light);
+}
+.quick-add-menu__item {
+  display: flex;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: var(--el-text-color-regular);
+  text-align: left;
+  cursor: pointer;
+}
+.quick-add-menu__item:hover {
+  background: var(--el-fill-color-light);
+  color: var(--el-text-color-primary);
 }
 
 .ai-assist-progress {
