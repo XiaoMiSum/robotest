@@ -848,8 +848,8 @@
   <button class="cnp-item cnp-item--link" type="button" id="popLinkBtn" title="维护当前用例关联的需求"><span data-icon="link" aria-hidden="true"></span>关联需求</button>
 </div>
 
-<!-- 快捷新增类型选择（选中节点右侧/下方 CirclePlus 触发） -->
-<div class="mm-add-menu" id="mmAddMenu" role="menu" aria-label="新增节点类型" hidden>
+<!-- 快捷新增类型选择（选中节点右侧 CirclePlus 触发；下方固定新增普通同级节点） -->
+<div class="mm-add-menu" id="mmAddMenu" role="menu" aria-label="新增下级节点类型" hidden>
   <button class="mm-add-menu__item" type="button" data-add-type="normal">普通节点</button>
   <button class="mm-add-menu__item" type="button" data-add-type="precondition">前置条件</button>
   <button class="mm-add-menu__item" type="button" data-add-type="step">执行步骤</button>
@@ -1874,7 +1874,13 @@
       var addBtn = e.target.closest('[data-add]')
       if (addBtn) {
         e.preventDefault(); e.stopPropagation()
-        openAddMenu(addBtn.getAttribute('data-add'), addBtn)
+        var mode = addBtn.getAttribute('data-add')
+        if (mode === 'sibling') {
+          closeAddMenu()
+          addSibling('normal')
+        } else {
+          openAddMenu(mode, addBtn)
+        }
         return
       }
       var addType = e.target.closest('[data-add-type]')
