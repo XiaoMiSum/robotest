@@ -1632,7 +1632,10 @@
       }
       var opts = addOptionsFor(li)
       var show = opts.length > 0
-      wrap.querySelectorAll('.mm-add-btn').forEach(function (b) { b.hidden = !show })
+      wrap.querySelectorAll('.mm-add-btn').forEach(function (b) {
+        if (b.getAttribute('data-add') === 'sibling' && isRootLi(li)) b.hidden = true
+        else b.hidden = !show
+      })
       wrap.classList.toggle('mm-node-wrap--active', show)
     }
 
