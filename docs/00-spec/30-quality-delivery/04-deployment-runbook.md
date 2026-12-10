@@ -171,6 +171,13 @@ docker compose up -d --build
 - 存量附件回填：server 启动时幂等回填 `bug_attachment` 存量行（文件管理详设 7.2），无存量则无待办；
 - 对象存储镜像来源：MinIO 社区版已停止维护、官方镜像不可获取，采用 SeaweedFS 官方发布仓库 `chrislusf/seaweedfs` 固定版本标签（文件管理详设 8.1）。
 
+### 7.4 文件直连、CORS 与清理
+
+- **presigned 地址**：浏览器 / 执行端直连对象存储，地址由 `S3_PUBLIC_ENDPOINT` 决定，必须与浏览器实际访问的协议、主机、端口完全一致（compose 默认 `http://localhost:9000`）；仅配容器内地址会导致签名后浏览器无法直连。
+- **CORS**：SeaweedFS 以 `-s3.allowedOrigins=${S3_ALLOWED_ORIGINS}` 放行前端 Origin（默认 `http://localhost:5173,http://localhost:8081`），允许 `GET / PUT / POST / HEAD` 并暴露 `ETag`（分片上传读取响应头必需）；生产改为实际前端 Origin，禁止 `*` 与凭据模式。需要更细粒度时用 `aws s3api put-bucket-cors` 配 bucket 级规则。
+- **清理任务**：每日 04:30 扫描——`pending` / `uploading` 超过 24 小时（`S3_PENDING_TTL_HOURS`）的分片先 abort 再删对象并逻辑删行；`objects/` 下无有效 `file_resource` 行且超过 24 小时（`S3_ORPHAN_GRACE_HOURS`）的对象物理删除；`failed` 行保留供排查，不自动删除。批次大小 `S3_CLEANUP_BATCH_SIZE`（默认 500）。
+- **发布后自检**：① 浏览器直传 ≤20MB 小文件并经预览 / 下载换签打开；② 分片上传 >20MB 文件并确认完成；③ 断开对象存储时应用仍可启动、文件能力报错可读；④ filer 控制台（`http://localhost:9001`）核对对象存在与回收结果。
+
 ## 8. 环境变量
 
 ### 8.1 本地后端环境文件
@@ -460,6 +467,7 @@ Windows 无 bash 时改用等价命令：`node scripts/validate.mjs --all`。
 | V1.0 | 2026-11-18 | §10.1 重建 DDL 补 `ai_task.title`；新增 §10.2 增量增列脚本与验证清单（存量行默认空串、不回填，列表按类型名兜底，见详设 2.6.1） |
 | V1.0 | 2026-11-23 | §10.2 标题列口径改为创建时生成、执行不改写，列注释与验证清单同步（详见详设 3.6.1） |
 | V1.0 | 2026-11-27 | §10 数据库发布改为「全量基线 + 版本化迁移脚本」双交付流程，补版本号核对、CI 迁移测试（结构比对 + 升级冒烟）与 §10.0 落地状态；§14 已知限制同步 |
+| V1.0 | 2026-12-08 | 新增 §7.4 文件直连、CORS 与清理：`S3_PUBLIC_ENDPOINT` 一致性、Compose CORS 参数与 ETag 暴露、pending/孤儿/分片清理周期、发布后自检清单 |
 
 ---
 

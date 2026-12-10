@@ -284,9 +284,15 @@ CREATE INDEX idx_requirement_split_task ON requirement_split_record (ai_task_id)
 
 ### 3.8 导入需求文档
 
-- **路径**：`POST /api/project/requirements/import`
-- **请求**：`multipart/form-data`，字段 `file`（必填，Markdown / Word / 图片，单文件 ≤ 20MB）。
-- **响应**（提交即返回任务入口）：
+导入改为「先直传对象存储，再以 `fileId` 提交任务」两段式，服务端不接收文件字节（文件管理详设 4.10）：
+
+- **申请导入源文件上传意向**：`POST /api/project/requirements/import/upload-intent`
+  - **请求**：`{ "fileName": "PRD-v2.docx", "contentType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "fileSize": 1048576 }`。
+  - **响应**：同文件管理上传意向结构 `{ fileId, fileName, status, uploadMode, uploadUrl | uploadId/partSize/partCount, expiresIn }`。
+  - **校验规则**：项目成员校验；类型限 Markdown / Word / 图片，单文件 ≤ 20MB（类型不符 1000018006、超限 1000018007）。
+- **提交导入任务**：`POST /api/project/requirements/import`
+  - **请求**：`{ "fileId": "<uuid>" }`。
+  - **响应**（提交即返回任务入口）：
 
 ```json
 {
@@ -296,7 +302,7 @@ CREATE INDEX idx_requirement_split_task ON requirement_split_record (ai_task_id)
 }
 ```
 
-- **校验规则**：类型不符 1000018006、超限 1000018007、不可解析 1000018008；同项目已有进行中（`running`）的导入任务时拒绝重复提交（1000018013）。任务执行过程与提案确认走 AI Task 任务资源（`GET /api/ai/tasks/{taskId}`、`POST /api/ai/tasks/{taskId}/proposals/confirm`），采纳落库由本模块服务承接（见 4.5）。任务 `result_meta` 含文档级 `documentMeta.detectedVersion`（AI 从文档识别的系统版本，附识别依据引语），经任务详情响应 `documentMeta` 字段下发（见 AI 底座详设 3.6.3），供需求管理页导入结果审核面板预填、可修改或清空；识别不到时为 `null`，采纳后留空待手工补录。
+- **校验规则**：文件须 `ready` 且为当前用户上传（`REQUIREMENT_SOURCE_FILE_NOT_FOUND` / 1000018011）；同项目已有进行中（`running`）的导入任务时拒绝重复提交（1000018013）。任务执行过程与提案确认走 AI Task 任务资源（`GET /api/ai/tasks/{taskId}`、`POST /api/ai/tasks/{taskId}/proposals/confirm`），采纳落库由本模块服务承接（见 4.5）。任务 `result_meta` 含文档级 `documentMeta.detectedVersion`（AI 从文档识别的系统版本，附识别依据引语），经任务详情响应 `documentMeta` 字段下发（见 AI 底座详设 3.6.3），供需求管理页导入结果审核面板预填、可修改或清空；识别不到时为 `null`，采纳后留空待手工补录。AI 执行期由服务端内部读取对象字节，不经浏览器再上传。
 
 ### 3.9 变更记录
 
@@ -456,7 +462,7 @@ RequirementImportReviewPage（导入结果审核，需求管理业务页）
 ### 5.3 状态管理与交互
 
 - Pinia store `requirement`：列表分页与筛选条件、详情缓存、导入任务引用；`aiTask` store 提供任务执行与轨迹订阅，任务完成回调刷新列表与拆解记录。
-- 导入流程：文件选择（类型/大小前端预校验）→ 提交返回 `taskId` → 跳转需求管理导入结果审核页（`/workspace/projects/requirements/import-review/:taskId`）→ 任务状态轮询 → 审核区（预填 AI 识别的版本，可修改或清空）逐条查看模块名称与新增模块标记、逐条采纳（修改后采纳可改模块归属）→ 刷新需求列表。AI 任务详情可只读查看提案产物与审核结果，不提供审核动作。
+- 导入流程：文件选择（类型/大小前端预校验）→ 申请上传意向 → 直传对象存储 → 确认 → 以 `fileId` 提交返回 `taskId` → 跳转需求管理导入结果审核页（`/workspace/projects/requirements/import-review/:taskId`）→ 任务状态轮询 → 审核区（预填 AI 识别的版本，可修改或清空）逐条查看模块名称与新增模块标记、逐条采纳（修改后采纳可改模块归属）→ 刷新需求列表。AI 任务详情可只读查看提案产物与审核结果，不提供审核动作。
 - 导入历史流程：需求列表「导入历史」→ 导入历史页（`GET /api/project/requirements/split-records` 按创建时间倒序）→ 点击条目进入对应 `taskId` 的导入结果审核页 → 多次执行时经 `ExecutionSwitcher` 选择任一 `executionId`，按该执行加载提案清单与详情、提交审核；旧执行的提案与采纳记录保留，版本预填输入在切换时保留。
 - 全部状态分支：列表空态（引导新建/导入）、归档只读降级、业务状态不满足时隐藏入口、关键词 1 秒防抖自动查询、任务终止后再次执行入口。
 
@@ -553,7 +559,7 @@ $$,
 - UUID 主键使用框架默认策略；无物理外键；单表索引数 4 / 1 / 2，均 ≤ 5（C9）。
 - **存量接口对齐**：若既有 `/api/project/requirements*` 接口与本文档不一致（字段、路径、错误码），以本文档为目标态迁移，差异清单在实现时随迁移说明提交。
 
-**OpenAPI**：接口随本次交付经 springdoc 暴露，分组 `requirement`；`import` 标注 multipart（异步任务返回）。
+**OpenAPI**：接口随本次交付经 springdoc 暴露，分组 `requirement`；导入源文件上传意向与任务提交分列（异步任务返回），不再标注 multipart。
 
 **测试要点（C8 ≥ 70%）**
 
@@ -593,3 +599,4 @@ $$,
 | V1.0 | 2026-11-26 | 3.10 拆解记录接口扩展任务态 / 发起人 / 提案统计字段作为导入历史数据源；5.1 / 5.2 / 5.3 新增导入历史页与执行批次切换，旧执行提案可在审核页继续审核 |
 | V1.0 | 2026-11-26 | 5.1 / 5.2 导入历史页改由 FunctionalTestingPage 壳层承载并高亮需求列表、不展示面包屑；页头补「导入需求」直接打开 RequirementImportDialog，「返回需求列表」改默认按钮 |
 | V1.0 | 2026-11-27 | 5.1 / 5.2 导入历史页回退为独立过程页：不嵌入功能测试壳层双栏父容器、恢复面包屑，保留页面级 `.content` 容器；历史表格卡片内边距归零贴边、`el-table` 高度随窗口动态计算且仅表体内滚动 |
+| V1.0 | 2026-12-08 | 需求导入改 presigned 直传：新增 `import/upload-intent` 申请凭证，提交接口改收 `fileId`（不再 multipart）；前端导入流程与 OpenAPI 说明同步（文件管理详设 4.10） |

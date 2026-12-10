@@ -120,7 +120,7 @@ flowchart TD
 #### 2.4.4 执行端核心与 CLI 壳
 
 - 协议帧、原因码、15 执行原语与观察结构以 Runner 详设 3 为单一事实源；`done` 为服务端语义原语不下发；
-- 会话状态与凭据映射仅存内存，按用例 `credential.grant` 授予、用例切换 / 到期 / 批次结束清零；截图使用桌面壳注入的登录态 JWT 调用既有 `POST /api/files` 上传，以文件资源 UUID 引用；
+- 会话状态与凭据映射仅存内存，按用例 `credential.grant` 授予、用例切换 / 到期 / 批次结束清零；截图使用桌面壳注入的登录态 JWT 走文件域直传（申请意向 → presigned PUT → 确认），以文件资源 UUID 引用；
 - CLI 壳：`runner start --config <path>`，不带凭据注册为公共实例；日志统一脱敏过滤器（密码 / Authorization / 凭据帧显示 `***`）；
 - 本地调试 `headless=false` + dev 服务端通道；协议版本不兼容回 `PROTOCOL_VERSION`。
 
@@ -274,3 +274,4 @@ flowchart TD
 | V1.0 | 2026-12-01 | 收敛执行端模型与工作包口径：删除 `ai_runner_admission` 与准入 / 信任域 / 只读证明，公共 CLI 免鉴权、桌面壳复用业务 access token；四张新表、分派 / 前置校验、WP-3.1 / 4.1 / 7.1 / 8.2 与风险表同步；`readOnly` 仅关闭 `evaluate`（1.4、2.1、2.4.1–2.4.7、2.5、3.1–3.4、4）。 |
 | V1.0 | 2026-12-05 | Runner 通道改为 WebSocket（`ws://` / `wss://`）；截图上传改用既有 `POST /api/files` 与登录态 JWT，以文件资源 UUID 引用，删除 `uploadGrant`（2.4.3–2.4.4、3.1–3.3、WP-3.1、WP-4.1）。 |
 | V1.0 | 2026-12-06 | 补齐判定人工抽样复核工作包：新增 WP-5.4（后端抽样 / 查询 / 提交）与 WP-6.2（执行详情复核区），迁移表数更新为六张，原型门禁纳入 WP-6.2（WP-1.1、WP-5.4、WP-6.2）。 |
+| V1.0 | 2026-12-08 | 截图上传口径同步 presigned 直连：Runner 走申请意向 → PUT → 确认，以文件资源 UUID 引用（2.4.3–2.4.4）。 |

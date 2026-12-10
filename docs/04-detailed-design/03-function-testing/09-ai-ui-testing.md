@@ -182,7 +182,7 @@ COMMENT ON COLUMN ui_action_log.tokens_in IS '动作级用量明细，不参与 
 
 #### 2.1.5 截图清理任务表（ui_screenshot_cleanup）
 
-批次进入 `closed` / `aborted` 时按 `ui_action_log.screenshot_ref` 登记清理任务，不在终态同步删除证据对象；`verdict` 行引用的截图保留 30 天、其他动作截图保留 7 天，由每日扫描按 `due_at` 删除。删除失败按指数退避重试 3 次，超过上限置 `failed` 并告警人工介入；无任何轨迹与清理任务引用的截图文件资源按孤儿清理（Runner 截图使用固定文件名 `ai-ui-screenshot.png`，服务端据此在通用文件域识别，创建超过 24 小时后回收）。
+批次进入 `closed` / `aborted` 时按 `ui_action_log.screenshot_ref` 登记清理任务，不在终态同步删除证据对象；`verdict` 行引用的截图保留 30 天、其他动作截图保留 7 天，由每日扫描按 `due_at` 删除。删除失败按指数退避重试 3 次，超过上限置 `failed` 并告警人工介入；`purpose=runner-screenshot` 且无任何轨迹与清理任务引用的文件资源按孤儿清理（创建超过 24 小时后回收）。
 
 | 字段 | 类型 | 约束 | 说明 |
 | ---- | ---- | ---- | ---- |
@@ -345,7 +345,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 
 - 新增表中 `ft_environment`、`ft_preset_actions`、`ui_action_log`、`ui_screenshot_cleanup` 经 `project_id` 归属项目 → 工作空间，查询层自动附加上下文过滤（沿用数据与接口设计分册 1.3）；`ai_runner_instance` 为部署级注册表，不做工作空间过滤（归属口径见 2.3）；批次可用的环境账号由提交人在批次载荷内下发，环境本身的项目归属仍由批次任务上下文保证。
 - `ui_action_log` 为追加式，批次结束后只读；计划删除时级联删除轨迹（事务显式处理，无物理外键）。
-- 截图对象生命周期：Runner 通过既有文件上传 `POST /api/files` 提交截图，`ui_action_log.screenshot_ref` 保存返回的文件资源 UUID；服务端按文件域规则校验文件存在与任务归属，记录成功后按引用登记清理任务，不再建立上传与具体等待项的强绑定。Runner 在 `session.closed` 时清理本地临时文件；服务端在批次进入 `closed` / `aborted` 时写入清理任务，`verdict` 行引用的截图保留 30 天、其他动作截图保留 7 天，清理任务每日扫描并按保留期删除对象；失败删除重试 3 次（指数退避）后告警人工介入；无任何 `ui_action_log.screenshot_ref` 引用且创建超过 24 小时的对象按孤儿清理。计划删除时轨迹逻辑删除后仍按上述保留期回收，不立即删除证据对象。
+- 截图对象生命周期：Runner 通过文件域直传通道提交截图——`POST /api/files/upload-intents`（`purpose=runner-screenshot`）→ presigned PUT → `POST /api/files/{id}/complete`，`ui_action_log.screenshot_ref` 保存返回的文件资源 UUID；服务端按文件域规则校验文件存在与任务归属，记录成功后按引用登记清理任务，不再建立上传与具体等待项的强绑定。Runner 在 `session.closed` 时清理本地临时文件；服务端在批次进入 `closed` / `aborted` 时写入清理任务，`verdict` 行引用的截图保留 30 天、其他动作截图保留 7 天，清理任务每日扫描并按保留期删除对象；失败删除重试 3 次（指数退避）后告警人工介入；`purpose=runner-screenshot` 且无任何轨迹与清理任务引用、创建超过 24 小时的文件资源由 AI UI 模块按孤儿清理。计划删除时轨迹逻辑删除后仍按上述保留期回收，不立即删除证据对象。
 
 ## 3. 接口详细设计
 
@@ -566,8 +566,8 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 
 - **路径**：`GET /api/ai/tasks/{taskId}/screenshots/access-url`
 - **参数**：`ref`（必填），取 action-logs 返回的 `screenshotRef` 原文；上下文标识经请求头传递（C4）。
-- **校验**：任务归属可见 + 当前项目成员 + 任务类型 `ui_execution`；`ref` 必须为合法文件资源 UUID、对应文件存在，且命中本任务 `ui_action_log.screenshot_ref`，防止跨任务 / 跨项目探测任意文件，未命中返回 1000011052；换签复用文件域 `FileResourceService` 的访问通道。
-- **响应**（仅展示 `data`）：`{ "url": "<presigned URL>", "expiresIn": 900 }`，结构复用文件域 `FileAccessUrlRespDTO`，URL 不持久化。
+- **校验**：任务归属可见 + 当前项目成员 + 任务类型 `ui_execution`；`ref` 必须为合法文件资源 UUID、对应文件存在且 `ready`，且命中本任务 `ui_action_log.screenshot_ref`，防止跨任务 / 跨项目探测任意文件，未命中返回 1000011052；换签复用文件域预览换签通道（文件管理详设 4.6）。
+- **响应**（仅展示 `data`）：`{ "url": "<presigned URL>", "expiresIn": 900 }`，URL 不持久化。
 
 ### 3.10.1 判定复核
 
@@ -659,7 +659,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 - `register`：首帧仅声明 `mode` / `protocolVersion`（可选 `runnerId` 用于重连），按 `runner_id` upsert 执行端实例（2.3）并回 `register.ack`；注册为部署级行为，不校验工作空间上下文，帧内不承载凭据。
 - **分派与原子抢占**：批次 `session.start` 前按序选择「在线且空闲」实例——① 任一在线 `cli` 公共实例（按 `last_heartbeat_at` 最新优先）；② 提交人本人的 `desktop-hosted` 在线实例；③ 皆无在线 → 1000011042；④ 有在线但均忙 → 1000011045，V1 不排队。两类实例均只按在线 / 连接 / 空闲 / 租约可用判断，不做环境、账号、信任域或准入过滤。选中后以条件 UPDATE 原子占用 `current_task_id` + `lease_expires_at`（默认 120s），影响 0 行则回到 ④。**抢占与任务行创建同事务**（3.8），失败整笔回滚；释放时按租约所有者条件更新（`WHERE id=:instanceId AND current_task_id=:taskId`），影响 0 行即跳过，避免误释他人租约。
 - **发起前置校验（后端强制，`POST /api/ai/tasks` 提交时）**：校验「存在在线且空闲的公共实例，或提交人本人的在线空闲专属实例」，否则拒绝（1000011042 / 1000011045）；Web 版与桌面版一视同仁。precheck（3.7）**只提示、不替代**本校验。
-- `session.start` 组装：确认当前 `v2` 注册连接和任务租约，按 `docs/04-detailed-design/09-runner/02-runner-core.md` 3.3 签发绑定任务、会话与连接的 `batchToken`；**不下发用例正文或账号凭据**，也**不下发截图上传授权**（Runner 使用桌面壳注入的登录态 JWT 调用 `POST /api/files`）；`execParams` 取环境配置（含 `readOnly` / `allowEvaluate`），附 `budgetSeq` 起始值；**不携带 `originWhitelist`**，Runner 不做目标 origin 白名单校验。回执中的 `screenshotRef` 仅做文件 UUID、文件存在与任务归属的基本校验，不建立与等待项的强绑定。
+- `session.start` 组装：确认当前 `v2` 注册连接和任务租约，按 `docs/04-detailed-design/09-runner/02-runner-core.md` 3.3 签发绑定任务、会话与连接的 `batchToken`；**不下发用例正文或账号凭据**，也**不下发截图上传授权**（Runner 使用桌面壳注入的登录态 JWT 走文件域直传：申请上传意向 → presigned PUT → 确认完成）；`execParams` 取环境配置（含 `readOnly` / `allowEvaluate`），附 `budgetSeq` 起始值；**不携带 `originWhitelist`**，Runner 不做目标 origin 白名单校验。回执中的 `screenshotRef` 仅做文件 UUID、文件存在与任务归属的基本校验，不建立与等待项的强绑定。
 - **凭据下发（最小化）**：`session.start` 不携带凭据。用例通过 `credential.grant` 授权；批次预置通过 `initial_actions.execute.credentialGrant` 独立授权，仅向锁定的当前连接及租约授予本组引用账号，凭据在发送前从当前批次项目与环境读取，不再按实例或准入复查（提交人对所选环境的访问权由任务上下文保证）。服务端记录授权、确认执行的引用步骤及授权范围关闭；缺少可信回执不能视为已执行。Runner 按 Runner 详设 4.6 清除组级映射。帧、凭据和异常堆栈不落日志。
 - **归属校验**：分派仅向目标实例的连接发送 `session.start`；`desktop-hosted` 实例绑定 `owner_id`，服务端只分派该用户批次（Runner 侧二次校验 `OWNER_MISMATCH` 兜底）；`cli` 实例接受任意用户批次；同一实例同一时刻仅一个进行中批次（容量 + 租约保证）。
 - `action.execute` 分发前完成**动作枚举二次校验**（15 执行原语，`done` 为服务端语义原语不下发，Runner 分册 4.1；**无 origin 白名单校验**）、`budgetSeq` 分配与预算计数（**计数在服务端**，Runner 不决策预算）；`evaluate` 在环境开关关闭或 `readOnly=true` 时直接拒绝并记为动作失败（`readOnly` 下强制关闭）。
@@ -897,3 +897,4 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 | V1.0 | 2026-12-05 | 补齐测试环境连接测试接口与页面行为：已保存环境只读探测全部入口 URL，返回逐项状态与耗时，不落库、不阻断保存（3.5.1、5.1）。 |
 | V1.0 | 2026-12-05 | 截图上传改用既有文件上传 `POST /api/files` 与登录态 JWT，`screenshot_ref` 改为文件资源 UUID，删除 `uploadGrant` 与等待项强绑定（2.1、2.3、2.4、3.10、4.1–4.3、4.7、6.4）；Runner 通道表述改为 WebSocket（`ws://` / `wss://`）。 |
 | V1.0 | 2026-12-06 | 判定复核落地：新增 `ui_verdict_review` 表与 3.10.1 查询 / 提交接口，批次终态按 ≥10%（至少 1 条）等距抽样，复核结论不覆盖 AI 判定并计入 6.2 评测；补错误码 1000011053、执行详情复核区与迁移清单（2.1.6、3.10.1、3.11、4.3、5.4、6.2–6.3）。 |
+| V1.0 | 2026-12-08 | 截图上传改 presigned 直传（申请上传意向 → 直传 → 确认），`screenshot_ref` 仍为文件资源 UUID；换签复用文件域预览通道，孤儿截图按用途标签与引用关系回收（2.1.5、2.4、3.10、4.2） |

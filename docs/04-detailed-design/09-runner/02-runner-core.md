@@ -17,7 +17,7 @@
 - 对应概设 `docs/02-high-level-design/03-function-testing/03-hld-ai-ui-testing.md` 第 2.1（总体架构与两条通道）、4.4（观察采集）、4.5（动作原语）、4.7（三层重试与执行 JS 护栏）、4.8（会话与凭据）、4.9（预置动作）节。
 - 职责切分：**决策、判定、预算计数、落库全部在服务端**（服务侧分册）；本文只覆盖 Runner 侧的执行、观察、上报与本地护栏。Runner 不决策、不判定、不持有模型凭据与业务长期密钥。
 - **实例边界**：公共 / 私有仅由 `mode` + `owner_id` 表达（`cli` 无归属、公共实例免鉴权注册；`desktop-hosted` 绑定用户），不设独立准入表，也不按环境、账号或信任域限制实例可承接的批次。公共实例不强制只读，写操作风险由目标账号权限与环境级开关承担；`readOnly=true` 下 `evaluate` 强制关闭（3.2.1、4.1、4.7）。这是全信任执行环境假设：执行端部署在可信网络、目标系统为测试副本属于部署前提，不是服务端准入约束。当前发布版本以桌面版托管为交付形态，不提供独立 Runner / CLI 部署；协议保留 `cli` 取值用于本地联调与兼容。本节约束只作用于 UI 执行批次，不改变 Runner 核心对其他任务类型的既有协议语义。
-- **凭据边界**：Runner 不持有实例注册凭据——`cli` 握手不带任何凭据；`desktop-hosted` 仅持有桌面壳经 stdin 注入的登录态业务 `access token`，用于握手验签与取 `userId` 归属，不作为实例专用长期密钥；该 token 也用于复用既有文件上传能力提交截图（`cli` 无 token 时截图上传明确失败，不生成引用）。业务凭据（环境账号密码）不在 Runner 持久化，按用例短时授予、内存持有、即时清零（见 3.2.1、4.4）。批次令牌（`batchToken`）为服务端签发、单批次有效的凭据，与业务 `access token` 签名体系隔离。
+- **凭据边界**：Runner 不持有实例注册凭据——`cli` 握手不带任何凭据；`desktop-hosted` 仅持有桌面壳经 stdin 注入的登录态业务 `access token`，用于握手验签与取 `userId` 归属，不作为实例专用长期密钥；该 token 也用于文件域直传通道提交截图（申请上传意向 → presigned PUT → 确认；`cli` 无 token 时截图上传明确失败，不生成引用）。业务凭据（环境账号密码）不在 Runner 持久化，按用例短时授予、内存持有、即时清零（见 3.2.1、4.4）。批次令牌（`batchToken`）为服务端签发、单批次有效的凭据，与业务 `access token` 签名体系隔离。
 - 对应需求 `docs/01-requirements/03-function-testing/03-srs-ai-ui-testing.md` 的 2.3（系统边界）、3.4（动作原语）、3.5（观察与证据）、3.8（凭据安全）。
 
 ### 1.3 定义与缩写
@@ -61,7 +61,7 @@ Runner **不使用数据库**（无 DB 实体，此为裁剪说明）；仅持�
 - **租约**：`session.start` 携带 `leaseTtlSec`（默认 120s），Runner 在会话期间通过心跳续租；服务端租约到期未续租即回收实例并终止批次（V1 不自动重派）。
 - **心跳**：Runner 每 15s 发 `heartbeat`（空闲时仅 `runnerId` 与状态，会话中含当前用例/步骤/动作序号，供服务端分派判断、进度展示、租约续期与失活判定）；服务端 60s 未收到心跳判定实例失活并从分派池摘除、释放租约，会话中失活按任务失败落存口径处理（总册 1.5）。
 - **重连**：断线后 Runner 以指数退避（1s 起、上限 30s）重新发起握手——`desktop-hosted` 由壳重新注入业务 `access token`，`cli` 无凭据重连；握手成功后以原 `runnerId` 重新 `register`（会话中断时以任务失败落存口径处理，不跨连接续跑批次）。
-- **帧格式**：文本帧 JSON，`{ "type": string, "payload": object, "ts": ISO-8601 UTC }`；截图不经本通道传输，Runner 通过既有文件上传能力上传后以 `screenshotRef`（文件资源 UUID）引用。
+- **帧格式**：文本帧 JSON，`{ "type": string, "payload": object, "ts": ISO-8601 UTC }`；截图不经本通道传输，Runner 通过文件域直传通道上传后以 `screenshotRef`（文件资源 UUID）引用。
 
 ### 3.2 帧清单
 
@@ -121,7 +121,7 @@ Runner **不使用数据库**（无 DB 实体，此为裁剪说明）；仅持�
 - `tabs` 为当前浏览器上下文的全部标签页（`handle` 为会话内稳定句柄），AI 以 `handle` 切换 / 关闭标签，不使用序号猜测。
 - **敏感值**：密码类字段的 `value` 一律不进入 `elements`、截图文本与轨迹；其余输入值按字段类型脱敏后提供（概设 4.4）。
 - `truncated=true` 时服务端组包必须注入截断提示。
-- `screenshotRef` 为截图经既有文件上传能力上传成功后返回的文件资源 UUID（非 URL、非 `file://`），帧内不传二进制；上传与证据校验见 3.3。
+- `screenshotRef` 为截图经文件域直传通道（申请意向 → presigned PUT → 确认）上传成功后返回的文件资源 UUID（非 URL、非 `file://`），帧内不传二进制；上传与证据校验见 3.3。
 
 #### 3.2.4 失败原因码枚举（单一事实源）
 
@@ -150,36 +150,60 @@ Runner **不使用数据库**（无 DB 实体，此为裁剪说明）；仅持�
 
 #### 3.3.2 截图上传
 
-- Runner 截图上传复用平台既有文件上传能力 `POST /api/files`（multipart 字段 `file`），不再使用 Runner 专用上传端点或一次性上传授权。Runner 使用桌面壳经 stdin 注入的登录态业务 `access token` 作为 `Authorization: Bearer <access token>`；上传基础地址由桌面壳显式注入（与通道地址分别配置，不从 `ws://` / `wss://` 隐式推导），请求 `${apiBaseUrl}/api/files`。
-- 截图仍由 Runner 在本地按 1280px 长边、单张不超过 300KB 压缩为 PNG 后上传；服务端按文件域通用规则校验文件类型、大小与归属，返回 `FileResourceRespDTO`。Runner 取响应中的文件资源 `id`（UUID）作为 `screenshotRef`，附在对应的 `observe.result` / `action.result` 中；帧内不传二进制、URL 或对象 key，观察与动作截图也不再携带专用关联头。
-- 通用文件上传不提供“上传与具体等待项”的强绑定。服务端对回执中的 `screenshotRef` 只做基本校验：UUID 格式、文件资源存在、任务可见，以及该文件已出现在本任务轨迹或允许的截图证据范围；无法证明该文件就是当次 observe / action 当场所产生的截图。该降级为当前版本既定口径。
-- 上传失败、无登录态 token 或响应缺少文件 `id` 时，Runner 不得生成、猜测或复用 `screenshotRef`；缺少截图的验证观察按证据不足处理，不判通过。未被回执引用的文件资源按文件域既有生命周期与孤儿清理策略处理；Runner 上传截图使用固定文件名 `ai-ui-screenshot.png`，服务端据此识别截图孤儿。
+- Runner 截图走**文件域 presigned 直传**（文件管理详设 4.12），不再使用 Runner 专用上传端点、一次性上传授权或服务端 multipart 中转。Runner 使用桌面壳经 stdin 注入的登录态业务 `access token` 作为 `Authorization: Bearer <access token>`；API 基础地址由桌面壳显式注入（与通道地址分别配置，不从 `ws://` / `wss://` 隐式推导）。
+- 步骤固定为三段：
+  1. `POST ${apiBaseUrl}/api/files/upload-intents`，`purpose=runner-screenshot`、`fileName=ai-ui-screenshot.png`、`contentType=image/png`、`fileSize=实际字节数`；响应为单文件直传意向（截图压缩后 ≤300KB，不触发分片）。
+  2. 对响应 `uploadUrl` 发起无鉴权 `PUT`（presigned 已含签名），`Content-Type: image/png`，请求体为 PNG 字节。
+  3. `POST ${apiBaseUrl}/api/files/{fileId}/complete` 确认；服务端 stat 并校验实际大小、类型与文件头后置 `ready`。
+- 截图仍由 Runner 在本地按 1280px 长边、单张不超过 300KB 压缩为 PNG 后上传。三段全部成功后，Runner 取 `fileId`（UUID）作为 `screenshotRef`，附在对应的 `observe.result` / `action.result` 中；帧内不传二进制、URL 或对象 key，观察与动作截图也不携带专用关联头。
+- 直传不提供“上传与具体等待项”的强绑定。服务端对回执中的 `screenshotRef` 只做基本校验：UUID 格式、文件资源存在且 `ready`、任务可见，以及该文件已出现在本任务轨迹或允许的截图证据范围；无法证明该文件就是当次 observe / action 当场所产生的截图。该降级为当前版本既定口径。
+- 任一步失败、无登录态 token 或确认响应状态非 `ready` 时，Runner 不得生成、猜测或复用 `screenshotRef`，并尽力调用 `POST /api/files/{fileId}/abort` 回收未完成上传；缺少截图的验证观察按证据不足处理，不判通过。未确认的 `pending` / `uploading` 资源由文件域超时清理回收，已确认但无轨迹引用的截图按 AI UI 模块孤儿策略回收。
 
 ```http
-POST /api/files
+POST /api/files/upload-intents
 Authorization: Bearer <access token>
-Content-Type: multipart/form-data; boundary=----robotest
+Content-Type: application/json
 
-------robotest
-Content-Disposition: form-data; name="file"; filename="screenshot.png"
+{ "fileName": "ai-ui-screenshot.png", "contentType": "image/png", "fileSize": 184320, "purpose": "runner-screenshot" }
+```
+
+```json
+{
+  "fileId": "b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3",
+  "fileName": "ai-ui-screenshot.png",
+  "status": "pending",
+  "uploadMode": "single",
+  "uploadUrl": "http://localhost:9000/robotest/objects/…?X-Amz-…",
+  "expiresIn": 900
+}
+```
+
+```http
+PUT <uploadUrl>
 Content-Type: image/png
 
 <PNG bytes>
-------robotest--
+```
+
+```http
+POST /api/files/b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3/complete
+Authorization: Bearer <access token>
+Content-Type: application/json
+
+{}
 ```
 
 ```json
 {
   "id": "b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3",
-  "fileName": "screenshot.png",
+  "fileName": "ai-ui-screenshot.png",
   "fileSize": 184320,
   "contentType": "image/png",
-  "uploaderId": "70d00cf4-5fe6-47c5-922c-f59c33c78826",
-  "downloadUrl": "/api/files/b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3/download"
+  "status": "ready"
 }
 ```
 
-响应示例仅展示 `data`。上传成功后，Runner 才将文件资源 `id` 作为 `screenshotRef` 附在对应回执中；验证观察缺少有效截图时按证据不足处理，不判通过。
+响应示例仅展示 `data`。确认成功且状态为 `ready` 后，Runner 才将文件资源 `id` 作为 `screenshotRef` 附在对应回执中；验证观察缺少有效截图时按证据不足处理，不判通过。
 
 ## 4. 业务逻辑设计
 
@@ -196,7 +220,7 @@ Content-Type: image/png
 | `hover` / `scroll` | 悬停 / 滚动（方向或锚点） | — |
 | `find_text` | 滚动定位文本，回"找到与否 + 位置观察" | — |
 | `wait` | 等待 ≤10s（服务端已校验，Runner 二次校验） | >10s 拒收 |
-| `screenshot` | 截图经既有文件上传能力（`POST /api/files`）上传，回文件资源 UUID 作为 `screenshotRef` | — |
+| `screenshot` | 截图经文件域 presigned 直传（申请意向 → PUT → 确认）后回文件资源 UUID 作为 `screenshotRef` | — |
 | `dialog` | accept / dismiss 原生弹窗 | 无弹窗时回 `no_response` |
 | `evaluate` | 主 frame 执行 JS，结果序列化截断（≤64KB）回传 | **四道本地校验**：`readOnly` 开关（**`readOnly=true` 时 evaluate 强制关闭，先于 `allowEvaluate` 判定**）→ `allowEvaluate` 开关（**默认关闭，环境级显式开启**）→ 源码逐字进轨迹回传（不可关闭）→ 仅接受服务端下发（Runner 无任何人机输入入口）；`readOnly=true` 或开关关闭时拒收并回 `allow_evaluate_disabled`；无 origin 白名单校验 |
 | `done` | **不存在于 Runner**——`done` 由服务端消费模型输出后转为 `session.end`，Runner 侧不实现该原语 | 概设清单共 16 项，对 Runner 而言为 15 执行 + 1 服务端语义，见下方说明 |
@@ -216,7 +240,7 @@ Content-Type: image/png
 3. **语义摘要**：标题、URL、页面类型、toast、原生/自定义弹窗——Runner 侧规则提取（不走模型）。
 4. **ref 分配**：交互元素分配临时引用 `eN`；**页面未变 ref 保持有效，真实 DOM 变化（子树增删改）即整体重建映射并标 stale**，服务端收到 `stale=true` 后组织重观察。
 5. **截断**：元素数 >1000 或体积 >128KB 时按可见区域截断，`truncated=true`，截断规则文本由服务端注入提示词。
-6. **截图**：验证阶段由 `observe(reason=verify)` 触发，另支持 `grounded` 模式（ref 画框标注后上传）；截图按 1280px 长边、300KB 上限压缩后经既有文件上传能力（`POST /api/files`）上传，回传文件资源 UUID 作为 `screenshotRef`。
+6. **截图**：验证阶段由 `observe(reason=verify)` 触发，另支持 `grounded` 模式（ref 画框标注后上传）；截图按 1280px 长边、300KB 上限压缩后经文件域直传（申请上传意向 → presigned PUT → 确认）上传，回传文件资源 UUID 作为 `screenshotRef`。
 
 > 定位纪律：AI 决策只用 ref，Runner 执行也只接受 ref（预置动作通道除外，见 4.6）；**不提供 CSS / 文本语义定位兜底**（概设 4.4）。
 
@@ -249,14 +273,14 @@ Content-Type: image/png
 | 凭据最小化 | 按用例 `credential.grant` 授予、内存持有、用例切换 / 到期 / 批次结束清零；明文只进内存替换、不回传不落日志；`trajectory.hint(credential_leak)` 兜底上报 |
 | 执行 JS | `allowEvaluate` 默认关闭、环境级显式开启，**`readOnly=true` 时强制关闭（优先判定）**；开关校验 + 逐字回传 + 纪律（服务端提示词承担，Runner 侧只保证可审计） |
 | 下载拦截 | 所有下载请求拦截、不写本地磁盘（见 4.4） |
-| 截图上传 | 使用桌面壳注入的登录态业务 JWT 调用既有文件上传 `POST /api/files`，以返回文件资源 UUID 作为 `screenshotRef`；服务端按文件域规则校验类型 / 大小 / 归属，并校验 UUID 格式、文件存在与任务可见；`verdict` 截图保留 30 天、其他动作截图保留 7 天，服务端按批次终态时间调度回收（功能测试分册 09 2.4） |
+| 截图上传 | 使用桌面壳注入的登录态业务 JWT 走文件域直传（申请意向 → presigned PUT → 确认），以返回文件资源 UUID 作为 `screenshotRef`；服务端按文件域规则校验类型 / 大小 / 归属，并校验 UUID 格式、文件存在且 `ready` 与任务可见；`verdict` 截图保留 30 天、其他动作截图保留 7 天，服务端按批次终态时间调度回收（功能测试分册 09 2.4） |
 | 资源 | 浏览器进程崩溃 / OOM → `error(code=BROWSER_CRASHED)`；Runner 本地临时文件在 `session.closed` 时清理，对象存储侧孤儿对象由服务端每日清扫（创建超过 24h 且无轨迹引用）；单批次时长与内存上限由服务端 `session.end` 强制 |
 
 ## 5. 前端设计（裁剪与桌面托管）
 
 * **无 Web 前端**：Runner 不属于 `web/`，不产生页面；本条为裁剪说明，交互设计分册不覆盖 Runner。
 * **CLI 壳（本地联调，非发布形态）**：`runner start --config <path>` 启动，握手头**不带任何凭据**、首帧 `register` 声明 `mode=cli`，注册为**公共实例**；仅用于本地联调，不随桌面版发布，且因无登录态 token 不支持截图上传。日志输出到控制台与本地滚动文件（**统一脱敏过滤器**：密码字段、Authorization、凭据帧内容一律替换为 `***`）；退出时 `session.end` 清理。
-* **桌面版托管（当前发布形态）**：`desktop/`（Electron 壳）随桌面版启动以子进程拉起 Runner 核心，渲染进程复用当前登录态业务 `access token` 并经窄 IPC 桥交给壳，壳以受控通道（stdin）注入子进程、握手头携带该 token，首帧 `register` 声明 `mode=desktop-hosted`，注册为**用户绑定实例**——仅绑定用户的批次可被分派到本机。壳同时向子进程注入 API 基础地址，供截图上传复用 `POST /api/files`。**下线**：用户登出或关闭桌面版时壳负责结束子进程（Runner 侧断连即被服务端摘除）；超时未连接（断连或 60s 心跳缺失）由服务端心跳清扫置 `offline`。Runner 核心与协议不因托管方式而异，本文前述语义对壳透明。
+* **桌面版托管（当前发布形态）**：`desktop/`（Electron 壳）随桌面版启动以子进程拉起 Runner 核心，渲染进程复用当前登录态业务 `access token` 并经窄 IPC 桥交给壳，壳以受控通道（stdin）注入子进程、握手头携带该 token，首帧 `register` 声明 `mode=desktop-hosted`，注册为**用户绑定实例**——仅绑定用户的批次可被分派到本机。壳同时向子进程注入 API 基础地址，供截图申请上传意向、直传与确认使用。**下线**：用户登出或关闭桌面版时壳负责结束子进程（Runner 侧断连即被服务端摘除）；超时未连接（断连或 60s 心跳缺失）由服务端心跳清扫置 `offline`。Runner 核心与协议不因托管方式而异，本文前述语义对壳透明。
 
 ## 6. 实施说明
 
@@ -325,3 +349,4 @@ Content-Type: image/png
 | V1.0 | 2026-11-29 | 明确预置授权执行中到期的回执与轨迹边界（4.6）。 |
 | V1.0 | 2026-12-01 | 收敛执行端模型：删除准入表 / 信任域 / 只读证明与 `READONLY_NOT_PROVEN`，公共 / 私有仅由 `mode` + `owner_id` 表达（1.2、3.1、4.7、6.3）；`cli` 免鉴权、`desktop-hosted` 复用登录态业务 `access token` 经 stdin 注入（2、3.1、5）；删除 `originWhitelist` 与 `whitelist_violation`，取消全帧导航 / 出口域名拦截（3.2、3.3、4.1、4.4、4.7）；`readOnly` 仅保留关闭 `evaluate` 语义（3.2.4、4.1）。 |
 | V1.0 | 2026-12-05 | 放开通道协议为 `ws://` / `wss://`；截图上传改用既有文件上传 `POST /api/files` 与桌面壳注入的登录态 JWT，`screenshotRef` 改为文件资源 UUID，删除 `uploadGrant` 与专用截图上传端点、等待项强绑定及相关关联头（1.2、2、3.1、3.2、3.3、4.1、4.3、4.7、5、6）；当前发布版本以桌面版托管为交付形态，协议保留 `cli` 取值用于本地联调，`cli` 无 token 时截图上传明确失败。 |
+| V1.0 | 2026-12-08 | 截图上传改 presigned 直连：固定为「申请上传意向 → PUT 对象存储 → 确认完成」三段，失败尽力 abort；`screenshotRef` 仍为文件资源 UUID（1.2、2、3.3、4.1、4.3、4.7、5） |
