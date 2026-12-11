@@ -2,7 +2,6 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch, type CSSProperties } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import aiIcon from '@/assets/icon/ai.svg'
 import ComposerInput from './ComposerInput.vue'
 import MessageTimeline from './MessageTimeline.vue'
 import PanelHeader from './PanelHeader.vue'
@@ -260,7 +259,23 @@ onBeforeUnmount(() => {
       :aria-expanded="store.open"
       @click="store.togglePanel()"
     >
-      <img :src="aiIcon" alt="" class="ai-entry__ball-icon" />
+      <svg
+        class="ai-entry__ball-icon"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.5"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M12 3v2" />
+        <circle cx="12" cy="2.5" r="0.75" fill="currentColor" stroke="none" />
+        <rect x="4" y="7" width="16" height="12" rx="3" />
+        <path d="M9 12.5h.01M15 12.5h.01" />
+        <path d="M9 16h6" />
+        <path d="M2.5 12H4M20 12h1.5" />
+      </svg>
     </button>
 
     <section
