@@ -212,7 +212,9 @@
   }
   .mm-add-btn:hover { background: var(--brand-50); color: var(--brand-600); border-color: var(--brand-500); }
   .mm-add-btn svg { width: 12px; height: 12px; }
-  .mm-add-btn--child { right: -26px; top: 50%; transform: translateY(-50%); }
+  .mm-add-btn--child { top: 50%; transform: translateY(-50%); }
+  .mm-add-btn--child-right { right: -26px; left: auto; }
+  .mm-add-btn--child-left { left: -26px; right: auto; }
   .mm-add-btn--sibling { left: 50%; bottom: -24px; transform: translateX(-50%); }
   .mm-add-menu {
     position: fixed; z-index: 260; min-width: 132px; padding: 4px;
@@ -1624,15 +1626,27 @@
         node.parentNode.insertBefore(wrap, node)
         wrap.appendChild(node)
         wrap.insertAdjacentHTML('beforeend',
-          '<button class="mm-add-btn mm-add-btn--child" type="button" data-add="child" title="新增下级节点" aria-label="新增下级节点"><span data-icon="plus" aria-hidden="true"></span></button>' +
+          '<button class="mm-add-btn mm-add-btn--child mm-add-btn--child-right" type="button" data-add="child" title="新增下级节点" aria-label="新增下级节点"><span data-icon="plus" aria-hidden="true"></span></button>' +
           '<button class="mm-add-btn mm-add-btn--sibling" type="button" data-add="sibling" title="新增同级节点" aria-label="新增同级节点"><span data-icon="plus" aria-hidden="true"></span></button>')
         if (window.RTIcons) window.RTIcons.hydrate(wrap)
       }
       var opts = addOptionsFor(li)
       var show = opts.length > 0
+      var rootLi = mmInner.querySelector('li[data-type]')
+      var nodeRect = node.getBoundingClientRect()
+      var rootRect = rootLi ? rootLi.querySelector(':scope > .mm-node, :scope > .mm-node-wrap > .mm-node').getBoundingClientRect() : nodeRect
+      var placeRight = (nodeRect.left + nodeRect.width / 2) >= (rootRect.left + rootRect.width / 2)
       wrap.querySelectorAll('.mm-add-btn').forEach(function (b) {
-        if (b.getAttribute('data-add') === 'sibling' && isRootLi(li)) b.hidden = true
-        else b.hidden = !show
+        if (b.getAttribute('data-add') === 'sibling' && isRootLi(li)) {
+          b.hidden = true
+          return
+        }
+        if (b.getAttribute('data-add') === 'child') {
+          b.classList.toggle('mm-add-btn--child-right', placeRight)
+          b.classList.toggle('mm-add-btn--child-left', !placeRight)
+          b.title = placeRight ? '新增下级节点' : '新增下级节点'
+        }
+        b.hidden = !show
       })
       wrap.classList.toggle('mm-node-wrap--active', show)
     }
@@ -1865,8 +1879,9 @@
       }).join('')
       addMenu.hidden = false
       var r = anchorEl.getBoundingClientRect()
-      addMenu.style.left = Math.round(r.left) + 'px'
-      addMenu.style.top = Math.round(r.bottom + 6) + 'px'
+      var placeRight = anchorEl.classList.contains('mm-add-btn--child-right')
+      addMenu.style.left = Math.round(placeRight ? r.right + 6 : r.left - 140) + 'px'
+      addMenu.style.top = Math.round(r.top - 4) + 'px'
     }
 
     var OPS = {
