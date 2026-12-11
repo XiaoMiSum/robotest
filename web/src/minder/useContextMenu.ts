@@ -2,7 +2,7 @@ import { ref, watch, onBeforeUnmount } from 'vue'
 
 /** 空格唤醒定位所需的最小节点形状（kityminder 节点，'screen' 参照系坐标即 client 坐标） */
 export interface ContextMenuAnchorNode {
-  getRenderBox?: (rendererType?: unknown, refer?: unknown) => { x: number; y: number; height: number }
+  getRenderBox?: (rendererType?: unknown, refer?: unknown) => { x: number; y: number; width: number; height: number }
 }
 
 export interface UseContextMenuOptions {

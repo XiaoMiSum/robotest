@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest'
+import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import CaseNodeActionPopover from './CaseNodeActionPopover.vue'
@@ -9,20 +10,34 @@ const baseProps = {
   visible: true,
   x: 120,
   y: 240,
+  nodeHeight: 40,
   aiEntryVisible: true,
   aiGateReason: '',
   canLaunchAi: true,
+  selectedPriority: '',
 }
 
-function mountPopover(props: Partial<typeof baseProps & { to?: string | HTMLElement }> = {}) {
-  return mount(CaseNodeActionPopover, {
+type PopoverProps = Partial<typeof baseProps & { to?: string | HTMLElement }>
+
+async function mountPopover(props: PopoverProps = {}) {
+  const wrapper = mount(CaseNodeActionPopover, {
     props: { ...baseProps, ...props },
     global: { plugins: [ElementPlus] },
   })
+  await nextTick()
+  return wrapper
+}
+
+function toolbar(): HTMLElement | null {
+  return document.body.querySelector('.case-node-popover')
 }
 
 function items(): HTMLButtonElement[] {
-  return Array.from(document.body.querySelectorAll('.case-node-popover button'))
+  return Array.from(document.body.querySelectorAll<HTMLButtonElement>('.case-node-popover button'))
+}
+
+function priorityButtons(): HTMLButtonElement[] {
+  return Array.from(document.body.querySelectorAll<HTMLButtonElement>('.case-node-popover__priority'))
 }
 
 describe('CaseNodeActionPopover', () => {
@@ -30,86 +45,106 @@ describe('CaseNodeActionPopover', () => {
     document.body.innerHTML = ''
   })
 
-  it('按节点屏幕坐标渲染 AI 优化与关联需求两项入口', () => {
-    mountPopover()
-    const popover = document.body.querySelector('.case-node-popover') as HTMLElement
-    expect(popover).not.toBeNull()
-    expect(popover.style.left).toBe('120px')
-    expect(popover.style.top).toBe('240px')
-    expect(items()[0].getAttribute('aria-label')).toBe('AI 优化')
-    expect(items()[0].querySelector('img')).not.toBeNull()
-    expect(items()[1].textContent?.trim()).toBe('关联需求')
+  it('默认浮于节点上方居中对齐', async () => {
+    await mountPopover()
+    const el = toolbar() as HTMLElement
+    expect(el).not.toBeNull()
+    // jsdom 中浮条尺寸为 0，x 即节点中心；top = 节点上沿 - 间距
+    expect(el.style.left).toBe('120px')
+    expect(el.style.top).toBe('232px')
+    expect(el.style.visibility).toBe('visible')
   })
 
-  it('AI 未启用时仅展示关联需求', () => {
-    mountPopover({ aiEntryVisible: false })
-    expect(items()).toHaveLength(1)
-    expect(items()[0].textContent?.trim()).toBe('关联需求')
+  it('上方空间不足时翻转到节点下方', async () => {
+    await mountPopover({ y: 4 })
+    expect((toolbar() as HTMLElement).style.top).toBe('52px')
   })
 
-  it('按门槛置灰 AI 入口，关联需求入口始终可用', () => {
-    mountPopover({ canLaunchAi: false })
-    expect(items().map((item) => item.disabled)).toEqual([true, false])
+  it('浮条水平位置按视口钳制，避免溢出屏幕', async () => {
+    await mountPopover({ x: 2000 })
+    expect((toolbar() as HTMLElement).style.left).toBe('1016px')
   })
 
-  it('点击可用入口透传事件，禁用入口不触发', () => {
-    const wrapper = mountPopover()
+  it('渲染 AI 优化、关联需求与 P0-P3 平铺按钮', async () => {
+    await mountPopover()
+    const all = items()
+    expect(all).toHaveLength(6)
+    expect(all[0].getAttribute('aria-label')).toBe('AI 优化')
+    expect(all[0].querySelector('img')).not.toBeNull()
+    expect(all[1].getAttribute('aria-label')).toBe('关联需求')
+    expect(all[1].textContent?.trim()).toBe('')
+    expect(all[1].querySelector('svg')).not.toBeNull()
+    expect(priorityButtons().map((btn) => btn.textContent?.trim())).toEqual(['P0', 'P1', 'P2', 'P3'])
+  })
+
+  it('AI 未启用时仅展示关联需求与优先级', async () => {
+    await mountPopover({ aiEntryVisible: false })
+    expect(items()).toHaveLength(5)
+    expect(priorityButtons()).toHaveLength(4)
+  })
+
+  it('按门槛置灰 AI 入口，其余入口始终可用', async () => {
+    await mountPopover({ canLaunchAi: false })
+    expect(items().map((item) => item.disabled)).toEqual([true, false, false, false, false, false])
+  })
+
+  it('点击入口透传事件，禁用入口不触发', async () => {
+    const wrapper = await mountPopover()
     items()[0].click()
     items()[1].click()
+    priorityButtons()[2].click()
     expect(wrapper.emitted('ai-optimize')).toHaveLength(1)
     expect(wrapper.emitted('link-requirement')).toHaveLength(1)
+    expect(wrapper.emitted('mark-priority')).toEqual([['P2']])
 
     document.body.innerHTML = ''
-    const disabled = mountPopover({ canLaunchAi: false })
-    items().forEach((item) => item.click())
+    const disabled = await mountPopover({ canLaunchAi: false })
+    items()[0].click()
     expect(disabled.emitted('ai-optimize')).toBeUndefined()
-    expect(disabled.emitted('link-requirement')).toHaveLength(1)
   })
 
-  it('隐藏时不渲染浮层', () => {
-    mountPopover({ visible: false })
-    expect(document.body.querySelector('.case-node-popover')).toBeNull()
+  it('优先级按钮按节点当前等级展示选中态', async () => {
+    await mountPopover({ selectedPriority: 'P1' })
+    expect(priorityButtons().map((btn) => btn.classList.contains('is-selected'))).toEqual([false, true, false, false])
+    expect(priorityButtons().map((btn) => btn.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false', 'false'])
+  })
+
+  it('隐藏时不渲染工具栏', async () => {
+    await mountPopover({ visible: false })
+    expect(toolbar()).toBeNull()
   })
 })
 
-describe('CaseNodeActionPopover · 透明背景按钮', () => {
-  it('悬浮窗不渲染卡片底色与阴影，入口使用文字按钮', () => {
-    expect(popoverSource).toContain('class="case-node-popover__item case-node-popover__item--ai"')
-    expect(popoverSource).toContain('aria-label="AI 优化"')
-    expect(popoverSource).not.toContain('background: var(--el-bg-color)')
-    expect(popoverSource).not.toContain('box-shadow: var(--el-box-shadow-light)')
-  })
-
-  it('两个入口渲染为 Element Plus 文字按钮', () => {
-    mountPopover()
-    expect(items().every((item) => item.classList.contains('el-button') && item.classList.contains('is-text'))).toBe(true)
-  })
-
-  it('两入口水平并排并采用差异化色彩与 AI 闪烁强调', () => {
+describe('CaseNodeActionPopover · 白底浮条视觉', () => {
+  it('浮条为白底圆角卡片并带边框与阴影', () => {
+    expect(popoverSource).toContain('background: var(--color-neutral-0);')
+    expect(popoverSource).toContain('border: 1px solid var(--color-neutral-200);')
+    expect(popoverSource).toContain('border-radius: var(--radius-lg);')
+    expect(popoverSource).toContain('box-shadow: var(--shadow-lg);')
+    expect(popoverSource).toContain('display: flex;')
     expect(popoverSource).toContain('flex-direction: row;')
-    expect(popoverSource).toContain('--el-button-text-color: var(--color-success);')
-    expect(popoverSource).toContain('animation: case-node-ai-pulse')
+  })
+
+  it('AI 与关联需求为仅图标文字按钮', () => {
+    expect(popoverSource).toContain('title="AI 优化"')
+    expect(popoverSource).toContain('title="关联需求"')
     expect(popoverSource).toContain('--el-button-text-color: var(--color-primary-500);')
+    expect(popoverSource).toContain('animation: case-node-ai-pulse')
+    expect(popoverSource).not.toContain('<span>关联需求</span>')
   })
 
-  it('AI 优化与关联需求渲染各自的样式类', () => {
-    mountPopover()
-    expect(items()[0].classList.contains('case-node-popover__item--ai')).toBe(true)
-    expect(items()[1].classList.contains('case-node-popover__item--link')).toBe(true)
-  })
-
-  it('两个入口的悬浮提示均展示在下方', () => {
+  it('悬浮提示均展示在下方', () => {
     expect(popoverSource.match(/placement="bottom"/g) ?? []).toHaveLength(2)
     expect(popoverSource).not.toContain('placement="right"')
   })
 
-  it('默认挂载到 body，可经 to 改写为全屏容器', () => {
+  it('默认挂载到 body，可经 to 改写为全屏容器', async () => {
     expect(popoverSource).toContain('<teleport :to="to">')
-    expect(popoverSource).toContain("{ to: 'body' }")
+    expect(popoverSource).toContain("to: 'body',")
 
     const host = document.createElement('div')
     document.body.appendChild(host)
-    mountPopover({ to: host })
+    await mountPopover({ to: host })
     expect(host.querySelector('.case-node-popover')).not.toBeNull()
   })
 })
