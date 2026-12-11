@@ -149,12 +149,6 @@
   .mm-sep { width: 1px; height: 15px; background: var(--n-200); margin: 0 5px; flex-shrink: 0; }
   .type-btn.is-selected { background: var(--brand-50); color: var(--brand-600); font-weight: 500; }
   .type-btn.is-selected:hover { background: var(--brand-100); color: var(--brand-700); }
-  .priority-btn, .priority-btn:hover { color: var(--prio-color); }
-  .priority-btn.is-selected, .priority-btn.is-selected:hover { background: var(--prio-color); color: var(--n-0); }
-  .priority-btn--p0 { --prio-color: var(--priority-p0); }
-  .priority-btn--p1 { --prio-color: var(--priority-p1); }
-  .priority-btn--p2 { --prio-color: var(--priority-p2); }
-  .priority-btn--p3 { --prio-color: var(--priority-p3); }
   .tdot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
   .tdot--case { background: var(--node-case); }
   .tdot--precondition { background: var(--node-precondition); }
@@ -430,40 +424,51 @@
   .ctx__chip.is-selected { background: var(--brand-50); border-color: var(--brand-200); color: var(--brand-600); }
   .ctx__chip [data-icon] { display: inline-flex; }
   .ctx__chip [data-icon] svg { width: 12px; height: 12px; }
-  .ctx__chip--p0 { color: var(--priority-p0); }
-  .ctx__chip--p1 { color: var(--priority-p1); }
-  .ctx__chip--p2 { color: var(--priority-p2); }
-  .ctx__chip--p3 { color: var(--priority-p3); }
-  .ctx__chip--p0.is-selected { background: var(--st-danger-light); border-color: var(--st-danger-border); color: var(--st-danger-strong); }
-  .ctx__chip--p1.is-selected { background: var(--st-warning-light); border-color: var(--st-warning-border); color: var(--st-warning-strong); }
-  .ctx__chip--p2.is-selected { background: var(--brand-50); border-color: var(--brand-200); color: var(--brand-600); }
-  .ctx__chip--p3.is-selected { background: var(--st-neutral-light); border-color: var(--n-300); color: var(--n-700); }
 
   /* ===== 通用输入/确认弹窗（新建、重命名、删除、切换文档，对应 ElMessageBox） ===== */
   .msgbox { width: 420px; }
   .msgbox__msg { margin: 0 0 12px; font-size: var(--font-size-sm); color: var(--n-600); line-height: 1.7; }
   .msgbox__field { margin-top: 4px; }
 
-  /* ===== 用例节点悬浮窗：AI 优化与关联需求统一收拢于此（CaseNodeActionPopover） ===== */
+  /* ===== 用例节点工具栏：节点上方白底圆角浮条，AI 优化 / 关联需求 / 优先级 P0–P3 ===== */
   .case-node-popover {
-    position: fixed; z-index: 250;
-    display: flex; align-items: center; gap: 8px;
+    position: fixed; z-index: 270;
+    display: flex; align-items: center; gap: 2px;
+    padding: 4px;
+    background: var(--n-0);
+    border: 1px solid var(--n-200);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-lg);
   }
   .cnp-item {
-    display: inline-flex; align-items: center; gap: 6px;
-    height: 32px; padding: 0 8px;
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 28px; height: 28px; padding: 0;
     border: none; border-radius: var(--radius-md);
     background: transparent; font: inherit; font-size: var(--font-size-sm);
     cursor: pointer;
   }
-  .cnp-item [data-icon] svg { width: 14px; height: 14px; }
+  .cnp-item [data-icon] svg { width: 15px; height: 15px; }
   .cnp-item--ai {
     color: var(--st-success-strong);
     animation: cnp-ai-pulse 1.6s ease-in-out infinite;
   }
-  .cnp-item--ai:hover { color: var(--st-success); background: transparent; }
+  .cnp-item--ai:hover { color: var(--st-success); background: var(--n-50); }
   .cnp-item--link { color: var(--brand-500); }
-  .cnp-item--link:hover { color: var(--brand-600); background: transparent; }
+  .cnp-item--link:hover { color: var(--brand-600); background: var(--n-50); }
+  .cnp-sep { width: 1px; height: 16px; margin: 0 2px; background: var(--n-200); flex-shrink: 0; }
+  .cnp-prio {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 28px; height: 28px; padding: 0 4px;
+    border: none; border-radius: var(--radius-md);
+    background: transparent; font: inherit; font-size: var(--font-size-sm); font-weight: 500;
+    color: var(--prio-color); cursor: pointer;
+  }
+  .cnp-prio:hover { background: var(--n-50); }
+  .cnp-prio.is-selected, .cnp-prio.is-selected:hover { background: var(--prio-color); color: var(--n-0); }
+  .cnp-prio--p0 { --prio-color: var(--priority-p0); }
+  .cnp-prio--p1 { --prio-color: var(--priority-p1); }
+  .cnp-prio--p2 { --prio-color: var(--priority-p2); }
+  .cnp-prio--p3 { --prio-color: var(--priority-p3); }
   /* 呼吸动画提示 AI 入口可用（CaseNodeActionPopover 的 case-node-ai-pulse） */
   @keyframes cnp-ai-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
 
@@ -666,11 +671,6 @@
             <button class="mm-tool type-btn" type="button" data-type="step" title="标记为步骤" aria-pressed="false"><i class="tdot tdot--step" aria-hidden="true"></i>步骤</button>
             <button class="mm-tool type-btn" type="button" data-type="expected" title="标记为预期" aria-pressed="false"><i class="tdot tdot--expected" aria-hidden="true"></i>预期</button>
             <button class="mm-tool" type="button" data-mark="clear" title="取消标记，恢复普通节点" aria-label="清除标记"><span data-icon="circle-close" aria-hidden="true"></span></button>
-            <span class="mm-sep" aria-hidden="true"></span>
-            <button class="mm-tool priority-btn priority-btn--p0 is-selected" type="button" data-priority="P0" title="标记优先级 P0" aria-pressed="true">P0</button>
-            <button class="mm-tool priority-btn priority-btn--p1" type="button" data-priority="P1" title="标记优先级 P1" aria-pressed="false">P1</button>
-            <button class="mm-tool priority-btn priority-btn--p2" type="button" data-priority="P2" title="标记优先级 P2" aria-pressed="false">P2</button>
-            <button class="mm-tool priority-btn priority-btn--p3" type="button" data-priority="P3" title="标记优先级 P3" aria-pressed="false">P3</button>
             <!-- 覆盖雷达入口常驻最右，全屏与非全屏共用（CaseMindMap toolbar-ai-entry） -->
             <div class="mm-group mm-group--end">
               <button class="mm-tool" type="button" id="radarBtn" title="扫描需求测试用例覆盖率并补齐缺漏" aria-label="AI覆盖雷达"><span data-icon="ai" aria-hidden="true"></span></button>
@@ -818,7 +818,7 @@
   </div>
 </div>
 
-<!-- 需求条目选取器：节点悬浮窗 [关联需求] 与工具条 [AI覆盖雷达] 共用，均为单选（交互设计 52 §1.2） -->
+<!-- 需求条目选取器：用例节点工具栏 [关联需求] 与工具条 [AI覆盖雷达] 共用，均为单选（交互设计 52 §1.2） -->
 <div class="dialog-mask req-mask" id="reqMask" hidden>
   <div class="dialog" role="dialog" aria-labelledby="reqSelTitle">
     <div class="dialog__header">
@@ -852,10 +852,15 @@
   <div class="req-pop__body" id="reqPopBody"></div>
 </div>
 
-<!-- 用例节点悬浮窗：左键单击用例节点展开，AI 优化与关联需求收拢于此（CaseNodeActionPopover） -->
-<div class="case-node-popover" id="casePopover" hidden>
+<!-- 用例节点工具栏：左键单击用例节点在节点上方展开，AI 优化 / 关联需求 / 优先级 P0–P3 收拢于此（CaseNodeActionToolbar） -->
+<div class="case-node-popover" id="casePopover" role="toolbar" aria-label="用例节点工具栏" hidden>
   <button class="cnp-item cnp-item--ai" type="button" id="popAiBtn" title="对选中用例发起 AI 优化" aria-label="AI 优化"><span data-icon="ai" aria-hidden="true"></span></button>
-  <button class="cnp-item cnp-item--link" type="button" id="popLinkBtn" title="维护当前用例关联的需求"><span data-icon="link" aria-hidden="true"></span>关联需求</button>
+  <button class="cnp-item cnp-item--link" type="button" id="popLinkBtn" title="关联需求" aria-label="关联需求"><span data-icon="link" aria-hidden="true"></span></button>
+  <span class="cnp-sep" aria-hidden="true"></span>
+  <button class="cnp-prio cnp-prio--p0 is-selected" type="button" data-priority="P0" title="标记优先级 P0" aria-pressed="true">P0</button>
+  <button class="cnp-prio cnp-prio--p1" type="button" data-priority="P1" title="标记优先级 P1" aria-pressed="false">P1</button>
+  <button class="cnp-prio cnp-prio--p2" type="button" data-priority="P2" title="标记优先级 P2" aria-pressed="false">P2</button>
+  <button class="cnp-prio cnp-prio--p3" type="button" data-priority="P3" title="标记优先级 P3" aria-pressed="false">P3</button>
 </div>
 
 <!-- 快捷新增类型选择（选中节点右侧 CirclePlus 触发；下方固定新增普通同级节点） -->
@@ -903,13 +908,6 @@
     <button class="ctx__chip" type="button" data-type="step"><i class="tdot tdot--step" aria-hidden="true"></i>步骤</button>
     <button class="ctx__chip" type="button" data-type="expected"><i class="tdot tdot--expected" aria-hidden="true"></i>预期</button>
     <button class="ctx__chip" type="button" data-mark="clear" title="清除标记" aria-label="清除标记"><span data-icon="x-circle" aria-hidden="true"></span></button>
-  </div>
-  <div class="ctx__row" data-chiprow>
-    <span class="ctx__row-label">等级</span>
-    <button class="ctx__chip ctx__chip--p0 is-selected" type="button" data-priority="P0">P0</button>
-    <button class="ctx__chip ctx__chip--p1" type="button" data-priority="P1">P1</button>
-    <button class="ctx__chip ctx__chip--p2" type="button" data-priority="P2">P2</button>
-    <button class="ctx__chip ctx__chip--p3" type="button" data-priority="P3">P3</button>
   </div>
   <div class="ctx__sep"></div>
   <button class="ctx__item ctx__item--danger" type="button" data-op="delete-node"><span>删除节点</span><span class="ctx__kbd">Delete</span></button>
@@ -1019,7 +1017,7 @@
       clipboard: null,
       // 正在编辑文本的节点（input 态），Esc 取消 / 回车与失焦提交
       editing: null,
-      // 用例节点悬浮窗的目标节点与锚点（useCaseNodePopover）
+      // 用例节点工具栏的目标节点与锚点（useCaseNodePopover）
       popNode: null,
       // AI 优化弹窗状态：running → compare，rows 为当前节点的建议
       assist: null,
@@ -1665,7 +1663,8 @@
         el.classList.toggle('is-selected', on)
         if (el.hasAttribute('aria-pressed')) el.setAttribute('aria-pressed', String(on))
       })
-      document.querySelectorAll('#mmBar [data-priority], #ctxMenu [data-priority]').forEach(function (el) {
+      // 优先级只在用例节点工具栏展示，顶部工具条与右键菜单不再提供等级入口
+      document.querySelectorAll('#casePopover [data-priority]').forEach(function (el) {
         var on = el.getAttribute('data-priority') === S.nodePriority
         el.classList.toggle('is-selected', on)
         if (el.hasAttribute('aria-pressed')) el.setAttribute('aria-pressed', String(on))
@@ -1926,8 +1925,10 @@
         return
       }
       var prioEl = e.target.closest('[data-priority]')
-      if (prioEl && (prioEl.closest('#mmBar') || prioEl.closest('#ctxMenu'))) {
+      if (prioEl && prioEl.closest('#casePopover')) {
         markPriority(prioEl.getAttribute('data-priority'))
+        // 标记为轻量操作，完成后收起工具栏避免持续遮挡节点
+        closePopover()
         return
       }
       var clearEl = e.target.closest('[data-mark="clear"]')
@@ -2056,7 +2057,7 @@
       window.setTimeout(function () { suppressClick = false }, 0)
     })
 
-    /* ---------------- 用例节点悬浮窗（useCaseNodePopover） ---------------- */
+    /* ---------------- 用例节点工具栏（useCaseNodePopover） ---------------- */
     var pop = $('casePopover')
 
     function openPopover(li) {
@@ -2065,10 +2066,11 @@
       S.popNode = li
       var r = node.getBoundingClientRect()
       pop.hidden = false
-      // 贴节点渲染框下沿，越界时翻转到上方并做视口钳制
-      var left = Math.max(8, Math.min(r.left, window.innerWidth - pop.offsetWidth - 8))
-      var top = r.bottom + 4
-      if (top + pop.offsetHeight > window.innerHeight - 8) top = Math.max(8, r.top - pop.offsetHeight - 4)
+      // 工具栏优先居中置于节点上方，上方空间不足时翻转到下方并做视口钳制
+      var left = Math.max(8, Math.min(r.left + r.width / 2 - pop.offsetWidth / 2, window.innerWidth - pop.offsetWidth - 8))
+      var top = r.top - pop.offsetHeight - 8
+      if (top < 8) top = r.bottom + 8
+      top = Math.max(8, Math.min(top, window.innerHeight - pop.offsetHeight - 8))
       pop.style.left = left + 'px'
       pop.style.top = top + 'px'
     }
@@ -2092,7 +2094,7 @@
       if (!node) { closePopover(); return }
       var li = node.closest('li')
       selectLi(li)
-      // 仅用例节点展开悬浮窗，非用例节点收起（handleNodeClick 的 type=case 判定）
+      // 仅用例节点展开工具栏，非用例节点收起（handleNodeClick 的 type=case 判定）
       if (li.getAttribute('data-type') === 'case') openPopover(li)
       else closePopover()
     })
@@ -2795,7 +2797,7 @@
 
     /* ---------------- 事件绑定 ---------------- */
 
-    // 关联需求入口收拢于用例节点悬浮窗；打开选取器时收起悬浮窗
+    // 关联需求入口收拢于用例节点工具栏；打开选取器时收起工具栏
     $('popLinkBtn').addEventListener('click', function () { closePopover(); openReqSel('link') })
 
     $('reqSearch').addEventListener('click', searchReqList)
@@ -2856,7 +2858,7 @@
       closeReqPop()
     })
 
-    // 节点悬浮窗 AI 优化入口与工具栏覆盖雷达入口
+    // 用例节点工具栏 AI 优化入口与顶部工具条覆盖雷达入口
     $('popAiBtn').addEventListener('click', openAssist)
     $('radarBtn').addEventListener('click', radarClick)
 
@@ -2901,7 +2903,7 @@
 
     mm.addEventListener('contextmenu', function (e) {
       e.preventDefault()
-      // 右键菜单与节点悬浮窗互斥，避免两层浮叠在同一节点上
+      // 右键菜单与用例节点工具栏互斥，避免两层浮叠在同一节点上
       closePopover()
       // 右键节点时 core 先行选中该节点，菜单命令才作用在它身上
       var node = e.target.closest('.mm-node')
@@ -2912,7 +2914,7 @@
     })
 
     ctx.querySelectorAll('[data-chiprow]').forEach(function (row) {
-      // 类型/等级 chip 的选中标记由 renderMarks 统一维护，此处仅负责收起菜单
+      // 类型 chip 的选中标记由 renderMarks 统一维护，此处仅负责收起菜单
       row.addEventListener('click', function (e) {
         if (e.target.closest('.ctx__chip')) closeMenu()
       })
@@ -2930,7 +2932,7 @@
 
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') {
-        // 由内向外逐层关闭：编辑态 → 各类弹窗 → 明细气泡 → 需求选取器 → 悬浮窗 → 右键菜单与下拉
+        // 由内向外逐层关闭：编辑态 → 各类弹窗 → 明细气泡 → 需求选取器 → 节点工具栏 → 右键菜单与下拉
         if (S.editing) { e.preventDefault(); commitEdit(true); return }
         if (!dlgMask.hidden) { closeDialog(); return }
         if (!$('aiAssistMask').hidden) { closeAssist(); return }
