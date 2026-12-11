@@ -182,13 +182,6 @@ onMounted(() => {
             <el-icon><Search /></el-icon>查询
           </el-button>
           <el-button @click="handleReset">重置</el-button>
-          <TableColumnSetting
-            :columns="WORKSPACE_COLUMNS"
-            :visible-keys="visibleKeys"
-            @change="(key, visible) => setVisible(key, visible)"
-            @select-all="selectAll"
-            @reset="reset"
-          />
         </div>
         <span class="workspace-list__sort-note">按创建时间倒序</span>
       </div>
@@ -246,6 +239,19 @@ onMounted(() => {
             </template>
           </el-table-column>
           <el-table-column label="操作" width="110" fixed="right">
+            <template #header>
+              <div class="workspace-list__action-header">
+                <span>操作</span>
+                <TableColumnSetting
+                  icon-only
+                  :columns="WORKSPACE_COLUMNS"
+                  :visible-keys="visibleKeys"
+                  @change="(key, visible) => setVisible(key, visible)"
+                  @select-all="selectAll"
+                  @reset="reset"
+                />
+              </div>
+            </template>
             <template #default="{ row }">
               <el-button link type="primary" @click.stop="goDetail(row.id)">查看详情</el-button>
             </template>
@@ -328,6 +334,14 @@ onMounted(() => {
   align-items: center;
   gap: var(--space-md);
   flex-wrap: wrap;
+}
+
+.workspace-list__action-header {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-xs);
+  width: 100%;
 }
 
 .workspace-list__segment {

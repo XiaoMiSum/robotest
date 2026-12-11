@@ -267,13 +267,6 @@ onMounted(() => {
             <el-icon><Search /></el-icon>查询
           </el-button>
           <el-button @click="handleReset">重置</el-button>
-          <TableColumnSetting
-            :columns="USER_COLUMNS"
-            :visible-keys="visibleKeys"
-            @change="(key, visible) => setVisible(key, visible)"
-            @select-all="selectAll"
-            @reset="reset"
-          />
         </div>
         <span class="user-list__count">共 {{ total }} 个账号</span>
       </div>
@@ -336,6 +329,19 @@ onMounted(() => {
             </template>
           </el-table-column>
           <el-table-column label="操作" width="240" fixed="right">
+            <template #header>
+              <div class="user-list__action-header">
+                <span>操作</span>
+                <TableColumnSetting
+                  icon-only
+                  :columns="USER_COLUMNS"
+                  :visible-keys="visibleKeys"
+                  @change="(key, visible) => setVisible(key, visible)"
+                  @select-all="selectAll"
+                  @reset="reset"
+                />
+              </div>
+            </template>
             <template #default="{ row }">
               <el-button link type="primary" size="small" @click="goUserDetail(row.id)">
                 编辑
@@ -463,6 +469,14 @@ onMounted(() => {
   align-items: center;
   gap: var(--space-md);
   flex-wrap: wrap;
+}
+
+.user-list__action-header {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-xs);
+  width: 100%;
 }
 
 .user-list__count {

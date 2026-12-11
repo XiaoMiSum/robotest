@@ -13,4 +13,12 @@ describe('UserListPage 列表交互与反馈', () => {
     expect(pageSource).toContain('refresh-error')
     expect(pageSource).toContain('ElMessage.error')
   })
+
+  it('列设置入口位于操作列表头且仅显示图标', () => {
+    const settingIndex = pageSource.indexOf('<TableColumnSetting')
+    const actionsIndex = pageSource.indexOf('label="操作"')
+    expect(settingIndex).toBeGreaterThan(actionsIndex)
+    expect(pageSource).toContain('icon-only')
+    expect(pageSource).toContain('user-list__action-header')
+  })
 })

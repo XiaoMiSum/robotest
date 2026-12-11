@@ -19,4 +19,12 @@ describe('WorkspaceListPage 列表交互与反馈', () => {
     expect(pageSource).toContain('aria-label="空间状态"')
     expect(pageSource).toContain(':aria-pressed="query.status === opt.value"')
   })
+
+  it('列设置入口位于操作列表头且仅显示图标', () => {
+    const settingIndex = pageSource.indexOf('<TableColumnSetting')
+    const actionsIndex = pageSource.indexOf('label="操作"')
+    expect(settingIndex).toBeGreaterThan(actionsIndex)
+    expect(pageSource).toContain('icon-only')
+    expect(pageSource).toContain('workspace-list__action-header')
+  })
 })

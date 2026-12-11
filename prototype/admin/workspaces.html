@@ -52,15 +52,17 @@
 
   .toolbar__sort-note { font-size: var(--font-size-xs); color: var(--n-500); white-space: nowrap; }
 
-  /* 列设置浮层：对齐 TableColumnSetting 的 text 按钮 + 220px popover */
+  /* 列设置浮层：对齐 TableColumnSetting 的 220px popover */
   .col-setting { position: relative; }
-  .col-setting__trigger.btn--text { gap: 6px; }
   .col-setting__popover {
     position: absolute; top: calc(100% + 8px); left: 0; z-index: 60;
     width: 220px; padding: 12px;
     background: var(--n-0); border: 1px solid var(--n-200);
     border-radius: var(--radius-lg); box-shadow: var(--shadow-lg);
   }
+  /* 操作列表头 icon-only 列设置：浮层右对齐，避免溢出表格右边界 */
+  .col-setting__popover--right { left: auto; right: 0; }
+  .ws-table__action-header { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-xs); width: 100%; }
   .col-setting__title { font-size: var(--font-size-sm); color: var(--n-600); margin-bottom: var(--space-sm); }
   .col-setting__list { display: flex; flex-direction: column; gap: var(--space-xs); max-height: 320px; overflow-y: auto; }
   .col-setting__actions {
@@ -131,26 +133,6 @@
         <div class="input-wrap"><span data-icon="search"></span><input class="input" id="ws-keyword" placeholder="搜索空间名称" style="width:220px" autocomplete="off"></div>
         <button class="btn btn--primary" id="ws-search"><span data-icon="search"></span>查询</button>
         <button class="btn btn--default" id="ws-reset">重置</button>
-        <div class="col-setting" id="col-setting">
-          <button type="button" class="btn btn--text col-setting__trigger" id="col-setting-trigger" aria-label="列设置" aria-haspopup="true" aria-expanded="false" title="列设置"><span data-icon="settings"></span>列设置</button>
-          <!-- 操作列 pinned：强制展示且面板内禁用勾选，口径同 useTableColumns -->
-          <div class="col-setting__popover" id="col-setting-popover" hidden>
-            <div class="col-setting__title">显示列</div>
-            <div class="col-setting__list">
-              <span class="col-opt" data-col-key="name" role="checkbox" aria-checked="true"><span class="checkbox checkbox--on"></span>空间名称</span>
-              <span class="col-opt" data-col-key="description" role="checkbox" aria-checked="true"><span class="checkbox checkbox--on"></span>描述</span>
-              <span class="col-opt" data-col-key="status" role="checkbox" aria-checked="true"><span class="checkbox checkbox--on"></span>状态</span>
-              <span class="col-opt" data-col-key="members" role="checkbox" aria-checked="true"><span class="checkbox checkbox--on"></span>成员</span>
-              <span class="col-opt" data-col-key="projects" role="checkbox" aria-checked="true"><span class="checkbox checkbox--on"></span>项目</span>
-              <span class="col-opt" data-col-key="createdAt" role="checkbox" aria-checked="true"><span class="checkbox checkbox--on"></span>创建时间</span>
-              <span class="col-opt col-opt--pinned" data-col-key="actions" data-pinned="true" role="checkbox" aria-checked="true"><span class="checkbox checkbox--on checkbox--disabled"></span>操作</span>
-            </div>
-            <div class="col-setting__actions">
-              <button type="button" class="btn btn--link btn--sm" data-col-all disabled>全选</button>
-              <button type="button" class="btn btn--link btn--sm" data-col-reset>恢复默认</button>
-            </div>
-          </div>
-        </div>
       </div>
       <div class="toolbar__sort-note">按创建时间倒序</div>
     </div>
@@ -159,7 +141,32 @@
       <table class="table table--clickable" id="ws-table">
         <thead>
           <tr>
-            <th data-col="name" style="min-width:160px">空间名称</th><th data-col="description" style="min-width:200px">描述</th><th data-col="status" style="width:100px">状态</th><th data-col="members" style="width:80px">成员</th><th data-col="projects" style="width:80px">项目</th><th data-col="createdAt" style="width:170px">创建时间</th><th data-col="actions" style="width:110px">操作</th>
+            <th data-col="name" style="min-width:160px">空间名称</th><th data-col="description" style="min-width:200px">描述</th><th data-col="status" style="width:100px">状态</th><th data-col="members" style="width:80px">成员</th><th data-col="projects" style="width:80px">项目</th><th data-col="createdAt" style="width:170px">创建时间</th>
+            <th data-col="actions" style="width:110px">
+              <div class="ws-table__action-header">
+                <span>操作</span>
+                <div class="col-setting col-setting--icon" id="col-setting">
+                  <!-- TableColumnSetting：iconOnly，仅保留设置图标；操作列 pinned 口径同 useTableColumns -->
+                  <button type="button" class="btn btn--link btn--sm" id="col-setting-trigger" aria-label="列设置" aria-haspopup="true" aria-expanded="false" title="列设置" style="padding:0 2px"><span data-icon="settings"></span></button>
+                  <div class="col-setting__popover col-setting__popover--right" id="col-setting-popover" hidden>
+                    <div class="col-setting__title">显示列</div>
+                    <div class="col-setting__list">
+                      <span class="col-opt" data-col-key="name" role="checkbox" aria-checked="true"><span class="checkbox checkbox--on"></span>空间名称</span>
+                      <span class="col-opt" data-col-key="description" role="checkbox" aria-checked="true"><span class="checkbox checkbox--on"></span>描述</span>
+                      <span class="col-opt" data-col-key="status" role="checkbox" aria-checked="true"><span class="checkbox checkbox--on"></span>状态</span>
+                      <span class="col-opt" data-col-key="members" role="checkbox" aria-checked="true"><span class="checkbox checkbox--on"></span>成员</span>
+                      <span class="col-opt" data-col-key="projects" role="checkbox" aria-checked="true"><span class="checkbox checkbox--on"></span>项目</span>
+                      <span class="col-opt" data-col-key="createdAt" role="checkbox" aria-checked="true"><span class="checkbox checkbox--on"></span>创建时间</span>
+                      <span class="col-opt col-opt--pinned" data-col-key="actions" data-pinned="true" role="checkbox" aria-checked="true"><span class="checkbox checkbox--on checkbox--disabled"></span>操作</span>
+                    </div>
+                    <div class="col-setting__actions">
+                      <button type="button" class="btn btn--link btn--sm" data-col-all disabled>全选</button>
+                      <button type="button" class="btn btn--link btn--sm" data-col-reset>恢复默认</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </th>
           </tr>
         </thead>
         <tbody>

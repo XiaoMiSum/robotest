@@ -33,4 +33,12 @@ describe('FileListPage 交互边界（详设 9）', () => {
     expect(routerSource).toContain("permission: 'file:view'")
     expect(routerSource).toContain("icon: 'FolderOpened'")
   })
+
+  it('列设置入口位于操作列表头且仅显示图标', () => {
+    const settingIndex = pageSource.indexOf('<TableColumnSetting')
+    const actionsIndex = pageSource.indexOf('label="操作"')
+    expect(settingIndex).toBeGreaterThan(actionsIndex)
+    expect(pageSource).toContain('icon-only')
+    expect(pageSource).toContain('file-list__action-header')
+  })
 })
