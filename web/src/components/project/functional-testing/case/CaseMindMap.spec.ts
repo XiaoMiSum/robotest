@@ -90,21 +90,27 @@ describe('CaseMindMap · 脑图加载失败反馈（用例页 F4）', () => {
   })
 })
 
-describe('CaseMindMap · 用例节点悬浮窗（交互 04 §1.2）', () => {
-  it('单击用例节点弹出悬浮窗并关闭右键菜单', () => {
+describe('CaseMindMap · 用例节点工具栏（交互 04 §1.2）', () => {
+  it('单击用例节点在节点上方展开工具栏并关闭右键菜单', () => {
     expect(source).toContain('onNodeClick: handleNodeClick')
     expect(source).toContain('closeContextMenu()')
     expect(source).toContain("node.data.type !== 'case'")
     expect(source).toContain('caseNodePopover.open(nodeId')
+    expect(source).toContain('caseNodePopoverNodeHeight.value = box.height')
+    expect(source).toContain('x: Math.round(box.x + box.width / 2), y: Math.round(box.y)')
     expect(source).toContain('<CaseNodeActionPopover')
   })
 
-  it('悬浮窗复用同一任务入口与关联选取器，已关联仍可重新打开', () => {
+  it('工具栏复用例节点入口、回显优先级并在标记后收起', () => {
     expect(source).toContain('@ai-optimize="openOptimizeFromPopover"')
     expect(source).toContain('const nodeId = caseNodePopover.targetNodeId.value')
     expect(source).toContain('void launchOptimize(nodeId)')
     expect(source).toContain('@link-requirement="openRequirementFromPopover"')
     expect(source).toContain('void requirementLink.open()')
+    expect(source).toContain(':node-height="caseNodePopoverNodeHeight"')
+    expect(source).toContain('function markPriorityFromPopover(priority: string)')
+    expect(source).toContain('nodeOps.markPriority(priority)')
+    expect(source).toMatch(/\/\/ [^\n]+\n {2}caseNodePopover\.close\(\)/)
     expect(source).not.toContain('requirementLinked')
     expect(source).not.toContain('requirementDisabled')
     expect(source).not.toContain('如需修改请在顶部工具条操作')
@@ -130,7 +136,7 @@ describe('CaseMindMap · 编辑下拉节点操作', () => {
 
   it('节点操作在编辑下拉与全屏工具栏均按选中态置灰', () => {
     expect(source).toContain('const hasSelectedNode = computed(() => Boolean(selectedNodeId.value))')
-    expect(source.match(/:disabled="!hasSelectedNode"/g) ?? []).toHaveLength(14)
+    expect(source.match(/:disabled="!hasSelectedNode"/g) ?? []).toHaveLength(13)
   })
 
   it('类型标记按钮按选中态置灰', () => {
@@ -140,11 +146,13 @@ describe('CaseMindMap · 编辑下拉节点操作', () => {
     expect(source).toContain(':disabled="!hasSelectedNode" @click="nodeOps.clearMark"')
   })
 
-  it('优先级按钮按选中态置灰，右键等级组同步置灰', () => {
+  it('优先级已从顶部工具条与右键菜单迁移到节点工具栏', () => {
+    expect(source).not.toContain('priority-btn')
+    expect(source).not.toContain('menu-chip--')
+    expect(source).not.toContain('<span class="menu-chip-label">等级</span>')
     expect(source).not.toContain('hasSelectedCaseNode')
-    expect(source).toMatch(/:disabled="!hasSelectedNode"\s+@click="nodeOps\.markPriority\(p\)"/)
-    expect(source).toContain("'is-selected': nodeOps.selectedPriority.value === p, 'is-disabled': !hasSelectedNode")
-    expect(source).toContain('&.is-disabled { opacity: 0.45; cursor: not-allowed; pointer-events: none; }')
+    expect(source).toContain(':selected-priority="nodeOps.selectedPriority.value"')
+    expect(source).toContain('@mark-priority="markPriorityFromPopover"')
   })
 })
 
