@@ -77,6 +77,7 @@ interface QuickAddOption { type: CaseNodeType; label: string }
 const quickAddVisible = ref(false)
 const quickAddMode = ref<AddMode>('child')
 const quickAddChildAnchor = ref({ x: 0, y: 0 })
+const quickAddChildPlacement = ref<'left' | 'right'>('right')
 const quickAddSiblingAnchor = ref({ x: 0, y: 0 })
 const quickAddMenuAnchor = ref({ x: 0, y: 0 })
 const quickAddOptions = ref<QuickAddOption[]>([])
@@ -150,13 +151,24 @@ function sameAnchor(a: { x: number; y: number }, b: { x: number; y: number }): b
 
 function refreshQuickAddAnchor(): void {
   const node = selectedMinderNode() as unknown as { getRenderBox?: (rendererType?: string, refer?: string) => { x: number; y: number; width: number; height: number } } | null
+  const minder = getMinderTyped() as unknown as { getRoot?: () => { getRenderBox?: (rendererType?: string, refer?: string) => { x: number; y: number; width: number; height: number } } | null } | null
   if (!node?.getRenderBox) return
   const box = node.getRenderBox('TextRenderer', 'screen')
-  const nextChild = { x: Math.round(box.x + box.width + 8), y: Math.round(box.y + box.height / 2 - 10) }
+  const root = minder?.getRoot?.()
+  const rootBox = root?.getRenderBox?.('TextRenderer', 'screen')
+  const nodeCenterX = box.x + box.width / 2
+  const rootCenterX = rootBox ? rootBox.x + rootBox.width / 2 : nodeCenterX
+  const placeChildOnRight = nodeCenterX >= rootCenterX
+  const nextChild = placeChildOnRight
+    ? { x: Math.round(box.x + box.width + 8), y: Math.round(box.y + box.height / 2 - 10) }
+    : { x: Math.round(box.x - 28), y: Math.round(box.y + box.height / 2 - 10) }
   // 用例节点下方会显示 case 悬浮窗，向下错开避免重叠
   const siblingOffsetY = caseNodePopover.visible.value ? 44 : 8
   const nextSibling = { x: Math.round(box.x + box.width / 2 - 10), y: Math.round(box.y + box.height + siblingOffsetY) }
-  const nextMenu = { x: nextChild.x + 26, y: nextChild.y - 8 }
+  const nextMenu = placeChildOnRight
+    ? { x: nextChild.x + 26, y: nextChild.y - 8 }
+    : { x: nextChild.x - 140, y: nextChild.y - 8 }
+  quickAddChildPlacement.value = placeChildOnRight ? 'right' : 'left'
   if (!sameAnchor(quickAddChildAnchor.value, nextChild)) quickAddChildAnchor.value = nextChild
   if (!sameAnchor(quickAddSiblingAnchor.value, nextSibling)) quickAddSiblingAnchor.value = nextSibling
   if (!sameAnchor(quickAddMenuAnchor.value, nextMenu)) quickAddMenuAnchor.value = nextMenu
@@ -223,7 +235,6 @@ async function openQuickAddChild(): Promise<void> {
   refreshQuickAddAnchor()
   quickAddMode.value = 'child'
   quickAddOptions.value = opts
-  quickAddMenuAnchor.value = { x: quickAddChildAnchor.value.x + 26, y: quickAddChildAnchor.value.y - 8 }
   quickAddVisible.value = true
 }
 
@@ -684,9 +695,10 @@ const handleLayoutCommand = (command: unknown) => {
       <button
         v-if="canShowQuickAdd"
         class="quick-add-btn quick-add-btn--child"
+        :class="quickAddChildPlacement === 'right' ? 'is-right' : 'is-left'"
         :style="{ left: quickAddChildAnchor.x + 'px', top: quickAddChildAnchor.y + 'px' }"
         type="button"
-        title="新增下级节点"
+        :title="quickAddChildPlacement === 'right' ? '新增下级节点（右侧）' : '新增下级节点（左侧）'"
         aria-label="新增下级节点"
         @click.stop="openQuickAddChild"
       >
