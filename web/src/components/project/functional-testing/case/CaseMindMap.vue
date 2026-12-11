@@ -96,20 +96,14 @@ type QuickAddNode = {
 function hasCaseInLine(node: QuickAddNode): boolean {
   const root = getMinderTyped()?.getRoot() as unknown as QuickAddNode | null
   if (!root) return false
-  // 祖先链（根 -> 该节点，含自身）
+  // 仅祖先链（根 -> 该节点，含自身）限制：子节点分支已含用例不影响该节点新增用例
   let current: QuickAddNode | null = node
   while (current) {
     if (current.data.type === 'case') return true
     if (current === root) break
     current = current.parent ?? null
   }
-  // 子树（不含自身）
-  let found = false
-  node.getChildren().forEach((child) => {
-    if (found) return
-    child.traverse((n) => { if (n.data.type === 'case') found = true })
-  })
-  return found
+  return false
 }
 
 function quickAddChildOptions(node: QuickAddNode): QuickAddOption[] {
@@ -149,13 +143,36 @@ function sameAnchor(a: { x: number; y: number }, b: { x: number; y: number }): b
   return a.x === b.x && a.y === b.y
 }
 
+interface QuickAddBox {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+type QuickAddRenderable = {
+  getRenderBox?: (rendererType?: string, refer?: string) => QuickAddBox
+  getRenderer?: (type: string) => {
+    getRenderShape?: () => { getRenderBox?: (refer?: string) => QuickAddBox } | null
+  } | null
+}
+
+// 定位取节点边框盒：OutlineRenderer 的边框已含类型/优先级徽标；
+// getContentBox 会不对称地并入展开器等 outside 渲染器，导致下方按钮不居中、右侧按钮压住边框
+function quickAddBorderBox(node: QuickAddRenderable | null): QuickAddBox | null {
+  const outlineBox = node?.getRenderer?.('OutlineRenderer')?.getRenderShape?.()?.getRenderBox?.('screen')
+  if (outlineBox && outlineBox.width > 0 && outlineBox.height > 0) return outlineBox
+  // 新建节点尚未完成渲染时 contentBox 可能为空，交给后续 layoutapply 帧重算
+  const fallback = node?.getRenderBox?.(undefined, 'screen')
+  return fallback && fallback.width > 0 && fallback.height > 0 ? fallback : null
+}
+
 function refreshQuickAddAnchor(): void {
-  const node = selectedMinderNode() as unknown as { getRenderBox?: (rendererType?: string, refer?: string) => { x: number; y: number; width: number; height: number } } | null
-  const minder = getMinderTyped() as unknown as { getRoot?: () => { getRenderBox?: (rendererType?: string, refer?: string) => { x: number; y: number; width: number; height: number } } | null } | null
-  if (!node?.getRenderBox) return
-  const box = node.getRenderBox('TextRenderer', 'screen')
-  const root = minder?.getRoot?.()
-  const rootBox = root?.getRenderBox?.('TextRenderer', 'screen')
+  const node = selectedMinderNode() as unknown as QuickAddRenderable | null
+  const box = quickAddBorderBox(node)
+  if (!box) return
+  const root = getMinderTyped()?.getRoot() as unknown as QuickAddRenderable | null
+  const rootBox = quickAddBorderBox(root)
   const nodeCenterX = box.x + box.width / 2
   const rootCenterX = rootBox ? rootBox.x + rootBox.width / 2 : nodeCenterX
   const placeChildOnRight = nodeCenterX >= rootCenterX
@@ -164,7 +181,7 @@ function refreshQuickAddAnchor(): void {
     : { x: Math.round(box.x - 28), y: Math.round(box.y + box.height / 2 - 10) }
   // 用例节点下方会显示 case 悬浮窗，向下错开避免重叠
   const siblingOffsetY = caseNodePopover.visible.value ? 44 : 8
-  const nextSibling = { x: Math.round(box.x + box.width / 2 - 10), y: Math.round(box.y + box.height + siblingOffsetY) }
+  const nextSibling = { x: Math.round(box.x + (box.width - 20) / 2), y: Math.round(box.y + box.height + siblingOffsetY) }
   const nextMenu = placeChildOnRight
     ? { x: nextChild.x + 26, y: nextChild.y - 8 }
     : { x: nextChild.x - 140, y: nextChild.y - 8 }
@@ -214,8 +231,23 @@ watch(quickAddVisible, (v) => {
   else removeQuickAddListeners()
 })
 
+// 布局动画的 layoutapply 每帧会为每个节点各触发一次，用 rAF 合并为每帧一次重算
+let quickAddRefreshFrame = 0
+
+function scheduleQuickAddRefresh(): void {
+  if (quickAddRefreshFrame) return
+  quickAddRefreshFrame = window.requestAnimationFrame(() => {
+    quickAddRefreshFrame = 0
+    refreshQuickAddAnchor()
+  })
+}
+
 onBeforeUnmount(() => {
   window.removeEventListener('resize', refreshQuickAddAnchor)
+  if (quickAddRefreshFrame) {
+    window.cancelAnimationFrame(quickAddRefreshFrame)
+    quickAddRefreshFrame = 0
+  }
   unbindQuickAddAnchorSync()
   removeQuickAddListeners()
 })
@@ -229,7 +261,7 @@ async function openQuickAddChild(): Promise<void> {
   if (opts.length === 1 && opts[0].type === 'expected' && node.data.type === 'step') {
     nodeOps.addChildWithType('expected')
     await nextTick()
-    refreshQuickAddAnchor()
+    scheduleQuickAddRefresh()
     return
   }
   refreshQuickAddAnchor()
@@ -242,8 +274,7 @@ async function onQuickAddSibling(): Promise<void> {
   closeQuickAdd()
   nodeOps.addSiblingWithType('normal')
   await nextTick()
-  refreshQuickAddAnchor()
-  window.setTimeout(refreshQuickAddAnchor, 120)
+  scheduleQuickAddRefresh()
 }
 
 async function onQuickAddSelect(type: CaseNodeType): Promise<void> {
@@ -252,17 +283,14 @@ async function onQuickAddSelect(type: CaseNodeType): Promise<void> {
   }
   closeQuickAdd()
   await nextTick()
-  refreshQuickAddAnchor()
-  window.setTimeout(refreshQuickAddAnchor, 120)
+  scheduleQuickAddRefresh()
 }
 
 watch([selectedNodeId, selectedType], async () => {
   closeQuickAdd()
   bindQuickAddAnchorSync()
   await nextTick()
-  refreshQuickAddAnchor()
-  // 布局动画/异步排版时再补一次，避免初次定位偏移
-  window.setTimeout(refreshQuickAddAnchor, 120)
+  scheduleQuickAddRefresh()
 })
 
 function handleMinderViewChangeForQuickAdd(): void {
@@ -271,10 +299,11 @@ function handleMinderViewChangeForQuickAdd(): void {
     closeQuickAdd()
     return
   }
-  refreshQuickAddAnchor()
+  scheduleQuickAddRefresh()
 }
 
-const QUICK_ADD_SYNC_EVENTS = ['viewchange', 'viewchanged', 'layoutallfinish', 'selectionchange'] as const
+// layoutapply 覆盖布局动画逐帧变化，避免只用动画结束事件导致按钮在动画期间脱离节点
+const QUICK_ADD_SYNC_EVENTS = ['viewchange', 'viewchanged', 'layoutapply', 'layoutallfinish', 'selectionchange'] as const
 let quickAddAnchorBound = false
 
 function bindQuickAddAnchorSync(): void {
