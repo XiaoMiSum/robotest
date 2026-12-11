@@ -27,6 +27,26 @@
   .size-cell__hint { display: block; font-size: var(--font-size-2xs); color: var(--n-400); }
 
   .table-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; }
+
+  /* 列设置：操作列表头 icon-only，浮层右对齐避免溢出表格右边界 */
+  .col-setting { position: relative; }
+  .col-setting__popover {
+    position: absolute; top: calc(100% + 8px); right: 0; z-index: 60;
+    width: 220px; padding: 12px;
+    background: var(--n-0); border: 1px solid var(--n-200);
+    border-radius: var(--radius-lg); box-shadow: var(--shadow-lg);
+  }
+  .col-setting__title { font-size: var(--font-size-sm); color: var(--n-600); margin-bottom: var(--space-sm); }
+  .col-setting__list { display: flex; flex-direction: column; gap: var(--space-xs); max-height: 320px; overflow-y: auto; }
+  .col-setting__actions {
+    display: flex; justify-content: space-between;
+    margin-top: var(--space-sm); padding-top: var(--space-sm);
+    border-top: 1px solid var(--n-200);
+  }
+  .col-opt { display: flex; align-items: center; gap: 7px; font-size: var(--font-size-sm); color: var(--n-600); cursor: pointer; }
+  .col-opt:hover { color: var(--n-900); }
+  .col-opt--pinned { color: var(--n-400); cursor: default; }
+  .file-table__action-header { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-xs); width: 100%; }
   .btn--link-danger { color: var(--st-danger); }
   .btn--link-danger:hover { color: var(--st-danger-strong); background: var(--st-danger-light); }
 
@@ -84,7 +104,31 @@
             <th style="width:170px">类型</th>
             <th style="width:130px">上传者</th>
             <th style="width:170px">上传时间</th>
-            <th style="width:260px">操作</th>
+            <th style="width:260px">
+              <div class="file-table__action-header">
+                <span>操作</span>
+                <div class="col-setting" id="col-setting">
+                  <!-- TableColumnSetting：iconOnly，仅保留设置图标 -->
+                  <button type="button" class="btn btn--link btn--sm" id="col-setting-trigger" aria-label="列设置" aria-haspopup="true" aria-expanded="false" title="列设置" style="padding:0 2px"><span data-icon="settings"></span></button>
+                  <div class="col-setting__popover" id="col-setting-popover" hidden>
+                    <div class="col-setting__title">显示列</div>
+                    <div class="col-setting__list">
+                      <span class="col-opt" data-col-key="name" role="checkbox" aria-checked="true"><span class="checkbox checkbox--on"></span>文件名</span>
+                      <span class="col-opt" data-col-key="status" role="checkbox" aria-checked="true"><span class="checkbox checkbox--on"></span>状态</span>
+                      <span class="col-opt" data-col-key="size" role="checkbox" aria-checked="true"><span class="checkbox checkbox--on"></span>大小</span>
+                      <span class="col-opt" data-col-key="type" role="checkbox" aria-checked="true"><span class="checkbox checkbox--on"></span>类型</span>
+                      <span class="col-opt" data-col-key="uploader" role="checkbox" aria-checked="true"><span class="checkbox checkbox--on"></span>上传者</span>
+                      <span class="col-opt" data-col-key="uploadedAt" role="checkbox" aria-checked="true"><span class="checkbox checkbox--on"></span>上传时间</span>
+                      <span class="col-opt col-opt--pinned" data-col-key="actions" data-pinned="true" role="checkbox" aria-checked="true"><span class="checkbox checkbox--on checkbox--disabled"></span>操作</span>
+                    </div>
+                    <div class="col-setting__actions">
+                      <button type="button" class="btn btn--link btn--sm" data-col-all disabled>全选</button>
+                      <button type="button" class="btn btn--link btn--sm" data-col-reset>恢复默认</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </th>
           </tr>
         </thead>
         <tbody id="file-tbody">
@@ -362,6 +406,60 @@
     });
 
     applyFilters();
+
+    /* 列显隐：对齐 useTableColumns 的 pinned 强制展示与「全选/恢复默认均恢复全部列」口径 */
+    var fileColKeys = ['name', 'status', 'size', 'type', 'uploader', 'uploadedAt'];
+    var fileColState = {};
+    fileColKeys.forEach(function (key) { fileColState[key] = true; });
+    var colTrigger = byId('col-setting-trigger');
+    var colPopover = byId('col-setting-popover');
+
+    function setColPopover(open) {
+      colPopover.hidden = !open;
+      colTrigger.setAttribute('aria-expanded', String(open));
+    }
+
+    function syncColOpt(opt) {
+      var on = fileColState[opt.getAttribute('data-col-key')];
+      var box = opt.querySelector('.checkbox');
+      if (box) box.classList.toggle('checkbox--on', on);
+      opt.setAttribute('aria-checked', String(on));
+    }
+
+    function applyVisibleColumns() {
+      document.querySelectorAll('#file-table tr').forEach(function (row) {
+        fileColKeys.forEach(function (key, index) {
+          var cell = row.children[index];
+          if (cell) cell.hidden = fileColState[key] === false;
+        });
+      });
+      colPopover.querySelector('[data-col-all]').disabled =
+        fileColKeys.every(function (key) { return fileColState[key]; });
+    }
+
+    function setAllFileCols(value) {
+      fileColKeys.forEach(function (key) { fileColState[key] = value; });
+      colPopover.querySelectorAll('.col-opt').forEach(syncColOpt);
+      applyVisibleColumns();
+    }
+
+    document.addEventListener('click', function (e) {
+      if (e.target.closest('#col-setting-trigger')) {
+        setColPopover(colPopover.hidden);
+        return;
+      }
+      var opt = e.target.closest('.col-opt:not(.col-opt--pinned)');
+      if (opt) {
+        var key = opt.getAttribute('data-col-key');
+        fileColState[key] = !fileColState[key];
+        syncColOpt(opt);
+        applyVisibleColumns();
+        return;
+      }
+      if (e.target.closest('[data-col-all]')) { setAllFileCols(true); return; }
+      if (e.target.closest('[data-col-reset]')) { setAllFileCols(true); return; }
+      if (!e.target.closest('#col-setting')) setColPopover(false);
+    });
   })();
 </script>
 </body>

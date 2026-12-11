@@ -162,13 +162,6 @@ onMounted(() => {
             <el-icon><Search /></el-icon>查询
           </el-button>
           <el-button @click="handleReset">重置</el-button>
-          <TableColumnSetting
-            :columns="FILE_COLUMNS"
-            :visible-keys="visibleKeys"
-            @change="(key, visible) => setVisible(key, visible)"
-            @select-all="selectAll"
-            @reset="reset"
-          />
         </div>
         <span class="file-list__count">共 {{ total }} 个文件</span>
       </div>
@@ -211,6 +204,19 @@ onMounted(() => {
             </template>
           </el-table-column>
           <el-table-column label="操作" width="230" fixed="right">
+            <template #header>
+              <div class="file-list__action-header">
+                <span>操作</span>
+                <TableColumnSetting
+                  icon-only
+                  :columns="FILE_COLUMNS"
+                  :visible-keys="visibleKeys"
+                  @change="(key, visible) => setVisible(key, visible)"
+                  @select-all="selectAll"
+                  @reset="reset"
+                />
+              </div>
+            </template>
             <template #default="{ row }">
               <el-button link type="primary" @click="handleDownload(row as FileItem)">下载</el-button>
               <el-button link type="primary" @click="handleCopyLink(row as FileItem)">复制链接</el-button>
@@ -291,6 +297,14 @@ onMounted(() => {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.file-list__action-header {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  width: 100%;
 }
 
 .file-list__feedback {

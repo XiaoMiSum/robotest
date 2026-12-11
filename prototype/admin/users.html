@@ -40,6 +40,9 @@
     background: var(--n-0); border: 1px solid var(--n-200);
     border-radius: var(--radius-lg); box-shadow: var(--shadow-lg);
   }
+  /* 操作列表头 icon-only 列设置：浮层右对齐，避免溢出表格右边界 */
+  .col-setting__popover--right { left: auto; right: 0; }
+  .user-table__action-header { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-xs); width: 100%; }
   .col-setting__title { font-size: var(--font-size-sm); color: var(--n-600); margin-bottom: var(--space-sm); }
   .col-setting__list { display: flex; flex-direction: column; gap: var(--space-xs); max-height: 320px; overflow-y: auto; }
   .col-setting__actions {
@@ -145,26 +148,6 @@
         <select class="select" id="role-filter" style="width:160px"><option value="">角色</option><option value="r1">系统管理员</option><option value="r2">空间管理员</option><option value="r3">测试工程师</option><option value="r4">只读成员</option></select>
         <button class="btn btn--primary" type="button" data-apply-filters><span data-icon="search"></span>查询</button>
         <button class="btn btn--default" type="button" data-reset-filters>重置</button>
-        <div class="col-setting" id="col-setting">
-          <!-- TableColumnSetting：非 iconOnly，el-button text + Setting icon + 文案 -->
-          <button type="button" class="btn btn--text" id="col-setting-trigger" aria-label="列设置" aria-haspopup="true" aria-expanded="false" title="列设置"><span data-icon="settings"></span>列设置</button>
-          <div class="col-setting__popover" id="col-setting-popover" hidden>
-            <div class="col-setting__title">显示列</div>
-            <div class="col-setting__list">
-              <span class="col-opt col-opt--pinned" data-col-key="selection" data-pinned="true" role="checkbox" aria-checked="true"><span class="checkbox checkbox--on checkbox--disabled"></span>选择</span>
-              <span class="col-opt" data-col-key="user" role="checkbox" aria-checked="true"><span class="checkbox checkbox--on"></span>用户</span>
-              <span class="col-opt" data-col-key="email" role="checkbox" aria-checked="true"><span class="checkbox checkbox--on"></span>邮箱</span>
-              <span class="col-opt" data-col-key="status" role="checkbox" aria-checked="true"><span class="checkbox checkbox--on"></span>状态</span>
-              <span class="col-opt" data-col-key="role" role="checkbox" aria-checked="true"><span class="checkbox checkbox--on"></span>系统角色</span>
-              <span class="col-opt" data-col-key="createdAt" role="checkbox" aria-checked="true"><span class="checkbox checkbox--on"></span>创建时间</span>
-              <span class="col-opt col-opt--pinned" data-col-key="actions" data-pinned="true" role="checkbox" aria-checked="true"><span class="checkbox checkbox--on checkbox--disabled"></span>操作</span>
-            </div>
-            <div class="col-setting__actions">
-              <button type="button" class="btn btn--link btn--sm" data-col-all disabled>全选</button>
-              <button type="button" class="btn btn--link btn--sm" data-col-reset>恢复默认</button>
-            </div>
-          </div>
-        </div>
       </div>
       <div class="toolbar__count" id="toolbar-count">共 128 个账号</div>
     </div>
@@ -206,7 +189,31 @@
             <th data-col="status" style="width:100px">状态</th>
             <th data-col="role" style="min-width:170px">系统角色</th>
             <th data-col="createdAt" style="width:170px">创建时间</th>
-            <th data-col="actions" style="width:240px">操作</th>
+            <th data-col="actions" style="width:240px">
+              <div class="user-table__action-header">
+                <span>操作</span>
+                <div class="col-setting col-setting--icon" id="col-setting">
+                  <!-- TableColumnSetting：iconOnly，仅保留设置图标 -->
+                  <button type="button" class="btn btn--link btn--sm" id="col-setting-trigger" aria-label="列设置" aria-haspopup="true" aria-expanded="false" title="列设置" style="padding:0 2px"><span data-icon="settings"></span></button>
+                  <div class="col-setting__popover col-setting__popover--right" id="col-setting-popover" hidden>
+                    <div class="col-setting__title">显示列</div>
+                    <div class="col-setting__list">
+                      <span class="col-opt col-opt--pinned" data-col-key="selection" data-pinned="true" role="checkbox" aria-checked="true"><span class="checkbox checkbox--on checkbox--disabled"></span>选择</span>
+                      <span class="col-opt" data-col-key="user" role="checkbox" aria-checked="true"><span class="checkbox checkbox--on"></span>用户</span>
+                      <span class="col-opt" data-col-key="email" role="checkbox" aria-checked="true"><span class="checkbox checkbox--on"></span>邮箱</span>
+                      <span class="col-opt" data-col-key="status" role="checkbox" aria-checked="true"><span class="checkbox checkbox--on"></span>状态</span>
+                      <span class="col-opt" data-col-key="role" role="checkbox" aria-checked="true"><span class="checkbox checkbox--on"></span>系统角色</span>
+                      <span class="col-opt" data-col-key="createdAt" role="checkbox" aria-checked="true"><span class="checkbox checkbox--on"></span>创建时间</span>
+                      <span class="col-opt col-opt--pinned" data-col-key="actions" data-pinned="true" role="checkbox" aria-checked="true"><span class="checkbox checkbox--on checkbox--disabled"></span>操作</span>
+                    </div>
+                    <div class="col-setting__actions">
+                      <button type="button" class="btn btn--link btn--sm" data-col-all disabled>全选</button>
+                      <button type="button" class="btn btn--link btn--sm" data-col-reset>恢复默认</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </th>
           </tr>
         </thead>
         <tbody id="user-tbody">
