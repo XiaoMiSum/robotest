@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import { useNavStore } from '@/stores/nav'
 import { isDesktopClient } from '@/utils/clientForm'
 import ChangePasswordDialog from '@/components/common/ChangePasswordDialog.vue'
 import AiAssistantEntry from '@/components/ai/assistant/AiAssistantEntry.vue'
 import AiTaskIndicator from '@/components/ai/AiTaskIndicator.vue'
+import { fetchMyWorkspaces, fetchProjects, setActiveWorkspacePreference } from '@/services/workspace'
+import type { Project, WorkspaceItem } from '@/types'
 
 const router = useRouter()
 const route = useRoute()
@@ -21,41 +24,139 @@ const activeDynamicMenu = computed(() => {
   return match?.path ?? ''
 })
 
-const showMyProject = computed(() => navStore.isProjectMode && authStore.hasPermission('project:view'))
-const showWorkspaceManage = computed(() => (navStore.isWorkspaceMode || navStore.isProjectMode) && authStore.hasWorkspaceAccess)
+const showWorkspaceManage = computed(
+  () => (navStore.isWorkspaceMode || navStore.isProjectMode) && authStore.hasWorkspaceAccess,
+)
 const showSystemAdmin = computed(() => authStore.hasSystemPermission)
 
-// 项目 tag 仅 project 模式显示：workspace 模式（项目列表页）下 activeProjectName 可能是上次进入的残留
-const showProjectTag = computed(() => navStore.isProjectMode && Boolean(authStore.activeProjectName))
-
-// 侧边栏布局页面需内容区 padding 归零，侧边栏才能贴边通高（功能测试 / 接口测试）。
-// 需求列表已并入功能测试侧栏，随功能测试壳层路径一并覆盖；详情与新建是壳层外的过程页，不归零内边距
 const isFullHeightPage = computed(
   () =>
     route.path.startsWith('/workspace/projects/functional-testing') ||
     route.path.startsWith('/workspace/projects/api-testing'),
 )
 
+const wsPopoverVisible = ref(false)
+const projectPopoverVisible = ref(false)
+const wsKeyword = ref('')
+const projectKeyword = ref('')
+const workspaces = ref<WorkspaceItem[]>([])
+const projects = ref<Project[]>([])
+const wsLoading = ref(false)
+const projectLoading = ref(false)
+const switchingWorkspaceId = ref<string | null>(null)
+const switchingProjectId = ref<string | null>(null)
+
+const filteredWorkspaces = computed(() => {
+  const q = wsKeyword.value.trim().toLowerCase()
+  if (!q) return workspaces.value
+  return workspaces.value.filter((item) => item.name.toLowerCase().includes(q))
+})
+
+const filteredProjects = computed(() => {
+  const q = projectKeyword.value.trim().toLowerCase()
+  const list = projects.value.filter((item) => item.status === 'active')
+  if (!q) return list
+  return list.filter((item) => item.name.toLowerCase().includes(q))
+})
+
+async function loadWorkspaces(): Promise<void> {
+  if (wsLoading.value) return
+  wsLoading.value = true
+  try {
+    const page = await fetchMyWorkspaces({ pageNo: 1, pageSize: 50, scope: 'all' })
+    workspaces.value = (page.list ?? []).filter((item) => item.status !== 'archived')
+  } catch {
+    workspaces.value = []
+    ElMessage.error('加载工作空间失败')
+  } finally {
+    wsLoading.value = false
+  }
+}
+
+async function loadProjects(): Promise<void> {
+  if (!authStore.activeWorkspaceId || projectLoading.value) return
+  projectLoading.value = true
+  try {
+    const page = await fetchProjects({ pageNo: 1, pageSize: 100, status: 'active' })
+    projects.value = page.list ?? []
+  } catch {
+    projects.value = []
+    ElMessage.error('加载项目失败')
+  } finally {
+    projectLoading.value = false
+  }
+}
+
+watch(wsPopoverVisible, (visible) => {
+  if (visible) {
+    wsKeyword.value = ''
+    void loadWorkspaces()
+  }
+})
+
+watch(projectPopoverVisible, (visible) => {
+  if (visible) {
+    projectKeyword.value = ''
+    void loadProjects()
+  }
+})
+
+async function selectWorkspace(workspace: WorkspaceItem): Promise<void> {
+  if (switchingWorkspaceId.value) return
+  if (workspace.status === 'archived') return
+  if (workspace.id === authStore.activeWorkspaceId) {
+    wsPopoverVisible.value = false
+    return
+  }
+  switchingWorkspaceId.value = workspace.id
+  try {
+    await setActiveWorkspacePreference(workspace.id)
+    authStore.setActiveWorkspace({
+      id: workspace.id,
+      name: workspace.name,
+      workspaceRole: workspace.workspaceRole,
+    })
+    wsPopoverVisible.value = false
+    if (workspace.defaultProjectId) {
+      authStore.setActiveProject(workspace.defaultProjectId, workspace.defaultProjectName)
+      await router.push({ name: 'ProjectDashboard' })
+    } else {
+      authStore.setActiveProject(null)
+      await router.push({ name: 'WorkspaceProjects' })
+    }
+  } catch {
+    ElMessage.error('切换工作空间失败')
+  } finally {
+    switchingWorkspaceId.value = null
+  }
+}
+
+async function selectProject(project: Project): Promise<void> {
+  if (switchingProjectId.value || project.status !== 'active') return
+  if (project.id === authStore.activeProjectId) {
+    projectPopoverVisible.value = false
+    return
+  }
+  switchingProjectId.value = project.id
+  try {
+    authStore.setActiveProject(project.id, project.name)
+    projectPopoverVisible.value = false
+    await router.push({ name: 'ProjectDashboard' })
+  } finally {
+    switchingProjectId.value = null
+  }
+}
+
 function handleDynamicMenuClick(path: string) {
   router.push(path)
 }
 
 function goHome() {
-  // 管理端由 AdminLayout 承载，业务布局内模式只可能是 project / 其他（Logo 回当前上下文首页）
   if (navStore.isProjectMode) {
     router.push({ name: 'ProjectDashboard' })
   } else {
     router.push({ name: 'Workspaces' })
   }
-}
-
-function goMyProjects() {
-  router.push({ name: 'WorkspaceProjects' })
-}
-
-// 我的空间固定回空间列表；goHome 是 logo 的"回当前上下文首页"语义，两者不可复用
-function goMyWorkspaces() {
-  router.push({ name: 'Workspaces' })
 }
 
 function goWorkspaceManage() {
@@ -67,6 +168,16 @@ function goWorkspaceManage() {
 
 function goSystemAdmin() {
   router.push({ name: 'AdminDashboard' })
+}
+
+function goWorkspaceList() {
+  wsPopoverVisible.value = false
+  router.push({ name: 'Workspaces' })
+}
+
+function goProjectList() {
+  projectPopoverVisible.value = false
+  router.push({ name: 'WorkspaceProjects' })
 }
 
 async function handleLogout() {
@@ -95,17 +206,138 @@ function handleUserCommand(cmd: string) {
         <span class="top-nav__logo-text">RoboTest</span>
       </div>
 
-      <!-- 当前上下文名称（视觉设计 8.2：空间=品牌浅底胶囊 / 项目=中性胶囊）：空间名 + 项目名 -->
-      <div class="top-nav__context-tags">
-        <span v-if="authStore.activeWorkspace?.name" class="top-nav__context-tag top-nav__context-tag--brand">
-          {{ authStore.activeWorkspace.name }}
-        </span>
-        <span v-if="showProjectTag" class="top-nav__context-tag top-nav__context-tag--neutral">
-          {{ authStore.activeProjectName }}
-        </span>
+      <div class="top-nav__divider" />
+
+      <div class="top-nav__context" aria-label="上下文切换">
+        <template v-if="!authStore.activeWorkspace?.name">
+          <el-popover
+            v-model:visible="wsPopoverVisible"
+            placement="bottom-start"
+            :width="300"
+            trigger="click"
+            popper-class="ctx-popover"
+          >
+            <template #reference>
+              <button type="button" class="ctx-trigger ctx-trigger--cta">
+                <el-icon><FolderOpened /></el-icon>
+                <span>选择工作空间</span>
+                <el-icon class="ctx-trigger__chev"><ArrowDown /></el-icon>
+              </button>
+            </template>
+            <div class="ctx-panel">
+              <el-input v-model="wsKeyword" size="small" placeholder="搜索工作空间" clearable />
+              <div class="ctx-panel__group">可进入的空间</div>
+              <div v-loading="wsLoading" class="ctx-panel__list">
+                <button
+                  v-for="item in filteredWorkspaces"
+                  :key="item.id"
+                  type="button"
+                  class="ctx-item"
+                  @click="selectWorkspace(item)"
+                >
+                  <el-icon class="ctx-item__icon"><OfficeBuilding /></el-icon>
+                  <span class="ctx-item__name">{{ item.name }}</span>
+                </button>
+                <div v-if="!wsLoading && !filteredWorkspaces.length" class="ctx-panel__empty">暂无可用空间</div>
+              </div>
+              <div class="ctx-panel__footer">
+                <button type="button" class="ctx-panel__footer-link" @click="goWorkspaceList">
+                  <el-icon><FolderOpened /></el-icon><span>查看全部空间</span>
+                </button>
+              </div>
+            </div>
+          </el-popover>
+        </template>
+
+        <template v-else>
+          <el-popover
+            v-model:visible="wsPopoverVisible"
+            placement="bottom-start"
+            :width="300"
+            trigger="click"
+            popper-class="ctx-popover"
+          >
+            <template #reference>
+              <button type="button" class="ctx-trigger">
+                <span class="ctx-trigger__kind">空间</span>
+                <span class="ctx-trigger__label">{{ authStore.activeWorkspace?.name }}</span>
+                <el-icon class="ctx-trigger__chev"><ArrowDown /></el-icon>
+              </button>
+            </template>
+            <div class="ctx-panel">
+              <el-input v-model="wsKeyword" size="small" placeholder="搜索工作空间" clearable />
+              <div class="ctx-panel__group">我参与的空间</div>
+              <div v-loading="wsLoading" class="ctx-panel__list">
+                <button
+                  v-for="item in filteredWorkspaces"
+                  :key="item.id"
+                  type="button"
+                  class="ctx-item"
+                  :class="{ 'is-current': item.id === authStore.activeWorkspaceId }"
+                  :disabled="switchingWorkspaceId === item.id"
+                  @click="selectWorkspace(item)"
+                >
+                  <el-icon class="ctx-item__icon"><OfficeBuilding /></el-icon>
+                  <span class="ctx-item__name">{{ item.name }}</span>
+                  <el-icon v-if="item.id === authStore.activeWorkspaceId" class="ctx-item__check"><Check /></el-icon>
+                </button>
+                <div v-if="!wsLoading && !filteredWorkspaces.length" class="ctx-panel__empty">无匹配空间</div>
+              </div>
+              <div class="ctx-panel__footer">
+                <button type="button" class="ctx-panel__footer-link" @click="goWorkspaceList">
+                  <el-icon><FolderOpened /></el-icon><span>查看全部空间</span>
+                </button>
+              </div>
+            </div>
+          </el-popover>
+
+          <template v-if="navStore.isProjectMode">
+            <span class="ctx-sep">/</span>
+            <el-popover
+              v-model:visible="projectPopoverVisible"
+              placement="bottom-start"
+              :width="300"
+              trigger="click"
+              popper-class="ctx-popover"
+            >
+              <template #reference>
+                <button type="button" class="ctx-trigger">
+                  <span class="ctx-trigger__kind">项目</span>
+                  <span class="ctx-trigger__label">{{ authStore.activeProjectName || '选择项目' }}</span>
+                  <el-icon class="ctx-trigger__chev"><ArrowDown /></el-icon>
+                </button>
+              </template>
+              <div class="ctx-panel">
+                <el-input v-model="projectKeyword" size="small" placeholder="搜索项目" clearable />
+                <div class="ctx-panel__group">当前空间下的项目</div>
+                <div v-loading="projectLoading" class="ctx-panel__list">
+                  <button
+                    v-for="item in filteredProjects"
+                    :key="item.id"
+                    type="button"
+                    class="ctx-item"
+                    :class="{ 'is-current': item.id === authStore.activeProjectId }"
+                    :disabled="switchingProjectId === item.id"
+                    @click="selectProject(item)"
+                  >
+                    <el-icon class="ctx-item__icon"><Folder /></el-icon>
+                    <span class="ctx-item__name">{{ item.name }}</span>
+                    <el-icon v-if="item.id === authStore.activeProjectId" class="ctx-item__check"><Check /></el-icon>
+                  </button>
+                  <div v-if="!projectLoading && !filteredProjects.length" class="ctx-panel__empty">无匹配项目</div>
+                </div>
+                <div class="ctx-panel__footer">
+                  <button type="button" class="ctx-panel__footer-link" @click="goProjectList">
+                    <el-icon><Menu /></el-icon><span>查看项目列表</span>
+                  </button>
+                </div>
+              </div>
+            </el-popover>
+          </template>
+        </template>
       </div>
 
-      <nav class="top-nav__dynamic-menu">
+      <nav class="top-nav__dynamic-menu" aria-label="主导航">
         <template v-if="navStore.dynamicMenuItems.length">
           <div
             v-for="item in navStore.dynamicMenuItems"
@@ -118,36 +350,22 @@ function handleUserCommand(cmd: string) {
             <span>{{ item.label }}</span>
           </div>
         </template>
-        <span v-else class="top-nav__menu-hint">请选择一个工作空间</span>
       </nav>
 
       <div class="top-nav__icons">
-        <div v-if="authStore.hasWorkspace" class="top-nav__icon-btn" @click="goMyWorkspaces">
-          <el-icon><FolderOpened /></el-icon>
-          <span>我的空间</span>
-        </div>
-
-        <div v-if="showMyProject" class="top-nav__icon-btn top-nav__icon-btn--active" @click="goMyProjects">
-          <el-icon><Folder /></el-icon>
-          <span>我的项目</span>
-        </div>
-
-        <div v-if="showWorkspaceManage" class="top-nav__icon-btn" @click="goWorkspaceManage">
-          <el-icon><Setting /></el-icon>
-          <span>空间管理</span>
-        </div>
-
-        <div
-          v-if="showSystemAdmin"
-          class="top-nav__icon-btn"
-          @click="goSystemAdmin"
-        >
-          <el-icon><Monitor /></el-icon>
-          <span>系统管理</span>
-        </div>
-
-        <!-- 顶栏 AI 任务指示器（交互 07 §1）：项目模式显隐，进行中任务数角标 -->
         <AiTaskIndicator />
+
+        <el-tooltip v-if="showWorkspaceManage" content="空间管理" placement="bottom" :show-after="300">
+          <button type="button" class="top-nav__icon-btn top-nav__icon-btn--icon-only" aria-label="空间管理" @click="goWorkspaceManage">
+            <el-icon><Grid /></el-icon>
+          </button>
+        </el-tooltip>
+
+        <el-tooltip v-if="showSystemAdmin" content="系统管理" placement="bottom" :show-after="300">
+          <button type="button" class="top-nav__icon-btn top-nav__icon-btn--icon-only" aria-label="系统管理" @click="goSystemAdmin">
+            <el-icon><Setting /></el-icon>
+          </button>
+        </el-tooltip>
 
         <el-divider direction="vertical" />
 
@@ -157,11 +375,12 @@ function handleUserCommand(cmd: string) {
               {{ authStore.avatarChar }}
             </el-avatar>
             <span class="top-nav__username">{{ authStore.displayName }}</span>
+            <el-icon class="top-nav__user-arrow"><ArrowDown /></el-icon>
           </div>
           <template #dropdown>
             <el-dropdown-menu>
               <el-dropdown-item command="settings">
-                <el-icon><Setting /></el-icon>个人设置
+                <el-icon><User /></el-icon>个人设置
               </el-dropdown-item>
               <el-dropdown-item command="change-password">
                 <el-icon><Lock /></el-icon>修改密码
@@ -215,7 +434,7 @@ function handleUserCommand(cmd: string) {
   align-items: center;
   gap: 8px;
   cursor: pointer;
-  margin-right: 12px;
+  margin-right: 4px;
   flex-shrink: 0;
 }
 
@@ -239,32 +458,178 @@ function handleUserCommand(cmd: string) {
   letter-spacing: -0.01em;
 }
 
-.top-nav__context-tags {
+.top-nav__divider {
+  width: 1px;
+  height: 18px;
+  background: var(--color-neutral-200);
+  flex-shrink: 0;
+  margin: 0 4px;
+}
+
+.top-nav__context {
   display: flex;
   align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.ctx-trigger {
+  display: inline-flex;
+  align-items: center;
   gap: 6px;
-  margin-right: 8px;
+  max-width: 220px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--color-neutral-800);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+  white-space: nowrap;
+  font-family: inherit;
+
+  &:hover {
+    background: var(--shell-item-hover);
+    color: var(--shell-text-strong);
+  }
+
+  &--cta {
+    border: 1px dashed var(--color-primary-300);
+    background: var(--color-primary-50);
+    color: var(--color-primary-600);
+    font-weight: 500;
+  }
+
+  &--cta:hover {
+    background: #e8f1ff;
+    border-color: var(--color-primary-400);
+  }
+}
+
+.ctx-trigger__kind {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--color-neutral-400);
+  margin-right: 2px;
   flex-shrink: 0;
 }
 
-.top-nav__context-tag {
-  font-size: 10px;
-  letter-spacing: 0.04em;
-  padding: 2px 8px;
-  border-radius: 999px;
-  white-space: nowrap;
-  border: 1px solid transparent;
+.ctx-trigger__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
-  &--brand {
-    background: var(--color-primary-50);
-    color: var(--color-primary-700);
-    border-color: var(--color-primary-100);
+.ctx-trigger__chev {
+  font-size: 12px;
+  color: var(--color-neutral-400);
+  flex-shrink: 0;
+}
+
+.ctx-sep {
+  color: var(--color-neutral-300);
+  font-size: 14px;
+  padding: 0 2px;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.ctx-panel__group {
+  padding: 10px 4px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-neutral-400);
+}
+
+.ctx-panel__list {
+  max-height: 280px;
+  overflow: auto;
+  margin-top: 6px;
+}
+
+.ctx-panel__empty {
+  padding: 16px 8px;
+  font-size: 12px;
+  color: var(--color-neutral-400);
+  text-align: center;
+}
+
+.ctx-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+  color: var(--color-neutral-700);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+  text-align: left;
+  font-family: inherit;
+
+  &:hover {
+    background: var(--color-neutral-50);
+    color: var(--shell-text-strong);
   }
 
-  &--neutral {
-    background: var(--color-neutral-100);
-    color: var(--color-neutral-600);
-    border-color: var(--color-neutral-200);
+  &.is-current {
+    background: var(--color-primary-50);
+    color: var(--color-primary-700);
+    font-weight: 500;
+  }
+
+  &:disabled {
+    opacity: 0.7;
+    cursor: default;
+  }
+}
+
+.ctx-item__icon {
+  color: var(--color-neutral-400);
+  flex-shrink: 0;
+}
+
+.ctx-item.is-current .ctx-item__icon,
+.ctx-item__check {
+  color: var(--color-primary-500);
+}
+
+.ctx-item__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ctx-panel__footer {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--color-neutral-100);
+}
+
+.ctx-panel__footer-link {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+  color: var(--color-neutral-600);
+  cursor: pointer;
+  font-family: inherit;
+
+  &:hover {
+    background: var(--color-neutral-50);
+    color: var(--shell-text-strong);
   }
 }
 
@@ -274,13 +639,21 @@ function handleUserCommand(cmd: string) {
   gap: 2px;
   flex: 1;
   min-width: 0;
+  margin-left: 10px;
+  overflow-x: auto;
+  overflow-y: hidden;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 .top-nav__menu-item {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 6px 14px;
+  gap: 6px;
+  padding: 8px 12px;
   border-radius: var(--radius-md);
   font-size: 13px;
   font-weight: 500;
@@ -289,41 +662,29 @@ function handleUserCommand(cmd: string) {
   transition: all var(--transition-fast);
   white-space: nowrap;
   user-select: none;
+  flex-shrink: 0;
 
   &:hover {
-    background: var(--shell-item-hover);
     color: var(--shell-text-strong);
+    background: var(--shell-item-hover);
   }
 
-  /* 视觉设计 6.2：动态菜单选中为蓝字 + 底部指示条（区别于侧栏的浅蓝底胶囊选中） */
   &--active {
-    background: transparent;
     color: var(--color-primary-500);
     font-weight: 600;
-    position: relative;
-
-    &::after {
-      content: '';
-      position: absolute;
-      bottom: -10px;
-      left: 50%;
-      transform: translateX(-50%);
-      width: 60%;
-      height: 2px;
-      background: var(--color-primary-500);
-      border-radius: 1px;
-    }
   }
 
-  &--active:hover {
-    background: var(--shell-item-active);
-    color: var(--color-primary-500);
+  &--active::after {
+    content: '';
+    position: absolute;
+    bottom: -10px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 60%;
+    height: 2px;
+    background: var(--color-primary-500);
+    border-radius: 1px;
   }
-}
-
-.top-nav__menu-hint {
-  font-size: 13px;
-  color: var(--color-neutral-400);
 }
 
 .top-nav__icons {
@@ -345,6 +706,9 @@ function handleUserCommand(cmd: string) {
   transition: all var(--transition-fast);
   white-space: nowrap;
   user-select: none;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
 
   &:hover {
     color: var(--color-neutral-900);
@@ -356,15 +720,21 @@ function handleUserCommand(cmd: string) {
     background: var(--shell-item-active);
     font-weight: 500;
   }
+
+  &--icon-only {
+    padding: 7px 11px;
+    min-width: 34px;
+    justify-content: center;
+  }
 }
 
 .top-nav__user {
   display: flex;
   align-items: center;
   gap: 8px;
+  cursor: pointer;
   padding: 4px 8px;
   border-radius: var(--radius-md);
-  cursor: pointer;
   transition: background-color var(--transition-fast);
 
   &:hover {
@@ -376,10 +746,15 @@ function handleUserCommand(cmd: string) {
   font-size: 13px;
   font-weight: 500;
   color: var(--color-neutral-900);
-  max-width: 80px;
+  max-width: 100px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.top-nav__user-arrow {
+  font-size: 12px;
+  color: var(--color-neutral-400);
 }
 
 .top-nav :deep(.el-avatar) {
@@ -427,6 +802,12 @@ function handleUserCommand(cmd: string) {
       border-radius: var(--radius-xl) 0 0 var(--radius-xl);
       box-shadow: none;
     }
+  }
+}
+
+@media (max-width: 1100px) {
+  .top-nav__username {
+    display: none;
   }
 }
 </style>

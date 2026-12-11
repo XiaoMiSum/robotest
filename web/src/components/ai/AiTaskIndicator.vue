@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { List } from '@element-plus/icons-vue'
 import { useNavStore } from '@/stores/nav'
 import { useAiTaskStore } from '@/stores/aiTask'
 
@@ -47,15 +46,63 @@ function openTaskCenter(): void {
 </script>
 
 <template>
-  <div
-    v-if="visible"
-    class="top-nav__icon-btn"
-    :class="{ 'top-nav__icon-btn--active': active }"
-    @click="openTaskCenter"
-  >
-    <el-badge :value="aiTaskStore.runningCount" :hidden="aiTaskStore.runningCount === 0">
-      <el-icon><List /></el-icon>
-    </el-badge>
-    <span>AI 任务</span>
-  </div>
+  <el-tooltip v-if="visible" content="AI 任务" placement="bottom" :show-after="300">
+    <button
+      type="button"
+      class="top-nav__icon-btn top-nav__icon-btn--icon-only"
+      :class="{ 'top-nav__icon-btn--active': active }"
+      aria-label="AI 任务"
+      @click="openTaskCenter"
+    >
+      <el-badge :value="aiTaskStore.runningCount" :hidden="aiTaskStore.runningCount === 0">
+        <svg class="top-nav__ai-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3.5l1.7 4.8 4.8 1.7-4.8 1.7L12 16.5l-1.7-4.8L5.5 10l4.8-1.7z"/>
+          <path d="M18.5 16.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/>
+        </svg>
+      </el-badge>
+    </button>
+  </el-tooltip>
 </template>
+
+<style scoped lang="scss">
+.top-nav__icon-btn {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  font-size: 12px;
+  color: var(--shell-text);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+  white-space: nowrap;
+  user-select: none;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+
+  &:hover {
+    color: var(--color-neutral-900);
+    background: var(--shell-item-hover);
+  }
+
+  &--active {
+    color: var(--color-primary-700);
+    background: var(--shell-item-active);
+    font-weight: 500;
+  }
+
+  &--icon-only {
+    padding: 7px 11px;
+    min-width: 34px;
+    justify-content: center;
+  }
+}
+
+.top-nav__ai-icon {
+  width: 16px;
+  height: 16px;
+  display: block;
+  flex-shrink: 0;
+}
+</style>
