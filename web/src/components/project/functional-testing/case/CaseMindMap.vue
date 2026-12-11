@@ -144,15 +144,22 @@ const canShowQuickAddSibling = computed(() => {
   return canShowQuickAdd.value
 })
 
+function sameAnchor(a: { x: number; y: number }, b: { x: number; y: number }): boolean {
+  return a.x === b.x && a.y === b.y
+}
+
 function refreshQuickAddAnchor(): void {
   const node = selectedMinderNode() as unknown as { getRenderBox?: (rendererType?: string, refer?: string) => { x: number; y: number; width: number; height: number } } | null
   if (!node?.getRenderBox) return
   const box = node.getRenderBox('TextRenderer', 'screen')
-  quickAddChildAnchor.value = { x: Math.round(box.x + box.width + 8), y: Math.round(box.y + box.height / 2 - 10) }
+  const nextChild = { x: Math.round(box.x + box.width + 8), y: Math.round(box.y + box.height / 2 - 10) }
   // 用例节点下方会显示 case 悬浮窗，向下错开避免重叠
   const siblingOffsetY = caseNodePopover.visible.value ? 44 : 8
-  quickAddSiblingAnchor.value = { x: Math.round(box.x + box.width / 2 - 10), y: Math.round(box.y + box.height + siblingOffsetY) }
-  quickAddMenuAnchor.value = { x: Math.round(box.x + box.width + 34), y: Math.round(box.y + box.height / 2 - 8) }
+  const nextSibling = { x: Math.round(box.x + box.width / 2 - 10), y: Math.round(box.y + box.height + siblingOffsetY) }
+  const nextMenu = { x: nextChild.x + 26, y: nextChild.y - 8 }
+  if (!sameAnchor(quickAddChildAnchor.value, nextChild)) quickAddChildAnchor.value = nextChild
+  if (!sameAnchor(quickAddSiblingAnchor.value, nextSibling)) quickAddSiblingAnchor.value = nextSibling
+  if (!sameAnchor(quickAddMenuAnchor.value, nextMenu)) quickAddMenuAnchor.value = nextMenu
 }
 
 let quickAddListenersAttached = false
@@ -196,6 +203,8 @@ watch(quickAddVisible, (v) => {
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('resize', refreshQuickAddAnchor)
+  unbindQuickAddAnchorSync()
   removeQuickAddListeners()
 })
 
@@ -214,6 +223,7 @@ async function openQuickAddChild(): Promise<void> {
   refreshQuickAddAnchor()
   quickAddMode.value = 'child'
   quickAddOptions.value = opts
+  quickAddMenuAnchor.value = { x: quickAddChildAnchor.value.x + 26, y: quickAddChildAnchor.value.y - 8 }
   quickAddVisible.value = true
 }
 
@@ -222,6 +232,7 @@ async function onQuickAddSibling(): Promise<void> {
   nodeOps.addSiblingWithType('normal')
   await nextTick()
   refreshQuickAddAnchor()
+  window.setTimeout(refreshQuickAddAnchor, 120)
 }
 
 async function onQuickAddSelect(type: CaseNodeType): Promise<void> {
@@ -231,12 +242,54 @@ async function onQuickAddSelect(type: CaseNodeType): Promise<void> {
   closeQuickAdd()
   await nextTick()
   refreshQuickAddAnchor()
+  window.setTimeout(refreshQuickAddAnchor, 120)
 }
 
 watch([selectedNodeId, selectedType], async () => {
   closeQuickAdd()
+  bindQuickAddAnchorSync()
   await nextTick()
   refreshQuickAddAnchor()
+  // 布局动画/异步排版时再补一次，避免初次定位偏移
+  window.setTimeout(refreshQuickAddAnchor, 120)
+})
+
+function handleMinderViewChangeForQuickAdd(): void {
+  // 画布平移/缩放/布局后重算按钮位置，避免脱离节点
+  if (!selectedMinderNode()) {
+    closeQuickAdd()
+    return
+  }
+  refreshQuickAddAnchor()
+}
+
+const QUICK_ADD_SYNC_EVENTS = ['viewchange', 'viewchanged', 'layoutallfinish', 'selectionchange'] as const
+let quickAddAnchorBound = false
+
+function bindQuickAddAnchorSync(): void {
+  const m = getMinderTyped() as unknown as { on?: (event: string, cb: () => void) => void } | null
+  if (!m?.on || quickAddAnchorBound) return
+  QUICK_ADD_SYNC_EVENTS.forEach((event) => m.on?.(event, handleMinderViewChangeForQuickAdd))
+  quickAddAnchorBound = true
+}
+
+function unbindQuickAddAnchorSync(): void {
+  const m = getMinderTyped() as unknown as { off?: (event: string, cb: () => void) => void } | null
+  if (!m?.off || !quickAddAnchorBound) return
+  QUICK_ADD_SYNC_EVENTS.forEach((event) => m.off?.(event, handleMinderViewChangeForQuickAdd))
+  quickAddAnchorBound = false
+}
+
+watch(() => minder.value, (next, prev) => {
+  if (prev) {
+    const oldM = prev as unknown as { off?: (event: string, cb: () => void) => void }
+    QUICK_ADD_SYNC_EVENTS.forEach((event) => oldM.off?.(event, handleMinderViewChangeForQuickAdd))
+    quickAddAnchorBound = false
+  }
+  if (next) {
+    bindQuickAddAnchorSync()
+    void nextTick().then(refreshQuickAddAnchor)
+  }
 })
 
 const { menuVisible, menuPos, onContextMenu, closeContextMenu, initMinder, loadError } = useMindmapInit({
@@ -388,7 +441,10 @@ const isFullscreen = ref(false)
 const syncFullscreen = () => {
   isFullscreen.value = Boolean(document.fullscreenElement)
 }
-onMounted(() => document.addEventListener('fullscreenchange', syncFullscreen))
+onMounted(() => {
+  document.addEventListener('fullscreenchange', syncFullscreen)
+  window.addEventListener('resize', refreshQuickAddAnchor)
+})
 onBeforeUnmount(() => document.removeEventListener('fullscreenchange', syncFullscreen))
 
 const mindmapContainerRef = ref<HTMLElement | null>(null)
@@ -829,24 +885,6 @@ const handleLayoutCommand = (command: unknown) => {
   --el-button-hover-text-color: var(--color-primary-600);
 }
 
-$priorities: p0, p1, p2, p3;
-
-@each $p in $priorities {
-  .priority-btn--#{$p} {
-    --el-button-text-color: var(--color-priority-#{$p});
-    --el-button-hover-text-color: var(--color-priority-#{$p});
-  }
-  .priority-btn--#{$p}.is-selected {
-    background-color: var(--color-priority-#{$p});
-    --el-fill-color-light: var(--color-priority-#{$p});
-  }
-}
-
-.priority-btn.is-selected {
-  --el-button-text-color: #fff;
-  --el-button-hover-text-color: #fff;
-}
-
 .toolbar-btn--danger { --el-button-hover-text-color: var(--color-danger); }
 
 .toolbar-ai-entry {
@@ -905,11 +943,6 @@ $priorities: p0, p1, p2, p3;
   &:hover { background: var(--el-fill-color-light); }
   &.is-selected { background: var(--color-primary-50); color: var(--color-primary-600); }
   &.is-disabled { opacity: 0.45; cursor: not-allowed; pointer-events: none; }
-}
-
-@each $p in $priorities {
-  .menu-chip--#{$p} { color: var(--color-priority-#{$p}); }
-  .menu-chip--#{$p}.is-selected { background: var(--color-priority-#{$p}); color: #fff; }
 }
 
 .minder-canvas :deep(.km-receiver) {
