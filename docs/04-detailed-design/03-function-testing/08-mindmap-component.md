@@ -12,7 +12,7 @@
 
 脑图组件是功能测试模块的核心组件，用于测试用例的可视化编辑、评审与执行跟踪。采用 **kityminder-core** 作为脑图渲染引擎，通过 **Yjs** 实现多人实时协作。按业务场景拆分为三个独立组件；公共能力分两处沉淀：`web/src/minder/` 承载引擎加载、编辑内核、节点适配与 Yjs 同步等与 UI 无关的核心逻辑，`web/src/components/project/functional-testing/minder/` 承载节点悬浮窗壳、编辑模式右键菜单壳、导航器与三组件共用结构样式，业务编排则下沉到 `web/src/composables/project/functional-testing/`：
 
-- **CaseMindMap（编辑）**：节点增删改、复制/剪切/粘贴、类型标记、优先级标记、布局模板，节点变更经 WebSocket 文本帧持久化到 `ft_case_node` 表，并经 Yjs 多人实时同步。
+- **CaseMindMap（编辑）**：节点增删改、复制/剪切/粘贴、类型标记、布局模板，用例节点工具栏提供 AI 优化、关联需求与优先级标记，节点变更经 WebSocket 文本帧持久化到 `ft_case_node` 表，并经 Yjs 多人实时同步。
 - **ReviewMindMap（评审）**：基于快照的只读脑图，提供评审标记（通过/不通过/待评审）、评论抽屉与用例移除，数据写入 `ft_review_record` 表并更新 `ft_review_node_snapshot.last_mark`。
 - **PlanMindMap（计划）**：基于快照的只读脑图，提供执行结果标记（通过/失败/阻塞/待执行）与用例移除，数据写入 `ft_plan_execution_record` 表并更新 `ft_plan_node_snapshot.last_result`。
 
@@ -26,7 +26,7 @@
 | 数据绑定  | kityminder-core 的 `importJson` / `exportJson` | JSON 格式数据中间层（后端嵌套节点树经 `adapter.ts` 转换）  |
 | 实时协作  | Yjs + y-websocket                             | 编辑模式下增量同步（分片模型见第 11 节），评审/计划模式不建立连接 |
 | 前端框架  | Vue 3 + Composition API                       | 封装为 Vue 组件与本地 composable，管理生命周期和交互   |
-| UI 增强 | Element Plus（按钮、下拉、抽屉、对话框）                  | 工具栏按钮与排版下拉、悬浮窗 `link` 按钮、评论抽屉、移除确认；悬浮窗与右键菜单均为 teleport 到 body 的自定义容器（右键菜单仅编辑模式） |
+| UI 增强 | Element Plus（按钮、下拉、抽屉、对话框）                  | 工具栏按钮与排版下拉、用例节点工具栏、评审/计划悬浮窗 `link` 按钮、评论抽屉、移除确认；节点工具栏、悬浮窗与右键菜单均为 teleport 到 body 的自定义容器（右键菜单仅编辑模式） |
 
 ---
 
@@ -35,11 +35,13 @@
 ```
 web/src/components/project/functional-testing/
 ├── case/CaseMindMap.vue    编辑组件（props: docId）
-│     ├── 编辑工具栏（撤销重做、节点增删/编辑/删除、排版模板与整理布局、类型/优先级标记）
+│     ├── 编辑工具栏（撤销重做、节点增删/编辑/删除、排版模板与整理布局、类型标记）
+│     ├── 用例节点工具栏（AI 优化 / 关联需求 / 优先级 P0–P3，节点上方白底圆角浮条）
 │     ├── 编辑内核 KMEditor（原位编辑/撤销重做，见 3.1）
 │     ├── Yjs 实时协作 + WebSocket 持久化（文本帧落库）
 │     ├── 协作状态指示器（在线用户头像）与断线提示横幅
-│     └── 编辑右键菜单（节点操作/复制剪切粘贴/标记类型/标记等级/删除）
+│     └── 编辑右键菜单（节点操作/复制剪切粘贴/标记类型/删除）
+├── case/CaseNodeActionPopover.vue  用例节点工具栏壳（teleport + 白底圆角浮条 + 水平排列，AI / 关联需求 / 优先级入口）
 ├── review/ReviewMindMap.vue  评审组件（props: reviewId、documentId、removable）
 │     ├── 用例节点悬浮窗（通过/不通过/待评审、评论、移除用例，link 按钮）
 │     ├── 快照只读画布（minder.disable()）
@@ -49,7 +51,7 @@ web/src/components/project/functional-testing/
 │     └── 快照只读画布（minder.disable()）
 └── minder/                 三组件共用的 Vue 层基座
       ├── MinderContextMenu.vue  右键菜单壳（仅 CaseMindMap 使用）
-      ├── NodeActionPopover.vue  用例节点悬浮窗壳（teleport + 透明背景 + 水平排列，入口经 slot 传入）
+      ├── NodeActionPopover.vue  评审/计划用例节点悬浮窗壳（teleport + 透明背景 + 水平排列，入口经 slot 传入）
       ├── MinderNavigator.vue    导航器（缩放条/定位根节点/抓手/缩略图/全屏，三组件共用）
       └── minder-base.scss       共享结构样式（容器/工具栏/画布）
 
@@ -226,7 +228,7 @@ AI 生成标识复用节点 `data.aiGenerated`：仅 `type=case` 且 `aiGenerate
 
 ## 5. 工具栏设计
 
-工具栏位于脑图画布顶部，卡片顶栏形态（与画布以分隔线相接、不随画布滚动），集中呈现该模式下的核心操作；仅编辑模式保留顶部工具栏（单行左对齐、按功能域分组、超宽时横向滚动不换行）。评审/计划模式不设顶部工具栏，标记、评论与移除用例入口统一由用例节点悬浮窗承接：左键单击 `type=case` 节点时在节点下方展开，入口水平并排、透明背景、`link` 类型按钮，非用例节点点击不展示；不设右键菜单。
+工具栏位于脑图画布顶部，卡片顶栏形态（与画布以分隔线相接、不随画布滚动），集中呈现该模式下的核心操作；仅编辑模式保留顶部工具栏（单行左对齐、按功能域分组、超宽时横向滚动不换行），用例业务入口另由节点上方工具栏承接（见 5.1）。评审/计划模式不设顶部工具栏，标记、评论与移除用例入口统一由用例节点悬浮窗承接：左键单击 `type=case` 节点时在节点下方展开，入口水平并排、透明背景、`link` 类型按钮，非用例节点点击不展示；不设右键菜单。
 
 ### 5.1 编辑（CaseMindMap）
 
@@ -240,12 +242,13 @@ AI 生成标识复用节点 `data.aiGenerated`：仅 `type=case` 且 `aiGenerate
 | 排版   | 布局模板下拉            | 切换 core 原生 6 模板：思维导图(default，缺省)/右侧分布(right)/组织结构(structure)/目录(filetree)/鱼骨图(fish-bone)/天盘(tianpan) | — | 走 `execCommand('template')`，可撤销，随文档持久化；按钮不回显模板名，当前模板经悬浮提示给出 |
 |      | 整理布局              | 清除全部手动拖拽偏移，恢复自动排版 | Ctrl+Shift+L（core 原生） | 走 core `resetlayout`，按钮悬浮提示"清除手动拖拽的节点偏移，恢复自动排版" |
 | 标记   | 用例 / 前置 / 步骤 / 预期 | 标记节点类型（色点 + 文案，选中态高亮） | —               | 标记为测试用例时无优先级则默认 P2；另有"取消标记"按钮恢复普通节点      |
-|      | P0 / P1 / P2 / P3 | 设置优先级并自动标记为测试用例   | —               | 选中态以优先级色块高亮                              |
 | AI 生成 | AI覆盖雷达（工具栏最右侧） | 先按当前文档复用最近一次生成任务，未命中才单选需求发起；提案以脑图形式回显并勾选插入根节点下 | — | 全屏 / 非全屏均常驻；悬浮提示「扫描需求测试用例覆盖率并补齐缺漏」；AI 未启用或未配置模型时隐藏；交互见 `docs/05-interaction-design/07-ai-capability/07-assisted-features-ui.md` 2.5 |
 
 缩放、定位、抓手、全屏不再占用工具栏，统一由导航器提供（见 5.4）。
 
-**按钮可用态**：新建下级节点、新建同级节点、编辑内容与删除节点仅在选中节点时启用；非全屏「编辑」下拉项与全屏态对应按钮同步置灰，撤销/重做仍按历史可用性置灰。类型标记（用例 / 前置 / 步骤 / 预期 / 取消标记）与优先级按钮（P0–P3）同样仅在选中节点时启用，未选中时置灰；右键菜单等级组同步置灰。下拉项内名称与快捷键左右分开、快捷键右对齐，删除项使用警示色。
+**用例节点工具栏（编辑模式）**：左键单击 `type=case` 节点，在节点上方展开白底圆角浮条（带边框与阴影、层级最高、不被其他节点遮挡），入口水平并排：AI 优化（仅图标、成功色周期闪烁）、关联需求（仅图标、主色调）、优先级 P0–P3（平铺文字按钮，选中态按优先级色高亮，点击即设置优先级并自动标记为用例，工具栏随即收起）。上方空间不足时降至节点下方并做视口钳制；点击工具栏外、Esc、滚轮滚动或唤起右键菜单时收起。顶部工具条与右键菜单不再提供优先级入口。
+
+**按钮可用态**：新建下级节点、新建同级节点、编辑内容与删除节点仅在选中节点时启用；非全屏「编辑」下拉项与全屏态对应按钮同步置灰，撤销/重做仍按历史可用性置灰。类型标记（用例 / 前置 / 步骤 / 预期 / 取消标记）同样仅在选中节点时启用，未选中时置灰。下拉项内名称与快捷键左右分开、快捷键右对齐，删除项使用警示色。
 
 **节点快捷新增（CirclePlus）规则**：选中节点时显示右侧（下级）/下方（同级）`CirclePlus` 图标按钮。规则：
 - 根节点：不显示下方（同级）新增按钮。
@@ -515,12 +518,18 @@ AI 生成标识复用节点 `data.aiGenerated`：仅 `type=case` 且 `aiGenerate
         <el-button text @click="markAs('expected')">预期</el-button>
         <el-tooltip content="取消标记，恢复普通节点"><el-button text @click="clearMark" /></el-tooltip>
       </div>
-      <el-divider direction="vertical" />
-      <div class="toolbar-group">
-        <el-button v-for="p in ['P0', 'P1', 'P2', 'P3']" :key="p" text
-          :class="['priority-btn', { 'is-selected': selectedPriority === p }]" @click="markPriority(p)">{{ p }}</el-button>
-      </div>
     </div>
+
+    <!-- 用例节点工具栏：仅 case 节点在节点上方展开，优先级 P0–P3 在此平铺 -->
+    <CaseNodeActionPopover
+      :to="menuTeleportTarget"
+      :visible="caseNodePopover.visible.value"
+      :x="caseNodePopover.anchor.value.x"
+      :y="caseNodePopover.anchor.value.y"
+      @ai-optimize="openOptimizeFromPopover"
+      @link-requirement="openRequirementFromPopover"
+      @mark-priority="nodeOps.markPriority"
+    />
 
     <!-- 评审/计划：不设顶部工具栏，操作入口由用例节点悬浮窗承载（link 按钮、水平并排、透明背景） -->
     <NodeActionPopover
@@ -577,7 +586,7 @@ AI 生成标识复用节点 `data.aiGenerated`：仅 `type=case` 且 `aiGenerate
 3. **数据隔离**：快照模式（review/plan）完全不建立 WebSocket/Yjs 连接；编辑模式独占 `/ws/documents/{docId}` 房间，服务端对可写帧校验当前用户的文档成员关系。
 4. **校验口径**：画布组件不设 `editable` prop；"移除用例"按钮与菜单项由 `removable`（详情页按评审/计划状态传入）控制；标记、评论、移除接口的成员归属与状态校验由后端兜底。
 5. **kityminder 扩展**：节点状态徽标由 `badges.ts` 以 `Module.register` 自定义渲染模块实现（写法参照 core 自身 priority 模块），左侧绘制类型/优先级、右侧绘制评审/执行标记，须在 `new Minder` 之前注册（loader 内统一完成）；画布不渲染 Bug 链接标签（见第 8 节）。
-6. **工具栏状态响应**：监听 kityminder 的 `selectionchange` 事件，更新类型/优先级与标记按钮高亮；撤销/重做按钮置灰态由 history 的 onChange 回调驱动（`KMEditor` 的 `onHistoryChange`）。评审/计划悬浮窗由 `click` 事件驱动：读选中节点的 `data.type` 判定是否为用例，按 `getRenderBox(undefined, 'screen')` 定位；评审/计划不注册右键菜单（画布仅以 `@contextmenu.prevent` 抑制浏览器原生菜单）。
+6. **工具栏状态响应**：监听 kityminder 的 `selectionchange` 事件，更新类型标记与用例节点工具栏的优先级高亮；撤销/重做按钮置灰态由 history 的 onChange 回调驱动（`KMEditor` 的 `onHistoryChange`）。用例节点工具栏由编辑态 `click` 事件驱动：读选中节点的 `data.type` 判定是否为用例，按 `getRenderBox(undefined, 'screen')` 定位到节点上方；评审/计划悬浮窗同样由 `click` 事件驱动，按 `getRenderBox(undefined, 'screen')` 定位到节点下方。评审/计划不注册右键菜单（画布仅以 `@contextmenu.prevent` 抑制浏览器原生菜单）。
 7. **右键菜单**：`useContextMenu` 统一管理展示与关闭时机（仅选中节点时展示，编辑模式下空格键亦可唤醒），菜单项由各模式组件模板静态给出（slot），不设模式分支。
 8. **抓手模式**：接 core 原生 `hand` 命令（enableReadOnly，只读态可用），由导航器切换并监听 `statuschange` 同步激活态。
 9. **原位编辑接入**：编辑内核创建 minder 时传 `enableKeyReceiver: false` 禁用 core 内置接收器，由 receiver.ts 的 contenteditable 元素统一接管键盘；命令执行后 `fire('receiverfocus')` 保证快捷键持续可用。
@@ -601,6 +610,7 @@ AI 生成标识复用节点 `data.aiGenerated`：仅 `type=case` 且 `aiGenerate
 | V1.0 | 2026-11-19 | 编辑工具栏最右侧新增「AI测试用例」分组：单选需求后发起生成任务，提案脑图式回显勾选后插入根节点下；同步 5.1 工具栏表 |
 | V1.0 | 2026-11-20 | 工具栏「AI测试用例」更名「AI覆盖雷达」并补悬浮提示；5.1 入口改为先按当前文档复用最近一次生成任务，未命中才单选需求发起 |
 | V1.0 | 2026-11-20 | 4.1 补 AI 生成用例节点的「AI」徽标：仅 `type=case` 且 `aiGenerated=true` 显示，紧随「用例」徽标、青色圆角文字徽标 |
+| V1.0 | 2026-12-10 | 编辑模式用例节点悬浮窗升级为节点上方工具栏：白底圆角浮条、置顶展示，AI 优化与关联需求改为仅图标，新增平铺优先级 P0–P3；顶部工具条与右键菜单移除优先级入口 |
 
 ---
 
