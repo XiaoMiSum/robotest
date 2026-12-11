@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>顶部导航交互重设计 · 独立示例</title>
+  <link rel="stylesheet" href="assets/tokens.css" />
+  <link rel="stylesheet" href="assets/base.css" />
+  <style>
+    body.demo-page { margin: 0; background: #eef1f5; color: var(--n-900); font-family: var(--font-sans); }
+    .demo-wrap { max-width: 1360px; margin: 28px auto 56px; padding: 0 24px; }
+    .demo-head h1 { margin: 0; font-size: 22px; font-weight: 700; color: var(--n-900); letter-spacing: -0.01em; }
+    .demo-head p { margin: 8px 0 0; font-size: 13px; color: var(--n-600); line-height: 1.75; max-width: 980px; }
+    .demo-note { margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap; }
+    .demo-pill { font-size: 11px; padding: 3px 10px; border-radius: 999px; background: var(--brand-50); color: var(--brand-600); border: 1px solid var(--brand-100); }
+    .demo-section { margin-top: 26px; }
+    .demo-section__title { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; font-size: 13px; font-weight: 650; color: var(--n-800); }
+    .demo-section__title .tag { font-size: 11px; font-weight: 500; color: var(--n-500); background: #fff; border: 1px solid var(--n-200); padding: 2px 8px; border-radius: 999px; }
+    .demo-section__desc { margin: 0 0 10px; font-size: 12px; color: var(--n-500); line-height: 1.7; }
+    .demo-canvas { background: #dfe5ee; border: 1px solid #cfd7e3; border-radius: 14px; padding: 18px; overflow: visible; }
+    .demo-canvas .topbar { position: relative; border-radius: 10px; border: 1px solid var(--n-200); box-shadow: 0 1px 2px rgba(0,0,0,.04); }
+    .demo-canvas .page-mock { margin-top: 14px; height: 168px; background: #f5f7fa; border: 1px dashed #d7dde7; border-radius: 10px; display: flex; align-items: center; justify-content: center; color: #98a2b3; font-size: 12px; gap: 4px; }
+    .demo-canvas .page-mock strong { color: #667085; font-weight: 600; }
+
+    /* ===== Redesigned topbar (demo-scoped) ===== */
+    .tn { display:flex; align-items:center; height:52px; background:#fff; padding:0 18px; gap:10px; font-family:var(--font-sans); }
+    .tn__logo { display:inline-flex; align-items:center; gap:8px; text-decoration:none; flex-shrink:0; margin-right:4px; cursor:pointer; color:inherit; }
+    .tn__logo-mark { width:24px; height:24px; border-radius:6px; background:var(--brand-500); color:#fff; display:flex; align-items:center; justify-content:center; }
+    .tn__logo-mark svg { width:14px; height:14px; }
+    .tn__logo-text { font-size:16px; font-weight:700; color:var(--n-900); letter-spacing:-0.01em; }
+    .tn__divider { width:1px; height:18px; background:var(--n-200); flex-shrink:0; margin:0 4px; }
+
+    .tn__context { display:flex; align-items:center; gap:2px; flex-shrink:0; min-width:0; }
+    .ctx { position:relative; }
+    .ctx__trigger { display:inline-flex; align-items:center; gap:6px; max-width:220px; padding:6px 10px; border-radius:8px; border:1px solid transparent; background:transparent; color:var(--n-800); font-size:13px; font-weight:600; cursor:pointer; transition:all .15s ease; white-space:nowrap; font-family:inherit; }
+    .ctx__trigger:hover { background:var(--n-50); color:var(--n-900); }
+    .ctx.is-open .ctx__trigger { background:var(--brand-50); color:var(--brand-700); border-color:var(--brand-100); }
+    .ctx__kind { font-size:11px; font-weight:500; color:var(--n-400); margin-right:2px; flex-shrink:0; }
+    .ctx.is-open .ctx__kind { color:var(--brand-400); }
+    .ctx__label { overflow:hidden; text-overflow:ellipsis; }
+    .ctx__chev { width:14px; height:14px; color:var(--n-400); flex-shrink:0; transition:transform .15s ease; display:inline-flex; }
+    .ctx__chev svg { width:14px; height:14px; }
+    .ctx.is-open .ctx__chev { transform:rotate(180deg); color:var(--brand-500); }
+    .ctx__sep { color:var(--n-300); font-size:14px; padding:0 2px; flex-shrink:0; user-select:none; }
+    .ctx__menu { display:none; position:absolute; top:calc(100% + 8px); left:0; width:300px; background:#fff; border:1px solid var(--n-200); border-radius:12px; box-shadow:0 12px 28px -8px rgba(0,0,0,.14), 0 2px 6px rgba(0,0,0,.04); padding:8px; z-index:50; }
+    .ctx.is-open .ctx__menu { display:block; }
+    .ctx__search { display:flex; align-items:center; gap:8px; padding:8px 10px; margin-bottom:6px; background:var(--n-50); border:1px solid var(--n-200); border-radius:8px; color:var(--n-400); }
+    .ctx__search svg { width:14px; height:14px; flex-shrink:0; }
+    .ctx__search input { border:0; outline:0; background:transparent; font-size:12px; color:var(--n-800); width:100%; padding:0; font-family:inherit; }
+    .ctx__group { padding:8px 8px 4px; font-size:11px; font-weight:600; color:var(--n-400); letter-spacing:.02em; }
+    .ctx__item { display:flex; align-items:center; gap:10px; padding:9px 10px; border-radius:8px; font-size:13px; color:var(--n-700); cursor:pointer; transition:all .12s ease; }
+    .ctx__item:hover { background:var(--n-50); color:var(--n-900); }
+    .ctx__item.is-current { background:var(--brand-50); color:var(--brand-700); font-weight:500; }
+    .ctx__item .item-icon { width:16px; height:16px; color:var(--n-400); flex-shrink:0; display:inline-flex; }
+    .ctx__item .item-icon svg { width:16px; height:16px; }
+    .ctx__item.is-current .item-icon { color:var(--brand-500); }
+    .ctx__item .item-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .ctx__item .item-meta { font-size:11px; color:var(--n-400); flex-shrink:0; }
+    .ctx__item .item-check { width:14px; height:14px; color:var(--brand-500); flex-shrink:0; display:inline-flex; }
+    .ctx__item .item-check svg { width:14px; height:14px; }
+    .ctx__footer { margin-top:6px; padding-top:6px; border-top:1px solid var(--n-100); }
+    .ctx__footer-link { display:flex; align-items:center; gap:8px; padding:8px 10px; border-radius:8px; font-size:12px; color:var(--n-600); cursor:pointer; text-decoration:none; }
+    .ctx__footer-link:hover { background:var(--n-50); color:var(--n-900); }
+    .ctx__footer-link svg { width:14px; height:14px; color:var(--n-400); }
+
+    .tn__nav { display:flex; align-items:center; gap:2px; flex:1; min-width:0; margin-left:10px; overflow-x:auto; overflow-y:hidden; }
+    .tn__nav::-webkit-scrollbar { display:none; }
+    .tn__link { position:relative; display:inline-flex; align-items:center; gap:6px; padding:8px 12px; border-radius:8px; font-size:13px; font-weight:500; color:var(--n-600); text-decoration:none; white-space:nowrap; cursor:pointer; transition:all .15s ease; flex-shrink:0; }
+    .tn__link:hover { color:var(--n-900); background:var(--n-50); }
+    .tn__link.is-active { color:var(--brand-500); font-weight:600; }
+    .tn__link.is-active::after { content:''; position:absolute; bottom:-10px; left:50%; transform:translateX(-50%); width:60%; height:2px; background:var(--brand-500); border-radius:1px; }
+    .tn__link .nav-ic { width:15px; height:15px; display:inline-flex; }
+    .tn__link .nav-ic svg { width:15px; height:15px; }
+
+    .tn__tools { display:flex; align-items:center; gap:2px; margin-left:auto; flex-shrink:0; }
+    .tool-btn { position:relative; display:inline-flex; align-items:center; gap:6px; padding:7px 10px; border-radius:8px; border:0; background:transparent; font-size:12px; color:var(--n-600); cursor:pointer; white-space:nowrap; transition:all .15s ease; font-family:inherit; }
+    .tool-btn:hover { color:var(--n-900); background:var(--n-100); }
+    .tool-btn.is-active { color:var(--brand-600); background:var(--brand-50); font-weight:500; }
+    .tool-btn .t-ic { width:16px; height:16px; display:inline-flex; }
+    .tool-btn .t-ic svg { width:16px; height:16px; }
+    .tool-btn .badge { position:absolute; top:2px; right:2px; min-width:16px; height:16px; padding:0 4px; background:#f56c6c; color:#fff; font-size:10px; line-height:16px; text-align:center; border-radius:999px; font-weight:600; border:1px solid #fff; box-sizing:border-box; }
+    .tool-btn--icon { padding:7px 11px; gap:0; min-width:34px; justify-content:center; }
+    .tn__vsep { width:1px; height:18px; background:var(--n-200); margin:0 6px; flex-shrink:0; }
+
+    .user { position:relative; }
+    .user__trigger { display:inline-flex; align-items:center; gap:8px; padding:4px 8px; border-radius:8px; border:0; background:transparent; cursor:pointer; transition:all .15s ease; font-family:inherit; }
+    .user__trigger:hover, .user.is-open .user__trigger { background:var(--n-100); }
+    .user__avatar { width:28px; height:28px; border-radius:50%; background:var(--brand-500); color:#fff; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:600; flex-shrink:0; }
+    .user__name { font-size:13px; font-weight:500; color:var(--n-800); max-width:90px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .user__chev { width:14px; height:14px; color:var(--n-400); display:inline-flex; }
+    .user__chev svg { width:14px; height:14px; }
+    .user__menu { display:none; position:absolute; top:calc(100% + 8px); right:0; width:180px; background:#fff; border:1px solid var(--n-200); border-radius:12px; box-shadow:0 12px 28px -8px rgba(0,0,0,.14), 0 2px 6px rgba(0,0,0,.04); padding:6px; z-index:50; }
+    .user.is-open .user__menu { display:block; }
+    .user__item { display:flex; align-items:center; gap:10px; padding:9px 10px; border-radius:8px; font-size:13px; color:var(--n-700); cursor:pointer; }
+    .user__item:hover { background:var(--n-50); color:var(--n-900); }
+    .user__item .u-ic { width:15px; height:15px; color:var(--n-500); display:inline-flex; }
+    .user__item .u-ic svg { width:15px; height:15px; }
+    .user__item--danger { color:#dc2626; }
+    .user__item--danger:hover { background:#fef2f2; color:#dc2626; }
+    .user__item--danger .u-ic { color:#dc2626; }
+    .user__sep { height:1px; background:var(--n-100); margin:4px 6px; }
+
+    .tn__mode-tag { display:inline-flex; align-items:center; padding:4px 10px; border-radius:999px; background:var(--n-900); color:#fff; font-size:11px; font-weight:600; letter-spacing:.02em; flex-shrink:0; }
+    .tn__spacer { flex:1; }
+    .ctx__cta { display:inline-flex; align-items:center; gap:6px; padding:7px 12px; border-radius:8px; border:1px dashed var(--brand-300); background:var(--brand-50); color:var(--brand-600); font-size:13px; font-weight:500; cursor:pointer; transition:all .15s ease; font-family:inherit; }
+    .ctx__cta:hover { background:#e8f1ff; border-color:var(--brand-400); }
+    .ctx__cta svg { width:14px; height:14px; }
+
+    .explain { margin-top:28px; display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+    .explain-card { background:#fff; border:1px solid var(--n-200); border-radius:12px; padding:18px 20px; }
+    .explain-card h3 { margin:0 0 10px; font-size:14px; font-weight:650; color:var(--n-900); display:flex; align-items:center; gap:8px; }
+    .explain-card h3 .dot { width:8px; height:8px; border-radius:50%; background:var(--brand-500); }
+    .explain-card ul { margin:0; padding-left:18px; font-size:12px; color:var(--n-600); line-height:1.9; }
+    .explain-card li strong { color:var(--n-800); font-weight:600; }
+    .kpi-row { margin-top:14px; display:flex; gap:10px; flex-wrap:wrap; }
+    .kpi { background:var(--n-50); border:1px solid var(--n-200); border-radius:8px; padding:8px 12px; font-size:11px; color:var(--n-600); }
+    .kpi b { color:var(--n-900); margin-right:4px; }
+    .legend { margin-top:14px; display:flex; gap:10px; flex-wrap:wrap; }
+    .legend-item { display:inline-flex; align-items:center; gap:6px; font-size:11px; color:var(--n-600); background:#fff; border:1px solid var(--n-200); border-radius:999px; padding:4px 10px; }
+    .legend-dot { width:8px; height:8px; border-radius:50%; }
+    @media (max-width: 1100px) { .explain { grid-template-columns:1fr; } .user__name { display:none; } }
+  </style>
+</head>
+<body class="demo-page">
+  <div class="demo-wrap">
+    <div class="demo-head">
+      <h1>顶部导航 / 按钮交互重设计（独立示例）</h1>
+      <p>目标：把“上下文（空间/项目）+ 模块导航 + 全局操作”分区表达，减少顶栏入口重复与认知负担；支持<strong>就地切换空间/项目</strong>。主导航仍由路由 <code>meta.menu</code> 驱动（不引入第二套菜单真相源）。本页仅用于交互方案确认。</p>
+      <div class="demo-note">
+        <span class="demo-pill">可点击：上下文切换器 / 主导航 / 用户菜单</span>
+        <span class="demo-pill">覆盖：项目模式 / 工作空间模式 / 管理模式 / 无空间态</span>
+        <span class="demo-pill">独立页面，不影响现有 prototype shell</span>
+      </div>
+      <div class="legend">
+        <span class="legend-item"><span class="legend-dot" style="background:#3370FF"></span>A 品牌/首页</span>
+        <span class="legend-item"><span class="legend-dot" style="background:#0EA5A6"></span>B 上下文切换器</span>
+        <span class="legend-item"><span class="legend-dot" style="background:#F59E0B"></span>C 主导航（路由驱动）</span>
+        <span class="legend-item"><span class="legend-dot" style="background:#64748B"></span>D 全局操作</span>
+      </div>
+    </div>
+
+    <!-- 1. Project mode -->
+    <section class="demo-section">
+      <h2 class="demo-section__title">1) 业务模式 · 项目模式（推荐主方案） <span class="tag">Project</span></h2>
+      <p class="demo-section__desc">左侧“品牌 + 上下文切换器”，中间路由驱动模块导航，右侧仅全局操作。空间/项目可就地切换；不再并列“我的空间/我的项目”文字按钮（由切换器 + 下拉内“查看全部”承载）。</p>
+      <div class="demo-canvas">
+        <header class="tn topbar">
+          <a class="tn__logo" href="javascript:void(0)" title="回到项目仪表盘">
+            <span class="tn__logo-mark"><span data-icon="zap"></span></span>
+            <span class="tn__logo-text">RoboTest</span>
+          </a>
+          <div class="tn__divider"></div>
+          <div class="tn__context" aria-label="上下文切换">
+            <div class="ctx" data-ctx>
+              <button class="ctx__trigger" type="button" aria-haspopup="menu" aria-expanded="false">
+                <span class="ctx__kind">空间</span>
+                <span class="ctx__label" data-ctx-label>质量平台工作空间</span>
+                <span class="ctx__chev" data-icon="chevron-down"></span>
+              </button>
+              <div class="ctx__menu" role="menu">
+                <div class="ctx__search"><span data-icon="search"></span><input type="text" placeholder="搜索工作空间" /></div>
+                <div class="ctx__group">最近访问</div>
+                <div class="ctx__item is-current" data-select="质量平台工作空间"><span class="item-icon" data-icon="building"></span><span class="item-name">质量平台工作空间</span><span class="item-check" data-icon="check"></span></div>
+                <div class="ctx__item" data-select="支付中台测试空间"><span class="item-icon" data-icon="building"></span><span class="item-name">支付中台测试空间</span><span class="item-meta">成员</span></div>
+                <div class="ctx__group">我参与的</div>
+                <div class="ctx__item" data-select="移动端研发空间"><span class="item-icon" data-icon="building"></span><span class="item-name">移动端研发空间</span><span class="item-meta">管理员</span></div>
+                <div class="ctx__footer"><a class="ctx__footer-link" href="workspace/list.html"><span data-icon="folder-open"></span><span>查看全部空间</span></a></div>
+              </div>
+            </div>
+            <span class="ctx__sep">/</span>
+            <div class="ctx" data-ctx>
+              <button class="ctx__trigger" type="button" aria-haspopup="menu" aria-expanded="false">
+                <span class="ctx__kind">项目</span>
+                <span class="ctx__label" data-ctx-label>RoboTest</span>
+                <span class="ctx__chev" data-icon="chevron-down"></span>
+              </button>
+              <div class="ctx__menu" role="menu">
+                <div class="ctx__search"><span data-icon="search"></span><input type="text" placeholder="搜索项目" /></div>
+                <div class="ctx__group">当前空间下的项目</div>
+                <div class="ctx__item is-current" data-select="RoboTest"><span class="item-icon" data-icon="folder"></span><span class="item-name">RoboTest</span><span class="item-check" data-icon="check"></span></div>
+                <div class="ctx__item" data-select="API 网关"><span class="item-icon" data-icon="folder"></span><span class="item-name">API 网关</span></div>
+                <div class="ctx__item" data-select="计费中心"><span class="item-icon" data-icon="folder"></span><span class="item-name">计费中心</span></div>
+                <div class="ctx__footer"><a class="ctx__footer-link" href="workspace/projects.html"><span data-icon="menu"></span><span>查看项目列表</span></a></div>
+              </div>
+            </div>
+          </div>
+
+          <nav class="tn__nav" aria-label="主导航">
+            <a class="tn__link is-active" href="javascript:void(0)" data-nav="ft"><span class="nav-ic" data-icon="monitor"></span><span>功能测试</span></a>
+            <a class="tn__link" href="javascript:void(0)" data-nav="bug"><span class="nav-ic" data-icon="bug"></span><span>缺陷管理</span></a>
+            <a class="tn__link" href="javascript:void(0)" data-nav="api"><span class="nav-ic" data-icon="connection"></span><span>接口测试</span></a>
+          </nav>
+
+          <div class="tn__tools">
+            <button class="tool-btn tool-btn--icon" type="button" title="AI 任务" aria-label="AI 任务">
+              <span class="t-ic" data-icon="sparkle"></span><span class="badge">3</span>
+            </button>
+            <button class="tool-btn tool-btn--icon" type="button" title="空间管理" aria-label="空间管理"><span class="t-ic" data-icon="grid"></span></button>
+            <button class="tool-btn tool-btn--icon" type="button" title="系统管理" aria-label="系统管理"><span class="t-ic" data-icon="settings"></span></button>
+            <div class="tn__vsep"></div>
+            <div class="user" data-user>
+              <button class="user__trigger" type="button" aria-haspopup="menu" aria-expanded="false">
+                <span class="user__avatar">张</span><span class="user__name">张明</span><span class="user__chev" data-icon="chevron-down"></span>
+              </button>
+              <div class="user__menu" role="menu">
+                <div class="user__item"><span class="u-ic" data-icon="user"></span><span>个人设置</span></div>
+                <div class="user__item"><span class="u-ic" data-icon="lock"></span><span>修改密码</span></div>
+                <div class="user__sep"></div>
+                <div class="user__item user__item--danger"><span class="u-ic" data-icon="ban"></span><span>退出登录</span></div>
+              </div>
+            </div>
+          </div>
+        </header>
+        <div class="page-mock">页面内容区（项目模式） · 主导航：<strong>功能测试</strong> / 缺陷管理 / 接口测试</div>
+      </div>
+    </section>
+
+    <!-- 2. Workspace mode -->
+    <section class="demo-section">
+      <h2 class="demo-section__title">2) 业务模式 · 工作空间模式 <span class="tag">Workspace</span></h2>
+      <p class="demo-section__desc">仅展示空间上下文（无项目段）；主导航切换为空间维度菜单；AI 任务入口仅项目模式显示。</p>
+      <div class="demo-canvas">
+        <header class="tn topbar">
+          <a class="tn__logo" href="javascript:void(0)" title="回到我的空间"><span class="tn__logo-mark"><span data-icon="zap"></span></span><span class="tn__logo-text">RoboTest</span></a>
+          <div class="tn__divider"></div>
+          <div class="tn__context">
+            <div class="ctx" data-ctx>
+              <button class="ctx__trigger" type="button" aria-haspopup="menu" aria-expanded="false">
+                <span class="ctx__kind">空间</span><span class="ctx__label" data-ctx-label>质量平台工作空间</span><span class="ctx__chev" data-icon="chevron-down"></span>
+              </button>
+              <div class="ctx__menu" role="menu">
+                <div class="ctx__search"><span data-icon="search"></span><input type="text" placeholder="搜索工作空间" /></div>
+                <div class="ctx__group">最近访问</div>
+                <div class="ctx__item is-current" data-select="质量平台工作空间"><span class="item-icon" data-icon="building"></span><span class="item-name">质量平台工作空间</span><span class="item-check" data-icon="check"></span></div>
+                <div class="ctx__item" data-select="支付中台测试空间"><span class="item-icon" data-icon="building"></span><span class="item-name">支付中台测试空间</span></div>
+                <div class="ctx__footer"><a class="ctx__footer-link" href="workspace/list.html"><span data-icon="folder-open"></span><span>查看全部空间</span></a></div>
+              </div>
+            </div>
+          </div>
+          <nav class="tn__nav" aria-label="主导航">
+            <a class="tn__link" href="javascript:void(0)" data-nav="info"><span class="nav-ic" data-icon="info-filled"></span><span>空间信息</span></a>
+            <a class="tn__link" href="javascript:void(0)" data-nav="members"><span class="nav-ic" data-icon="userfilled"></span><span>成员管理</span></a>
+            <a class="tn__link is-active" href="javascript:void(0)" data-nav="projects"><span class="nav-ic" data-icon="folder"></span><span>项目列表</span></a>
+          </nav>
+          <div class="tn__tools">
+            <button class="tool-btn tool-btn--icon" type="button" title="空间管理" aria-label="空间管理"><span class="t-ic" data-icon="grid"></span></button>
+            <button class="tool-btn tool-btn--icon" type="button" title="系统管理" aria-label="系统管理"><span class="t-ic" data-icon="settings"></span></button>
+            <div class="tn__vsep"></div>
+            <div class="user" data-user>
+              <button class="user__trigger" type="button" aria-haspopup="menu" aria-expanded="false">
+                <span class="user__avatar">张</span><span class="user__name">张明</span><span class="user__chev" data-icon="chevron-down"></span>
+              </button>
+              <div class="user__menu" role="menu">
+                <div class="user__item"><span class="u-ic" data-icon="user"></span><span>个人设置</span></div>
+                <div class="user__item"><span class="u-ic" data-icon="lock"></span><span>修改密码</span></div>
+                <div class="user__sep"></div>
+                <div class="user__item user__item--danger"><span class="u-ic" data-icon="ban"></span><span>退出登录</span></div>
+              </div>
+            </div>
+          </div>
+        </header>
+        <div class="page-mock">页面内容区（工作空间模式） · 主导航：空间信息 / 成员管理 / <strong>项目列表</strong></div>
+      </div>
+    </section>
+
+    <!-- 3. Admin mode -->
+    <section class="demo-section">
+      <h2 class="demo-section__title">3) 管理模式 <span class="tag">Admin</span></h2>
+      <p class="demo-section__desc">左侧保留“系统管理”模式标识；右侧收敛为“进入工作台 + 用户菜单”（出口唯一）。管理菜单仍在左侧分组侧栏（本示例仅展示顶栏）。</p>
+      <div class="demo-canvas">
+        <header class="tn topbar">
+          <div class="tn__logo"><span class="tn__logo-mark"><span data-icon="zap"></span></span><span class="tn__logo-text">RoboTest</span></div>
+          <div class="tn__divider"></div>
+          <span class="tn__mode-tag">系统管理</span>
+          <div class="tn__spacer"></div>
+          <div class="tn__tools">
+            <button class="tool-btn" type="button" title="返回业务工作台"><span class="t-ic" data-icon="arrow-left"></span><span>进入工作台</span></button>
+            <div class="tn__vsep"></div>
+            <div class="user" data-user>
+              <button class="user__trigger" type="button" aria-haspopup="menu" aria-expanded="false">
+                <span class="user__avatar">管</span><span class="user__name">管理员</span><span class="user__chev" data-icon="chevron-down"></span>
+              </button>
+              <div class="user__menu" role="menu">
+                <div class="user__item"><span class="u-ic" data-icon="user"></span><span>个人设置</span></div>
+                <div class="user__item"><span class="u-ic" data-icon="lock"></span><span>修改密码</span></div>
+                <div class="user__sep"></div>
+                <div class="user__item user__item--danger"><span class="u-ic" data-icon="ban"></span><span>退出登录</span></div>
+              </div>
+            </div>
+          </div>
+        </header>
+        <div class="page-mock">页面内容区（管理模式） · 左侧分组侧栏保持不变（本示例略）</div>
+      </div>
+    </section>
+
+    <!-- 4. No workspace -->
+    <section class="demo-section">
+      <h2 class="demo-section__title">4) 无活动空间（首次/未选择） <span class="tag">Empty context</span></h2>
+      <p class="demo-section__desc">不再用中间灰字“请选择一个工作空间”占位；用明确的上下文 CTA 承载选择动作。</p>
+      <div class="demo-canvas">
+        <header class="tn topbar">
+          <div class="tn__logo"><span class="tn__logo-mark"><span data-icon="zap"></span></span><span class="tn__logo-text">RoboTest</span></div>
+          <div class="tn__divider"></div>
+          <div class="tn__context">
+            <div class="ctx" data-ctx>
+              <button class="ctx__cta" type="button" aria-haspopup="menu" aria-expanded="false">
+                <span data-icon="folder-open"></span><span>选择工作空间</span><span data-icon="chevron-down"></span>
+              </button>
+              <div class="ctx__menu" role="menu">
+                <div class="ctx__search"><span data-icon="search"></span><input type="text" placeholder="搜索工作空间" /></div>
+                <div class="ctx__group">可进入的空间</div>
+                <div class="ctx__item" data-select="质量平台工作空间"><span class="item-icon" data-icon="building"></span><span class="item-name">质量平台工作空间</span></div>
+                <div class="ctx__item" data-select="支付中台测试空间"><span class="item-icon" data-icon="building"></span><span class="item-name">支付中台测试空间</span></div>
+                <div class="ctx__footer"><a class="ctx__footer-link" href="workspace/list.html"><span data-icon="folder-open"></span><span>查看全部空间</span></a></div>
+              </div>
+            </div>
+          </div>
+          <div class="tn__spacer"></div>
+          <div class="tn__tools">
+            <button class="tool-btn tool-btn--icon" type="button" title="系统管理" aria-label="系统管理"><span class="t-ic" data-icon="settings"></span></button>
+            <div class="tn__vsep"></div>
+            <div class="user" data-user>
+              <button class="user__trigger" type="button" aria-haspopup="menu" aria-expanded="false">
+                <span class="user__avatar">张</span><span class="user__name">张明</span><span class="user__chev" data-icon="chevron-down"></span>
+              </button>
+              <div class="user__menu" role="menu">
+                <div class="user__item"><span class="u-ic" data-icon="user"></span><span>个人设置</span></div>
+                <div class="user__item"><span class="u-ic" data-icon="lock"></span><span>修改密码</span></div>
+                <div class="user__sep"></div>
+                <div class="user__item user__item--danger"><span class="u-ic" data-icon="ban"></span><span>退出登录</span></div>
+              </div>
+            </div>
+          </div>
+        </header>
+        <div class="page-mock">无活动空间 · 通过左侧 <strong>选择工作空间</strong> CTA 进入上下文</div>
+      </div>
+    </section>
+
+    <div class="explain">
+      <div class="explain-card">
+        <h3><span class="dot"></span>本方案关键变化</h3>
+        <ul>
+          <li><strong>上下文可切换</strong>：空间/项目由静态标签改为下拉切换器，支持搜索、最近访问、直达“查看全部空间/项目列表”。</li>
+          <li><strong>入口收敛</strong>：移除顶栏并列“我的空间/我的项目”文字按钮，避免与 Logo/空间管理/项目列表重复。</li>
+          <li><strong>分区清晰</strong>：A 品牌回首页 / B 上下文 / C 主导航（路由驱动）/ D 全局操作（AI任务·空间管理·系统管理·用户）。</li>
+          <li><strong>管理端简化</strong>：右侧仅“进入工作台 + 用户菜单”，出口唯一；左侧分组侧栏保持不变。</li>
+          <li><strong>兼容架构约束</strong>：不改路由 <code>meta.menu</code> 真相源；workspace 上下文不入 URL（仍走请求头/状态，符合 C4）。</li>
+        </ul>
+        <div class="kpi-row">
+          <span class="kpi"><b>业务顶栏主操作</b>4 项（AI/空间管理/系统管理/用户）</span>
+          <span class="kpi"><b>上下文切换</b>就地 1 次点击</span>
+          <span class="kpi"><b>无空间态</b>明确 CTA（非灰字占位）</span>
+        </div>
+      </div>
+      <div class="explain-card">
+        <h3><span class="dot" style="background:#F59E0B"></span>请你确认的点</h3>
+        <ul>
+          <li><strong>入口取舍</strong>：是否同意移除顶栏“我的空间/我的项目”文字按钮，统一由切换器承载？</li>
+          <li><strong>按钮形态</strong>：空间管理/系统管理用“图标+tooltip”（更省空间，示例）还是保留“图标+文字”？</li>
+          <li><strong>管理端</strong>：是否采用“进入工作台 + 用户菜单”的简化右侧？</li>
+          <li><strong>切换范围</strong>：项目切换器首版是否纳入（展示当前空间项目并可切换）；还是首版只做空间切换，项目段仅跳转项目列表？</li>
+          <li><strong>主导航响应式</strong>：首版仅做横向溢出防挤压；“窄屏折叠为模块下拉”是否放第二阶段？</li>
+          <li><strong>用户菜单</strong>：保留“个人设置/修改密码/退出登录”三项，是否作为规范口径？</li>
+        </ul>
+        <div class="kpi-row">
+          <span class="kpi"><b>建议首版</b>顶栏重构 + 空间/项目切换器</span>
+          <span class="kpi"><b>后续</b>窄屏主导航折叠</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      function closeAll(except) {
+        document.querySelectorAll('[data-ctx].is-open, [data-user].is-open').forEach(function (el) {
+          if (el !== except) {
+            el.classList.remove('is-open');
+            var t = el.querySelector('.ctx__trigger, .ctx__cta, .user__trigger');
+            if (t) t.setAttribute('aria-expanded', 'false');
+          }
+        });
+      }
+
+      document.querySelectorAll('[data-ctx]').forEach(function (ctx) {
+        var trigger = ctx.querySelector('.ctx__trigger, .ctx__cta');
+        if (!trigger) return;
+        trigger.addEventListener('click', function (e) {
+          e.stopPropagation();
+          var willOpen = !ctx.classList.contains('is-open');
+          closeAll(ctx);
+          ctx.classList.toggle('is-open', willOpen);
+          trigger.setAttribute('aria-expanded', String(willOpen));
+        });
+
+        ctx.querySelectorAll('[data-select]').forEach(function (item) {
+          item.addEventListener('click', function (e) {
+            e.stopPropagation();
+            var value = item.getAttribute('data-select');
+            var label = ctx.querySelector('[data-ctx-label]');
+            if (label) label.textContent = value;
+            ctx.querySelectorAll('.ctx__item').forEach(function (i) {
+              i.classList.toggle('is-current', i === item);
+              var check = i.querySelector('.item-check');
+              if (i === item && !check) {
+                var c = document.createElement('span');
+                c.className = 'item-check';
+                c.setAttribute('data-icon', 'check');
+                i.appendChild(c);
+                if (window.RTIcons) window.RTIcons.replace();
+              } else if (i !== item && check) {
+                check.remove();
+              }
+              var meta = i.querySelector('.item-meta');
+              if (meta) meta.style.display = i === item ? 'none' : '';
+            });
+            ctx.classList.remove('is-open');
+            trigger.setAttribute('aria-expanded', 'false');
+          });
+        });
+      });
+
+      document.querySelectorAll('[data-user]').forEach(function (wrap) {
+        var trigger = wrap.querySelector('.user__trigger');
+        trigger.addEventListener('click', function (e) {
+          e.stopPropagation();
+          var willOpen = !wrap.classList.contains('is-open');
+          closeAll(wrap);
+          wrap.classList.toggle('is-open', willOpen);
+          trigger.setAttribute('aria-expanded', String(willOpen));
+        });
+      });
+
+      document.querySelectorAll('.tn__nav').forEach(function (nav) {
+        nav.querySelectorAll('[data-nav]').forEach(function (link) {
+          link.addEventListener('click', function (e) {
+            e.preventDefault();
+            nav.querySelectorAll('[data-nav]').forEach(function (l) { l.classList.toggle('is-active', l === link); });
+          });
+        });
+      });
+
+      document.addEventListener('click', function () { closeAll(null); });
+      document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeAll(null); });
+    })();
+  </script>
+  <script src="assets/icons.js"></script>
+</body>
+</html>

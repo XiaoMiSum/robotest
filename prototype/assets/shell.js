@@ -1,28 +1,20 @@
 /**
- * 演示页布局壳注入
- * 依据 <body> 的 data-shell / data-mode / data-active / data-workspace / data-project
- * 渲染深色顶栏（与 AdminLayout / BusinessLayout 结构一致）与管理端侧边栏；
- * project 页左侧导航由 <aside class="split__side" data-side="..."> 占位统一渲染。
- * 全部页面跳转只注册在下方 ROUTES / SIDES（单一事实源），页面 HTML 不再逐页维护导航标记。
+ * 演示页布局壳注入（V1.1 顶栏重设计）
+ * 依据 <body> data-shell/data-mode/data-active/data-workspace/data-project
+ * 渲染：业务模式 = 品牌 + 上下文切换器 + 主导航 + 收敛工具区；管理模式 = 品牌 + 模式标签 + 进入工作台 + 用户菜单。
+ * 页面跳转只注册在 ROUTES / SIDES；菜单真相源仍为本文件 MENUS/SIDES（与真实路由 meta.menu 同构）。
  */
 (function () {
   const body = document.body;
-
-  // 客户端形态由查询参数模拟：?clientForm=desktop 预览桌面版页面主体左右页边距归零与外缘去圆角/浮影（视觉设计 6.1）
   body.setAttribute(
     'data-client-form',
     new URLSearchParams(location.search).get('clientForm') === 'desktop' ? 'desktop' : 'web'
   );
 
   const shell = body.getAttribute('data-shell');
+  if (!shell || shell === 'bare' || !window.RTIcons) return;
 
-  if (!shell || shell === 'bare' || !window.RTIcons) {
-    return;
-  }
-
-  // 由脚本自身位置（prototype/assets/）推导 demos 根：任意子目录页面都无需手写 ../ 相对路径
   const BASE = new URL('../', document.currentScript.src);
-
   const mode = body.getAttribute('data-mode') || 'none';
   const active = body.getAttribute('data-active') || '';
   const workspace = body.getAttribute('data-workspace') || '';
@@ -32,30 +24,24 @@
     return '<span data-icon="' + name + '"></span>';
   }
 
-  /* ---------- 路由注册表（跳转单一事实源）：key → demos 根相对路径 ---------- */
   const ROUTES = {
-    // 顶栏右侧入口
     'my-workspaces': 'workspace/list.html',
     'my-projects': 'workspace/projects.html',
     'workspace-manage': 'workspace/info.html',
     'system-admin': 'admin/dashboard.html',
-    // logo（业务端 goHome：项目模式回工作台，否则回空间列表；管理端 logo 在真实应用中不可点）
     'project-home': 'project/dashboard.html',
-    // 顶栏动态菜单（与 data-active 同名，高亮与跳转共用 key）
     info: 'workspace/info.html',
     members: 'workspace/members.html',
     projects: 'workspace/projects.html',
     ft: 'project/functional-testing.html',
     bugs: 'project/bugs.html',
     api: 'project/api-testing.html',
-    // 管理端侧边栏（key 与页面 data-active 一致，高亮与跳转共用）
     dashboard: 'admin/dashboard.html',
     users: 'admin/users.html',
     roles: 'admin/roles.html',
     workspaces: 'admin/workspaces.html',
     files: 'admin/files.html',
     'ai-config': 'admin/ai-config.html',
-    // project 页左侧导航
     'ft-cases': 'project/functional-testing.html',
     'ft-reviews': 'project/reviews.html',
     'ft-plans': 'project/plans.html',
@@ -79,7 +65,6 @@
     return new URL(ROUTES[key], BASE).href;
   }
 
-  /* ---------- 动态菜单（BusinessLayout 顶部） ---------- */
   const MENUS = {
     workspace: [
       { key: 'info', label: '空间信息', icon: 'info-filled' },
@@ -93,13 +78,170 @@
     ],
   };
 
-  function menuHtml() {
-    if (shell === 'admin') return '';
-    const items = MENUS[mode];
-    if (!items) {
-      return '<div class="topbar__menu"><span class="topbar__menu-hint">请选择一个工作空间</span></div>';
+  const SIDE_ACTIVE_ALIAS = {
+    'api-schedule-form.html': 'api-schedules.html',
+    'ai-task-detail.html': 'ai-task-center.html',
+  };
+
+  function currentFile() {
+    const path = decodeURIComponent(location.pathname);
+    const name = path.slice(path.lastIndexOf('/') + 1);
+    return SIDE_ACTIVE_ALIAS[name] || name;
+  }
+
+  function esc(s) {
+    return String(s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function logoHtml() {
+    const inner =
+      '<span class="topbar__logo-mark">' +
+      icon('zap') +
+      '</span>' +
+      '<span class="topbar__logo-text">RoboTest</span>';
+    if (shell === 'admin') return '<div class="topbar__logo">' + inner + '</div>';
+    const homeKey = mode === 'project' ? 'project-home' : 'my-workspaces';
+    return '<a class="topbar__logo" href="' + href(homeKey) + '" title="回到首页">' + inner + '</a>';
+  }
+
+  function contextHtml() {
+    if (shell === 'admin') {
+      return '<span class="shell-tag shell-tag--solid">系统管理</span>';
     }
-    let html = '<div class="topbar__menu">';
+    if (!workspace) {
+      return (
+        '<div class="ctx-switch" data-ctx-root>' +
+        '<div class="ctx" data-ctx>' +
+        '<button class="ctx__cta" type="button" aria-haspopup="menu" aria-expanded="false">' +
+        icon('folder-open') +
+        '<span>选择工作空间</span>' +
+        icon('chevron-down') +
+        '</button>' +
+        '<div class="ctx__menu" role="menu">' +
+        '<div class="ctx__search">' +
+        icon('search') +
+        '<input type="text" placeholder="搜索工作空间" /></div>' +
+        '<div class="ctx__group">可进入的空间</div>' +
+        '<a class="ctx__item" data-name="质量平台工作空间" href="' +
+        href('my-workspaces') +
+        '"><span class="item-icon">' +
+        icon('building') +
+        '</span><span class="item-name">质量平台工作空间</span></a>' +
+        '<a class="ctx__item" data-name="支付中台测试空间" href="' +
+        href('my-workspaces') +
+        '"><span class="item-icon">' +
+        icon('building') +
+        '</span><span class="item-name">支付中台测试空间</span></a>' +
+        '<div class="ctx__footer"><a class="ctx__footer-link" href="' +
+        href('my-workspaces') +
+        '">' +
+        icon('folder-open') +
+        '<span>查看全部空间</span></a></div>' +
+        '</div></div></div>'
+      );
+    }
+
+    const ws = esc(workspace);
+    const wsMenu =
+      '<div class="ctx" data-ctx>' +
+      '<button class="ctx__trigger" type="button" aria-haspopup="menu" aria-expanded="false">' +
+      '<span class="ctx__kind">空间</span><span class="ctx__label" data-ctx-label>' +
+      ws +
+      '</span><span class="ctx__chev">' +
+      icon('chevron-down') +
+      '</span>' +
+      '</button>' +
+      '<div class="ctx__menu" role="menu">' +
+      '<div class="ctx__search">' +
+      icon('search') +
+      '<input type="text" placeholder="搜索工作空间" /></div>' +
+      '<div class="ctx__group">最近访问</div>' +
+      '<a class="ctx__item is-current" data-name="' +
+      ws +
+      '" href="' +
+      href('info') +
+      '"><span class="item-icon">' +
+      icon('building') +
+      '</span><span class="item-name">' +
+      ws +
+      '</span><span class="item-check">' +
+      icon('check') +
+      '</span></a>' +
+      '<a class="ctx__item" data-name="支付中台测试空间" href="' +
+      href('my-workspaces') +
+      '"><span class="item-icon">' +
+      icon('building') +
+      '</span><span class="item-name">支付中台测试空间</span></a>' +
+      '<a class="ctx__item" data-name="移动端研发空间" href="' +
+      href('my-workspaces') +
+      '"><span class="item-icon">' +
+      icon('building') +
+      '</span><span class="item-name">移动端研发空间</span></a>' +
+      '<div class="ctx__footer"><a class="ctx__footer-link" href="' +
+      href('my-workspaces') +
+      '">' +
+      icon('folder-open') +
+      '<span>查看全部空间</span></a></div>' +
+      '</div></div>';
+
+    let projMenu = '';
+    if (mode === 'project') {
+      const projName = esc(project || '选择项目');
+      projMenu =
+        '<span class="ctx__sep">/</span>' +
+        '<div class="ctx" data-ctx>' +
+        '<button class="ctx__trigger" type="button" aria-haspopup="menu" aria-expanded="false">' +
+        '<span class="ctx__kind">项目</span><span class="ctx__label" data-ctx-label>' +
+        projName +
+        '</span><span class="ctx__chev">' +
+        icon('chevron-down') +
+        '</span>' +
+        '</button>' +
+        '<div class="ctx__menu" role="menu">' +
+        '<div class="ctx__search">' +
+        icon('search') +
+        '<input type="text" placeholder="搜索项目" /></div>' +
+        '<div class="ctx__group">当前空间下的项目</div>' +
+        '<a class="ctx__item is-current" data-name="' +
+        projName +
+        '" href="' +
+        href('project-home') +
+        '"><span class="item-icon">' +
+        icon('folder') +
+        '</span><span class="item-name">' +
+        projName +
+        '</span><span class="item-check">' +
+        icon('check') +
+        '</span></a>' +
+        '<a class="ctx__item" data-name="API 网关" href="' +
+        href('my-projects') +
+        '"><span class="item-icon">' +
+        icon('folder') +
+        '</span><span class="item-name">API 网关</span></a>' +
+        '<a class="ctx__item" data-name="计费中心" href="' +
+        href('my-projects') +
+        '"><span class="item-icon">' +
+        icon('folder') +
+        '</span><span class="item-name">计费中心</span></a>' +
+        '<div class="ctx__footer"><a class="ctx__footer-link" href="' +
+        href('my-projects') +
+        '">' +
+        icon('menu') +
+        '<span>查看项目列表</span></a></div>' +
+        '</div></div>';
+    }
+    return '<div class="ctx-switch" data-ctx-root>' + wsMenu + projMenu + '</div>';
+  }
+
+  function menuHtml() {
+    if (shell === 'admin') return '<div class="topbar__spacer"></div>';
+    const items = MENUS[mode];
+    if (!items) return '<div class="topbar__spacer"></div>';
+    let html = '<nav class="topbar__menu" aria-label="主导航">';
     items.forEach(function (it) {
       html +=
         '<a class="menu-item' +
@@ -112,90 +254,92 @@
         it.label +
         '</span></a>';
     });
-    return html + '</div>';
+    return html + '</nav>';
   }
 
-  /* ---------- 上下文标签 ---------- */
-  function tagsHtml() {
-    let html = '';
-    if (shell === 'admin') {
-      html += '<span class="shell-tag shell-tag--solid">系统管理</span>';
-      return '<div class="topbar__tags">' + html + '</div>';
-    }
-    if (workspace && (mode === 'workspace' || mode === 'project')) {
-      html += '<span class="shell-tag shell-tag--brand">' + workspace + '</span>';
-    }
-    if (project && mode === 'project') {
-      html += '<span class="shell-tag shell-tag--neutral">' + project + '</span>';
-    }
-    return html ? '<div class="topbar__tags">' + html + '</div>' : '';
+  function userHtml(name, initial) {
+    return (
+      '<div class="topbar__user-wrap" data-user>' +
+      '<button class="topbar__user" type="button" aria-haspopup="menu" aria-expanded="false">' +
+      '<span class="avatar avatar--brand">' +
+      initial +
+      '</span>' +
+      '<span class="topbar__username">' +
+      name +
+      '</span>' +
+      icon('chevron-down') +
+      '</button>' +
+      '<div class="user-menu" role="menu">' +
+      '<a class="user-menu__item" href="javascript:void(0)">' +
+      icon('user') +
+      '<span>个人设置</span></a>' +
+      '<a class="user-menu__item" href="javascript:void(0)">' +
+      icon('lock') +
+      '<span>修改密码</span></a>' +
+      '<div class="user-menu__sep"></div>' +
+      '<a class="user-menu__item user-menu__item--danger" href="javascript:void(0)">' +
+      icon('ban') +
+      '<span>退出登录</span></a>' +
+      '</div>' +
+      '</div>'
+    );
   }
 
-  // 详情/表单页归属其列表菜单项：页面文件名 → 应高亮的侧栏目标（顶栏激活态同样复用）
-  const SIDE_ACTIVE_ALIAS = {
-    'api-schedule-form.html': 'api-schedules.html',
-    'ai-task-detail.html': 'ai-task-center.html',
-  };
-
-  /* ---------- 右侧入口 ---------- */
   function rightIconsHtml() {
     let html = '<div class="topbar__icons">';
-    html += '<a class="icon-btn" href="' + href('my-workspaces') + '">' + icon('folder-open') + '<span>我的空间</span></a>';
+    if (shell === 'admin') {
+      html +=
+        '<a class="icon-btn" href="' +
+        href('my-workspaces') +
+        '" title="进入工作台">' +
+        icon('arrow-left') +
+        '<span>进入工作台</span></a>';
+      html += '<span class="shell-divider"></span>';
+      html += userHtml('管理员', '管');
+      return html + '</div>';
+    }
+
     if (mode === 'project') {
-      html += '<a class="icon-btn icon-btn--active" href="' + href('my-projects') + '">' + icon('folder') + '<span>我的项目</span></a>';
-      // 项目页顶栏 AI 任务角标：任务中心与详情页共用激活态，别名映射见 SIDE_ACTIVE_ALIAS
       const aiTaskActive = href('ai-task-center').endsWith('/' + currentFile());
       html +=
-        '<a class="icon-btn' +
+        '<a class="icon-btn icon-btn--icon-only' +
         (aiTaskActive ? ' icon-btn--active' : '') +
         '" href="' +
         href('ai-task-center') +
-        '">' +
+        '" title="AI 任务" aria-label="AI 任务">' +
         icon('sparkle') +
-        '<span>AI 任务</span></a>';
+        '</a>';
     }
     if (mode === 'workspace' || mode === 'project') {
-      html += '<a class="icon-btn" href="' + href('workspace-manage') + '">' + icon('settings') + '<span>空间管理</span></a>';
+      html +=
+        '<a class="icon-btn icon-btn--icon-only" href="' +
+        href('workspace-manage') +
+        '" title="空间管理" aria-label="空间管理">' +
+        icon('grid') +
+        '</a>';
     }
-    const adminActive = shell === 'admin';
     html +=
-      '<a class="icon-btn' +
-      (adminActive ? ' icon-btn--active' : '') +
-      '" href="' +
+      '<a class="icon-btn icon-btn--icon-only" href="' +
       href('system-admin') +
-      '">' +
-      icon('monitor') +
-      '<span>系统管理</span></a>';
+      '" title="系统管理" aria-label="系统管理">' +
+      icon('settings') +
+      '</a>';
     html += '<span class="shell-divider"></span>';
-    html +=
-      '<div class="topbar__user"><span class="avatar avatar--brand">张</span>' +
-      '<span class="topbar__username">张明</span>' +
-      icon('chevron-down') +
-      '</div>';
+    html += userHtml('张明', '张');
     return html + '</div>';
   }
 
-  /* ---------- 顶栏（业务端 logo 可点回上下文首页，与 BusinessLayout.goHome 对齐） ---------- */
-  function logoHtml() {
-    const inner =
-      '<span class="topbar__logo-mark">' + icon('zap') + '</span>' +
-      '<span class="topbar__logo-text">RoboTest</span>';
-    if (shell === 'admin') {
-      return '<div class="topbar__logo">' + inner + '</div>';
-    }
-    const homeKey = mode === 'project' ? 'project-home' : 'my-workspaces';
-    return '<a class="topbar__logo" href="' + href(homeKey) + '">' + inner + '</a>';
-  }
+  const topbar =
+    '<header class="topbar">' +
+    logoHtml() +
+    '<div class="topbar__divider"></div>' +
+    contextHtml() +
+    menuHtml() +
+    rightIconsHtml() +
+    '</header>';
 
-  const topbar = '<header class="topbar">' + logoHtml() + tagsHtml() + menuHtml() + rightIconsHtml() + '</header>';
-
-  /* ---------- 管理端侧边栏（概览置顶不入组；功能按组织与权限/平台配置分组，角色管理与用户管理相邻） ---------- */
   const ADMIN_SIDE = [
-    {
-      items: [
-        { key: 'dashboard', label: '数据概览', icon: 'gauge' },
-      ],
-    },
+    { items: [{ key: 'dashboard', label: '数据概览', icon: 'gauge' }] },
     {
       title: '组织与权限',
       items: [
@@ -204,16 +348,8 @@
         { key: 'workspaces', label: '空间管理', icon: 'building' },
       ],
     },
-    {
-      title: '资源管理',
-      items: [
-        { key: 'files', label: '文件管理', icon: 'folder-open' },
-      ],
-    },
-    {
-      title: 'AI 能力',
-      items: [{ key: 'ai-config', label: 'AI 配置', icon: 'sparkle' }],
-    },
+    { title: '资源管理', items: [{ key: 'files', label: '文件管理', icon: 'folder-open' }] },
+    { title: 'AI 能力', items: [{ key: 'ai-config', label: 'AI 配置', icon: 'sparkle' }] },
   ];
 
   function sideHtml() {
@@ -239,16 +375,13 @@
     return html + '</aside>';
   }
 
-  /* ---------- project 页左侧导航（页面只留 data-side 占位） ---------- */
   const SIDES = {
-    // 顺序与标签同实际 useFunctionalTesting.menuItems：需求列表为侧栏首位子项（链路上游 需求→用例→缺陷，交互 07 §1）
     ft: [
       { key: 'ft-requirements', label: '需求列表', icon: 'tickets' },
       { key: 'ft-cases', label: '测试用例', icon: 'document' },
       { key: 'ft-reviews', label: '测试评审', icon: 'check-circle' },
       { key: 'ft-plans', label: '测试计划', icon: 'calendar' },
       { key: 'ft-environments', label: '测试环境', icon: 'compass' },
-      // AI 任务中心在真实应用由顶栏角标进入；原型在侧栏补常驻入口，便于直达
       { key: 'ai-task-center', label: 'AI 任务中心', icon: 'sparkle' },
     ],
     api: [
@@ -260,18 +393,11 @@
       { key: 'api-schedules', label: '定时任务', icon: 'timer' },
       { group: '项目设置' },
       { key: 'api-environments', label: '环境管理', icon: 'compass' },
-      // 项目设置分组入口对项目成员常驻可见（交互 26 §1），不按页面裁剪
       { key: 'api-gitlab', label: 'GitLab 集成', icon: 'connection' },
       { key: 'api-functions', label: '函数管理', icon: 'layers' },
       { key: 'api-components', label: '公共组件', icon: 'box' },
     ],
   };
-
-  function currentFile() {
-    const path = decodeURIComponent(location.pathname);
-    const name = path.slice(path.lastIndexOf('/') + 1);
-    return SIDE_ACTIVE_ALIAS[name] || name;
-  }
 
   function sideItemHtml(it, current) {
     if (it.group) {
@@ -297,11 +423,12 @@
       if (!def) return;
       const current = currentFile();
       el.innerHTML = def
-        .map(function (it) { return sideItemHtml(it, current); })
+        .map(function (it) {
+          return sideItemHtml(it, current);
+        })
         .join('');
     });
 
-    // 兜底：个别页面若保留手写侧栏标记，按文案接上同一注册表，保证导航一律可跳转
     const labelKeys = {};
     Object.keys(SIDES).forEach(function (name) {
       SIDES[name].forEach(function (it) {
@@ -320,7 +447,62 @@
     });
   }
 
+  function bindTopbarInteractions() {
+    function closeAll(except) {
+      document.querySelectorAll('[data-ctx].is-open, [data-user].is-open').forEach(function (el) {
+        if (el !== except) {
+          el.classList.remove('is-open');
+          const t = el.querySelector('.ctx__trigger, .ctx__cta, .topbar__user');
+          if (t) t.setAttribute('aria-expanded', 'false');
+        }
+      });
+    }
+
+    document.querySelectorAll('[data-ctx]').forEach(function (ctx) {
+      const trigger = ctx.querySelector('.ctx__trigger, .ctx__cta');
+      if (!trigger) return;
+      trigger.addEventListener('click', function (e) {
+        e.stopPropagation();
+        const willOpen = !ctx.classList.contains('is-open');
+        closeAll(ctx);
+        ctx.classList.toggle('is-open', willOpen);
+        trigger.setAttribute('aria-expanded', String(willOpen));
+      });
+
+      const input = ctx.querySelector('.ctx__search input');
+      if (input) {
+        input.addEventListener('input', function () {
+          const q = input.value.trim().toLowerCase();
+          ctx.querySelectorAll('.ctx__item[data-name]').forEach(function (item) {
+            const name = (item.getAttribute('data-name') || '').toLowerCase();
+            item.style.display = !q || name.indexOf(q) !== -1 ? '' : 'none';
+          });
+        });
+      }
+    });
+
+    document.querySelectorAll('[data-user]').forEach(function (wrap) {
+      const trigger = wrap.querySelector('.topbar__user');
+      if (!trigger) return;
+      trigger.addEventListener('click', function (e) {
+        e.stopPropagation();
+        const willOpen = !wrap.classList.contains('is-open');
+        closeAll(wrap);
+        wrap.classList.toggle('is-open', willOpen);
+        trigger.setAttribute('aria-expanded', String(willOpen));
+      });
+    });
+
+    document.addEventListener('click', function () {
+      closeAll(null);
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') closeAll(null);
+    });
+  }
+
   body.insertAdjacentHTML('afterbegin', topbar + sideHtml());
   renderSides();
+  bindTopbarInteractions();
   window.RTIcons.hydrate(document);
 })();

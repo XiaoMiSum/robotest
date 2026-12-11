@@ -125,6 +125,8 @@ a:hover {
   gap: 2px;
   flex: 1;
   min-width: 0;
+  margin-left: 10px;
+  overflow: visible;
 }
 
 .topbar__menu-hint {
@@ -162,6 +164,28 @@ a:hover {
   background: var(--shell-item-active);
   color: var(--brand-700);
   font-weight: 600;
+}
+
+/* 顶栏主导航选中态：蓝字 + 底部指示条（与视觉设计 6.2 / 02-global-navigation.md 一致） */
+.topbar__menu .menu-item--active {
+  background: transparent;
+  color: var(--brand-500);
+  position: relative;
+}
+.topbar__menu .menu-item--active::after {
+  content: '';
+  position: absolute;
+  bottom: -10px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 60%;
+  height: 2px;
+  background: var(--brand-500);
+  border-radius: 1px;
+}
+.topbar__menu .menu-item--active:hover {
+  background: var(--shell-item-active);
+  color: var(--brand-500);
 }
 
 /* 顶栏右侧图标按钮 */
@@ -1873,4 +1897,66 @@ body[data-client-form="desktop"] .split__side:only-child {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* ==================== V1.1 Topbar Redesign: context switcher + compact tools ==================== */
+.topbar__divider { width: 1px; height: 18px; background: var(--n-200); flex-shrink: 0; margin: 0 4px; }
+.topbar__spacer { flex: 1; min-width: 0; }
+
+.ctx-switch { display: flex; align-items: center; gap: 2px; flex-shrink: 0; min-width: 0; }
+.ctx { position: relative; }
+.ctx__trigger { display: inline-flex; align-items: center; gap: 6px; max-width: 220px; padding: 6px 10px; border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--n-800); font-size: 13px; font-weight: 600; cursor: pointer; transition: all .15s ease; white-space: nowrap; font-family: inherit; }
+.ctx__trigger:hover { background: var(--n-50); color: var(--n-900); }
+.ctx.is-open .ctx__trigger { background: var(--brand-50); color: var(--brand-700); border-color: var(--brand-100); }
+.ctx__kind { font-size: 11px; font-weight: 500; color: var(--n-400); margin-right: 2px; flex-shrink: 0; }
+.ctx.is-open .ctx__kind { color: var(--brand-400); }
+.ctx__label { overflow: hidden; text-overflow: ellipsis; }
+.ctx__chev { width: 14px; height: 14px; color: var(--n-400); flex-shrink: 0; transition: transform .15s ease; display: inline-flex; }
+.ctx__chev svg { width: 14px; height: 14px; }
+.ctx.is-open .ctx__chev { transform: rotate(180deg); color: var(--brand-500); }
+.ctx__sep { color: var(--n-300); font-size: 14px; padding: 0 2px; flex-shrink: 0; user-select: none; }
+.ctx__menu { display: none; position: absolute; top: calc(100% + 8px); left: 0; width: 300px; background: #fff; border: 1px solid var(--n-200); border-radius: 12px; box-shadow: 0 12px 28px -8px rgba(0,0,0,.14), 0 2px 6px rgba(0,0,0,.04); padding: 8px; z-index: 200; }
+.ctx.is-open .ctx__menu { display: block; }
+.ctx__search { display: flex; align-items: center; gap: 8px; padding: 8px 10px; margin-bottom: 6px; background: var(--n-50); border: 1px solid var(--n-200); border-radius: 8px; color: var(--n-400); }
+.ctx__search svg { width: 14px; height: 14px; flex-shrink: 0; }
+.ctx__search input { border: 0; outline: 0; background: transparent; font-size: 12px; color: var(--n-800); width: 100%; padding: 0; font-family: inherit; }
+.ctx__group { padding: 8px 8px 4px; font-size: 11px; font-weight: 600; color: var(--n-400); letter-spacing: .02em; }
+.ctx__item { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 8px; font-size: 13px; color: var(--n-700); cursor: pointer; transition: all .12s ease; text-decoration: none; }
+.ctx__item:hover { background: var(--n-50); color: var(--n-900); }
+.ctx__item.is-current { background: var(--brand-50); color: var(--brand-700); font-weight: 500; }
+.ctx__item .item-icon { width: 16px; height: 16px; color: var(--n-400); flex-shrink: 0; display: inline-flex; }
+.ctx__item .item-icon svg { width: 16px; height: 16px; }
+.ctx__item.is-current .item-icon { color: var(--brand-500); }
+.ctx__item .item-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctx__item .item-meta { font-size: 11px; color: var(--n-400); flex-shrink: 0; }
+.ctx__item .item-check { width: 14px; height: 14px; color: var(--brand-500); flex-shrink: 0; display: inline-flex; }
+.ctx__item .item-check svg { width: 14px; height: 14px; }
+.ctx__footer { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--n-100); }
+.ctx__footer-link { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; font-size: 12px; color: var(--n-600); cursor: pointer; text-decoration: none; }
+.ctx__footer-link:hover { background: var(--n-50); color: var(--n-900); }
+.ctx__footer-link svg { width: 14px; height: 14px; color: var(--n-400); }
+.ctx__cta { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 8px; border: 1px dashed var(--brand-300); background: var(--brand-50); color: var(--brand-600); font-size: 13px; font-weight: 500; cursor: pointer; transition: all .15s ease; font-family: inherit; }
+.ctx__cta:hover { background: #e8f1ff; border-color: var(--brand-400); }
+.ctx__cta svg { width: 14px; height: 14px; }
+
+.icon-btn--icon-only { padding: 7px 11px; gap: 0; min-width: 34px; justify-content: center; }
+.icon-btn--icon-only svg { width: 16px; height: 16px; }
+
+/* user dropdown (prototype) */
+.topbar__user-wrap { position: relative; }
+.topbar__user { border: 0; background: transparent; font-family: inherit; }
+.user-menu { display: none; position: absolute; top: calc(100% + 8px); right: 0; width: 180px; background: #fff; border: 1px solid var(--n-200); border-radius: 12px; box-shadow: 0 12px 28px -8px rgba(0,0,0,.14), 0 2px 6px rgba(0,0,0,.04); padding: 6px; z-index: 200; }
+.topbar__user-wrap.is-open .user-menu { display: block; }
+.topbar__user-wrap.is-open .topbar__user { background: var(--shell-item-hover); }
+.user-menu__item { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 8px; font-size: 13px; color: var(--n-700); text-decoration: none; cursor: pointer; }
+.user-menu__item:hover { background: var(--n-50); color: var(--n-900); }
+.user-menu__item svg { width: 15px; height: 15px; color: var(--n-500); }
+.user-menu__item--danger { color: #dc2626; }
+.user-menu__item--danger:hover { background: #fef2f2; color: #dc2626; }
+.user-menu__item--danger svg { color: #dc2626; }
+.user-menu__sep { height: 1px; background: var(--n-100); margin: 4px 6px; }
+
+@media (max-width: 1100px) {
+  .topbar__username { display: none; }
+  .ctx__label { max-width: 120px; }
 }

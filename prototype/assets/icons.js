@@ -75,6 +75,8 @@
     key: '<circle cx="8" cy="14.5" r="4"/><path d="M11 11.5L19.5 3M16.5 6l2.5 2.5M14.5 8l2 2"/>',
     star: '<path d="M12 4l2.4 4.9 5.4.8-3.9 3.8.9 5.4-4.8-2.5-4.8 2.5.9-5.4L4.2 9.7l5.4-.8z"/>',
     grid: '<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>',
+    'office-building': '<path d="M3 21h18"/><path d="M6 21V5a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v16"/><path d="M14 9h3a1 1 0 0 1 1 1v11"/><path d="M9 7h2M9 10h2M9 13h2M9 16h2M16 12h.01M16 15h.01M16 18h.01"/>',
+    'set-up': '<path d="M4 6h9"/><path d="M16 6h4"/><circle cx="14.5" cy="6" r="1.8"/><path d="M4 12h2"/><path d="M9 12h11"/><circle cx="7.5" cy="12" r="1.8"/><path d="M4 18h9"/><path d="M16 18h4"/><circle cx="14.5" cy="18" r="1.8"/>',
     list: '<path d="M8.5 6.5h12M8.5 12h12M8.5 17.5h12"/><circle cx="4.5" cy="6.5" r="1.2"/><circle cx="4.5" cy="12" r="1.2"/><circle cx="4.5" cy="17.5" r="1.2"/>',
     terminal: '<rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="M7 9.5l3 2.5-3 2.5M12.5 15h4.5"/>',
     cloud: '<path d="M7.5 18.5a4 4 0 0 1-.4-8A5.5 5.5 0 0 1 17.8 11a3.8 3.8 0 0 1-.3 7.5z"/>',

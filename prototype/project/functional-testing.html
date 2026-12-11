@@ -371,38 +371,38 @@
   .req-pop blockquote { padding: 6px 12px; border-left: 3px solid var(--brand-500); background: var(--n-50); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
 
   /* ===== 右键菜单与工具条/树节点下拉（复用同一壳体，--dd 为窄版） ===== */
-  .ctx {
+  .ftctx {
     position: fixed; z-index: 230; width: 228px; padding: 6px;
     background: var(--n-0); border: 1px solid var(--n-200); border-radius: var(--radius-lg);
     box-shadow: var(--shadow-lg);
   }
-  .ctx--dd { width: auto; min-width: 152px; padding: 4px; }
-  .ctx--dd .ctx__item { white-space: nowrap; }
-  .ctx__item {
+  .ftctx--dd { width: auto; min-width: 152px; padding: 4px; }
+  .ftctx--dd .ftctx__item { white-space: nowrap; }
+  .ftctx__item {
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
     width: 100%; padding: 7px 10px; border: none; border-radius: var(--radius-md);
     background: none; font: inherit; font-size: var(--font-size-sm); color: var(--n-700);
     text-align: left; cursor: pointer;
   }
-  .ctx__item:hover { background: var(--n-50); color: var(--n-900); }
-  .ctx__item:disabled { color: var(--n-400); cursor: not-allowed; }
-  .ctx__item:disabled:hover { background: none; color: var(--n-400); }
-  .ctx__item--danger { color: var(--st-danger); }
-  .ctx__item--danger:hover { background: var(--st-danger-light); color: var(--st-danger-strong); }
-  .ctx__kbd { font-size: var(--font-size-xs); color: var(--n-400); }
-  .ctx__sep { height: 1px; margin: 5px 4px; background: var(--n-100); }
-  .ctx__row { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; padding: 6px 10px; }
-  .ctx__row-label { width: 26px; flex-shrink: 0; font-size: var(--font-size-xs); color: var(--n-500); }
-  .ctx__chip {
+  .ftctx__item:hover { background: var(--n-50); color: var(--n-900); }
+  .ftctx__item:disabled { color: var(--n-400); cursor: not-allowed; }
+  .ftctx__item:disabled:hover { background: none; color: var(--n-400); }
+  .ftctx__item--danger { color: var(--st-danger); }
+  .ftctx__item--danger:hover { background: var(--st-danger-light); color: var(--st-danger-strong); }
+  .ftctx__kbd { font-size: var(--font-size-xs); color: var(--n-400); }
+  .ftctx__sep { height: 1px; margin: 5px 4px; background: var(--n-100); }
+  .ftctx__row { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; padding: 6px 10px; }
+  .ftctx__row-label { width: 26px; flex-shrink: 0; font-size: var(--font-size-xs); color: var(--n-500); }
+  .ftctx__chip {
     display: inline-flex; align-items: center; gap: 4px;
     height: 22px; padding: 0 8px;
     border: 1px solid var(--n-200); border-radius: 999px; background: var(--n-0);
     font: inherit; font-size: var(--font-size-xs); color: var(--n-600); cursor: pointer;
   }
-  .ctx__chip:hover { border-color: var(--n-400); color: var(--n-800); }
-  .ctx__chip.is-selected { background: var(--brand-50); border-color: var(--brand-200); color: var(--brand-600); }
-  .ctx__chip [data-icon] { display: inline-flex; }
-  .ctx__chip [data-icon] svg { width: 12px; height: 12px; }
+  .ftctx__chip:hover { border-color: var(--n-400); color: var(--n-800); }
+  .ftctx__chip.is-selected { background: var(--brand-50); border-color: var(--brand-200); color: var(--brand-600); }
+  .ftctx__chip [data-icon] { display: inline-flex; }
+  .ftctx__chip [data-icon] svg { width: 12px; height: 12px; }
 
   /* ===== 通用输入/确认弹窗（新建、重命名、删除、切换文档，对应 ElMessageBox） ===== */
   .msgbox { width: 420px; }
@@ -565,13 +565,7 @@
 
 <main class="content content--flush">
   <div class="split">
-    <aside class="split__side" aria-label="功能测试导航">
-      <a class="menu-item side__item" href="requirements.html"><span data-icon="tickets" aria-hidden="true"></span><span>需求列表</span></a>
-      <a class="menu-item side__item menu-item--active" href="functional-testing.html" aria-current="page"><span data-icon="document" aria-hidden="true"></span><span>测试用例</span></a>
-      <a class="menu-item side__item" href="reviews.html"><span data-icon="check-circle" aria-hidden="true"></span><span>测试评审</span></a>
-      <a class="menu-item side__item" href="plans.html"><span data-icon="calendar" aria-hidden="true"></span><span>测试计划</span></a>
-      <a class="menu-item side__item" href="ft-environments.html"><span data-icon="compass" aria-hidden="true"></span><span>测试环境</span></a>
-    </aside>
+    <aside class="split__side" data-side="ft"></aside>
 
     <div class="split__main">
       <div class="ft-workspace">
@@ -711,13 +705,13 @@
 </main>
 
 <!-- 新建下拉：树顶 [新建]（根级）与节点 [+]（子级）共用 -->
-<div class="ctx ctx--dd" id="newMenu" role="menu" aria-label="新建" hidden>
-  <button class="ctx__item" type="button" role="menuitem" data-new="directory">新建目录</button>
-  <button class="ctx__item" type="button" role="menuitem" data-new="document">新建文档</button>
+<div class="ftctx ftctx--dd" id="newMenu" role="menu" aria-label="新建" hidden>
+  <button class="ftctx__item" type="button" role="menuitem" data-new="directory">新建目录</button>
+  <button class="ftctx__item" type="button" role="menuitem" data-new="document">新建文档</button>
 </div>
-<div class="ctx ctx--dd" id="dirNewMenu" role="menu" aria-label="在目录下新建" hidden>
-  <button class="ctx__item" type="button" role="menuitem" data-new="directory">新建子目录</button>
-  <button class="ctx__item" type="button" role="menuitem" data-new="document">新建文档</button>
+<div class="ftctx ftctx--dd" id="dirNewMenu" role="menu" aria-label="在目录下新建" hidden>
+  <button class="ftctx__item" type="button" role="menuitem" data-new="directory">新建子目录</button>
+  <button class="ftctx__item" type="button" role="menuitem" data-new="document">新建文档</button>
 </div>
 
 <!-- 输入 / 确认弹窗：新建、重命名、删除、切换文档（对应 ElMessageBox 的 prompt / confirm） -->
@@ -817,23 +811,23 @@
 
 <!-- 画布右键菜单：结构对照真实 MinderContextMenu -->
 <div class="ctx" id="ctxMenu" role="menu" hidden>
-  <button class="ctx__item" type="button" data-op="add-child"><span>新建下级节点</span><span class="ctx__kbd">Tab</span></button>
-  <button class="ctx__item" type="button" data-op="add-sibling"><span>新建同级节点</span><span class="ctx__kbd">Enter</span></button>
-  <div class="ctx__sep"></div>
-  <button class="ctx__item" type="button" data-op="copy"><span>复制</span><span class="ctx__kbd">Ctrl+C</span></button>
-  <button class="ctx__item" type="button" data-op="cut"><span>剪切</span><span class="ctx__kbd">Ctrl+X</span></button>
-  <button class="ctx__item" type="button" data-op="paste" disabled><span>粘贴</span><span class="ctx__kbd">Ctrl+V</span></button>
-  <div class="ctx__sep"></div>
-  <div class="ctx__row" data-chiprow>
-    <span class="ctx__row-label">类型</span>
-    <button class="ctx__chip is-selected" type="button" data-type="case"><i class="tdot tdot--case" aria-hidden="true"></i>用例</button>
-    <button class="ctx__chip" type="button" data-type="precondition"><i class="tdot tdot--precondition" aria-hidden="true"></i>前置</button>
-    <button class="ctx__chip" type="button" data-type="step"><i class="tdot tdot--step" aria-hidden="true"></i>步骤</button>
-    <button class="ctx__chip" type="button" data-type="expected"><i class="tdot tdot--expected" aria-hidden="true"></i>预期</button>
-    <button class="ctx__chip" type="button" data-mark="clear" title="清除标记" aria-label="清除标记"><span data-icon="x-circle" aria-hidden="true"></span></button>
+  <button class="ftctx__item" type="button" data-op="add-child"><span>新建下级节点</span><span class="ftctx__kbd">Tab</span></button>
+  <button class="ftctx__item" type="button" data-op="add-sibling"><span>新建同级节点</span><span class="ftctx__kbd">Enter</span></button>
+  <div class="ftctx__sep"></div>
+  <button class="ftctx__item" type="button" data-op="copy"><span>复制</span><span class="ftctx__kbd">Ctrl+C</span></button>
+  <button class="ftctx__item" type="button" data-op="cut"><span>剪切</span><span class="ftctx__kbd">Ctrl+X</span></button>
+  <button class="ftctx__item" type="button" data-op="paste" disabled><span>粘贴</span><span class="ftctx__kbd">Ctrl+V</span></button>
+  <div class="ftctx__sep"></div>
+  <div class="ftctx__row" data-chiprow>
+    <span class="ftctx__row-label">类型</span>
+    <button class="ftctx__chip is-selected" type="button" data-type="case"><i class="tdot tdot--case" aria-hidden="true"></i>用例</button>
+    <button class="ftctx__chip" type="button" data-type="precondition"><i class="tdot tdot--precondition" aria-hidden="true"></i>前置</button>
+    <button class="ftctx__chip" type="button" data-type="step"><i class="tdot tdot--step" aria-hidden="true"></i>步骤</button>
+    <button class="ftctx__chip" type="button" data-type="expected"><i class="tdot tdot--expected" aria-hidden="true"></i>预期</button>
+    <button class="ftctx__chip" type="button" data-mark="clear" title="清除标记" aria-label="清除标记"><span data-icon="x-circle" aria-hidden="true"></span></button>
   </div>
-  <div class="ctx__sep"></div>
-  <button class="ctx__item ctx__item--danger" type="button" data-op="delete-node"><span>删除节点</span><span class="ctx__kbd">Delete</span></button>
+  <div class="ftctx__sep"></div>
+  <button class="ftctx__item ftctx__item--danger" type="button" data-op="delete-node"><span>删除节点</span><span class="ftctx__kbd">Delete</span></button>
 </div>
 
 <script src="../assets/icons.js"></script>
@@ -1807,7 +1801,7 @@
       var opEl = e.target.closest('[data-op]')
       if (opEl) {
         // 右键菜单/编辑下拉点任意项即整体关闭，置灰项也不例外
-        if (opEl.closest('.ctx')) closeMenu()
+        if (opEl.closest('.ftctx')) closeMenu()
         if (opEl.disabled) return
         var op = OPS[opEl.getAttribute('data-op')]
         if (op) op()
@@ -2809,7 +2803,7 @@
     ctx.querySelectorAll('[data-chiprow]').forEach(function (row) {
       // 类型 chip 的选中标记由 renderMarks 统一维护，此处仅负责收起菜单
       row.addEventListener('click', function (e) {
-        if (e.target.closest('.ctx__chip')) closeMenu()
+        if (e.target.closest('.ftctx__chip')) closeMenu()
       })
     })
 

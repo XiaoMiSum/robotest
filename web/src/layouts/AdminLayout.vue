@@ -12,8 +12,6 @@ const authStore = useAuthStore()
 const navStore = useNavStore()
 const desktop = isDesktopClient()
 
-// 侧边栏菜单与业务顶栏动态菜单共享同一注册表（路由 meta.menu，nav store 按 section 分组并做权限过滤）
-// 嵌套子路由（如 /admin/ai/models → 「AI 配置」）取菜单项路径中最长前缀者，使子页面归属父菜单高亮
 const activeSidebarPath = computed(() => {
   const current = route.path
   let matched = ''
@@ -47,7 +45,7 @@ function handleUserCommand(cmd: string) {
   }
 }
 
-function goMyWorkspaces() {
+function goWorkbench() {
   router.push({ name: 'Workspaces' })
 }
 </script>
@@ -64,15 +62,15 @@ function goMyWorkspaces() {
       </div>
 
       <div class="admin-layout__topbar-right">
-        <div v-if="authStore.hasWorkspace" class="admin-layout__icon-btn" @click="goMyWorkspaces">
-          <el-icon><FolderOpened /></el-icon>
-          <span>我的空间</span>
-        </div>
-
-        <div v-if="authStore.hasSystemPermission" class="admin-layout__icon-btn admin-layout__icon-btn--active">
-          <el-icon><Monitor /></el-icon>
-          <span>系统管理</span>
-        </div>
+        <button
+          v-if="authStore.hasWorkspace"
+          type="button"
+          class="admin-layout__icon-btn"
+          @click="goWorkbench"
+        >
+          <el-icon><ArrowLeft /></el-icon>
+          <span>进入工作台</span>
+        </button>
 
         <el-divider direction="vertical" />
 
@@ -87,7 +85,7 @@ function goMyWorkspaces() {
           <template #dropdown>
             <el-dropdown-menu>
               <el-dropdown-item command="settings">
-                <el-icon><Setting /></el-icon>个人设置
+                <el-icon><User /></el-icon>个人设置
               </el-dropdown-item>
               <el-dropdown-item command="change-password">
                 <el-icon><Lock /></el-icon>修改密码
@@ -203,16 +201,13 @@ function goMyWorkspaces() {
   transition: all var(--transition-fast);
   white-space: nowrap;
   user-select: none;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
 
   &:hover {
     color: var(--color-neutral-900);
     background: var(--shell-item-hover);
-  }
-
-  &--active {
-    color: var(--color-primary-700);
-    background: var(--shell-item-active);
-    font-weight: 500;
   }
 }
 
@@ -271,35 +266,45 @@ function goMyWorkspaces() {
   --el-menu-hover-text-color: var(--shell-text-strong);
   --el-menu-active-color: var(--color-primary-500);
   border-right: none;
-  padding: 12px 8px;
-
-  :deep(.el-menu-item) {
-    height: 38px;
-    line-height: 38px;
-    margin: 3px 0;
-    padding: 0 12px;
-    border-radius: var(--radius-lg);
-    font-size: 13px;
-    transition: all var(--transition-fast);
-
-    &.is-active {
-      background: var(--shell-item-active);
-      font-weight: 600;
-    }
-
-    .el-icon {
-      font-size: 16px;
-    }
-  }
+  padding: 10px 8px;
+  background: transparent;
 }
 
-/* 分组标题：镜像 demo 侧栏 .side__group-title（与业务域「项目设置」同一分组词汇：10px 大写灰字 + 留白分隔） */
 .admin-layout__sidebar-group-title {
   padding: 14px 12px 6px;
   font-size: 10px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--color-neutral-400);
+}
+
+.admin-layout__sidebar-group-title:first-child {
+  padding-top: 6px;
+}
+
+.admin-layout__sidebar-menu :deep(.el-menu-item) {
+  height: 38px;
+  line-height: 38px;
+  margin: 2px 0;
+  border-radius: 8px;
+  color: var(--shell-text);
+  font-size: 13px;
+  padding: 0 12px;
+}
+
+.admin-layout__sidebar-menu :deep(.el-menu-item:hover) {
+  background: var(--shell-item-hover);
+  color: var(--shell-text-strong);
+}
+
+.admin-layout__sidebar-menu :deep(.el-menu-item.is-active) {
+  background: var(--shell-item-active);
+  color: var(--color-primary-700);
+  font-weight: 600;
+}
+
+.admin-layout__sidebar-menu :deep(.el-menu-item .el-icon) {
+  font-size: 16px;
 }
 
 /* 方案B：主体整体一张悬浮白卡，左缘 = 侧栏(16+180) + 间距 16 = 212px（视觉设计 6.1） */

@@ -64,7 +64,9 @@ describe('components/ai/AiTaskIndicator（顶栏进行中任务指示器，交�
 
   it('项目模式时显示并装载计数轮询', async () => {
     const root = await mountIndicator()
-    expect(root.text()).toContain('AI 任务')
+    const btn = root.find('.top-nav__icon-btn')
+    expect(btn.exists()).toBe(true)
+    expect(btn.attributes('aria-label')).toBe('AI 任务')
     expect(mocks.fetchAiRunningCount).toHaveBeenCalledTimes(1)
     expect(useAiTaskStore().countPollTimer).not.toBeNull()
   })
@@ -127,6 +129,6 @@ describe('components/ai/AiTaskIndicator（顶栏进行中任务指示器，交�
     await router.push('/workspace/projects/dashboard')
     await flushPromises()
     expect(mocks.fetchAiRunningCount).toHaveBeenCalledTimes(2)
-    expect(root.text()).toContain('AI 任务')
+    expect(root.find('.top-nav__icon-btn').attributes('aria-label')).toBe('AI 任务')
   })
 })
