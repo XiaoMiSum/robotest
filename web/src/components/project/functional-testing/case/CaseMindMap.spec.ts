@@ -21,8 +21,10 @@ describe('CaseMindMap · 画布悬浮入口（交互 04 §1.2）', () => {
     expect(source).not.toContain('border: `2px solid ${user.color}`')
   })
 
-  it('awareness 广播当前登录用户的真实名称与头像地址', () => {
-    expect(source).toContain('() => ({ name: authStore.displayName, avatarUrl: authStore.avatarUrl })')
+  it('awareness 广播当前登录用户的真实身份与头像地址', () => {
+    expect(source).toContain(
+      '() => ({ id: authStore.user?.id, name: authStore.displayName, avatarUrl: authStore.avatarUrl })',
+    )
     expect(source).not.toContain("name: 'me'")
   })
 })
