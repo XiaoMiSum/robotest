@@ -435,7 +435,7 @@ AI覆盖雷达全屏 / 非全屏均常驻，悬浮提示「扫描需求测试用
 
 - 由 `y-websocket` 的 `WebsocketProvider` 连接 `ws(s)://<host>/ws/documents`，房间名自动拼接为 `/ws/documents/{docId}`；浏览器 WebSocket 无法携带 Authorization 头，token 经查询参数供后端握手拦截器校验。
 - 服务端广播 Yjs 更新：可写二进制帧（sync step2 / update）广播前校验当前用户为文档成员，只读帧（sync step1、awareness）直接转发；服务端返回的 JSON 文本错误帧由前端解析并 `ElMessage.error` 展示。
-- Awareness 只交换用户信息（名称、颜色），用于画布右上角的在线用户头像（仅显示其他用户，头像描边取该用户颜色）；**不在画布上渲染他人光标或选中态**。
+- Awareness 交换用户信息（名称、头像地址），用于画布右上角的在线用户头像（仅显示其他用户）；头像样式与顶部导航栏用户头像一致：30px 圆形、有头像地址时展示图片，缺省回退姓名首字（大写）、主色底白字；**不在画布上渲染他人光标或选中态**。
 - `status` 事件驱动断线横幅与在线头像显隐（见 10.4），重连成功后立即冲刷一次持久化。
 
 ### 11.4 编辑模式保存
@@ -484,9 +484,11 @@ AI覆盖雷达全屏 / 非全屏均常驻，悬浮提示「扫描需求测试用
         </el-tooltip>
       </div>
 
-      <!-- 在线用户头像：位于雷达按钮下方纵向排列 -->
+      <!-- 在线用户头像：位于雷达按钮下方纵向排列，样式与顶部导航栏用户头像一致 -->
       <div v-if="onlineUsers.length" class="online-users">
-        <el-avatar v-for="user in onlineUsers" :key="user.id" :size="24" :style="{ border: `2px solid ${user.color}` }" />
+        <el-tooltip v-for="user in onlineUsers" :key="user.id" :content="user.name" placement="left">
+          <el-avatar :size="30" :src="user.avatarUrl || undefined">{{ user.name.charAt(0).toUpperCase() || '?' }}</el-avatar>
+        </el-tooltip>
       </div>
     </div>
 
@@ -574,6 +576,7 @@ AI覆盖雷达全屏 / 非全屏均常驻，悬浮提示「扫描需求测试用
 | V1.0 | 2026-11-20 | 4.1 补 AI 生成用例节点的「AI」徽标：仅 `type=case` 且 `aiGenerated=true` 显示，紧随「用例」徽标、青色圆角文字徽标 |
 | V1.0 | 2026-12-10 | 编辑模式用例节点悬浮窗升级为节点上方工具栏：白底圆角浮条、置顶展示，AI 优化与关联需求改为仅图标，新增平铺优先级 P0–P3；顶部工具条与右键菜单移除优先级入口 |
 | V1.0 | 2026-12-12 | 移除脑图顶部工具条：编辑、排版模板与类型标记入口下线，节点操作改由右键菜单与快捷键承载；AI覆盖雷达改为画布右上角悬浮按钮，在线头像移至其下方纵向排列 |
+| V1.0 | 2026-12-12 | 在线头像对齐顶部导航栏用户头像：Awareness 交换名称与头像地址，30px 主色底白字、有图展示图片、缺省回显姓名首字；移除颜色描边口径 |
 
 ---
 
