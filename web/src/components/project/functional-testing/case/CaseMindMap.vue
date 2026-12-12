@@ -67,7 +67,7 @@ const yjs = useMindmapYjs(
   persistence.setApplyingRemote,
   persistence.syncSnapshotFromRemote,
   persistence.schedulePersist,
-  () => ({ name: authStore.displayName, avatarUrl: authStore.avatarUrl }),
+  () => ({ id: authStore.user?.id, name: authStore.displayName, avatarUrl: authStore.avatarUrl }),
 )
 
 // 左键单击用例节点展开节点工具栏：按节点渲染框定位，浮于节点上方（交互 04 §1.2）

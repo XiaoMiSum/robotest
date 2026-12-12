@@ -9,6 +9,7 @@ const shared = vi.hoisted(() => ({
   deepListeners: [] as ((events: unknown[], transaction: { local: boolean }) => void)[],
   awarenessListeners: new Map<string, (() => void)[]>(),
   awarenessState: {} as Record<string, unknown>,
+  remoteStates: new Map<number, unknown>(),
   wsOnmessage: null as ((event: MessageEvent) => void) | null,
   wsTextPatched: false,
   wsLastMessageReceived: undefined as number | undefined,
@@ -66,6 +67,7 @@ vi.mock('y-websocket', () => {
       const m = new Map()
       m.set(1, this.state)
       m.set(999, { user: { name: 'alice', avatarUrl: 'https://img.test/alice.png' } })
+      shared.remoteStates.forEach((state, clientId) => m.set(clientId, state))
       return m
     },
     emit(event: string) {
@@ -113,7 +115,7 @@ function makeSut() {
   const setApplyingRemote = vi.fn()
   const syncSnapshotFromRemote = vi.fn()
   const schedulePersist = vi.fn()
-  const getLocalUser = vi.fn(() => ({ name: '张三', avatarUrl: 'https://img.test/zhang.png' }))
+  const getLocalUser = vi.fn(() => ({ id: 'u-me', name: '张三', avatarUrl: 'https://img.test/zhang.png' }))
   const sut = useMindmapYjs(
     getMinder,
     setWsProvider,
@@ -136,6 +138,7 @@ describe('useMindmapYjs', () => {
     shared.deepListeners.length = 0
     shared.awarenessListeners.clear()
     for (const key of Object.keys(shared.awarenessState)) delete shared.awarenessState[key]
+    shared.remoteStates.clear()
     shared.wsOnmessage = null
     shared.wsTextPatched = false
     shared.wsLastMessageReceived = undefined
@@ -247,13 +250,18 @@ describe('useMindmapYjs', () => {
     it('设置本地用户状态为当前登录用户的名称与头像地址', () => {
       const { sut } = makeSut()
       sut.setupYjs('doc-123')
-      expect(shared.awarenessState.user).toEqual({ name: '张三', avatarUrl: 'https://img.test/zhang.png' })
+      expect(shared.awarenessState.user).toMatchObject({
+        id: 'u-me',
+        name: '张三',
+        avatarUrl: 'https://img.test/zhang.png',
+      })
+      expect(typeof (shared.awarenessState.user as { joinedAt?: unknown }).joinedAt).toBe('number')
     })
 
     it('未提供本地用户信息时回退匿名用户', () => {
       const sut = useMindmapYjs(vi.fn(), vi.fn(), vi.fn(), vi.fn(), vi.fn())
       sut.setupYjs('doc-123')
-      expect(shared.awarenessState.user).toEqual({ name: '匿名用户', avatarUrl: '' })
+      expect(shared.awarenessState.user).toMatchObject({ id: '', name: '匿名用户', avatarUrl: '' })
     })
 
     it('awareness change 时更新 onlineUsers', () => {
@@ -263,6 +271,23 @@ describe('useMindmapYjs', () => {
       expect(sut.onlineUsers.value).toEqual([
         { id: '999', name: 'alice', avatarUrl: 'https://img.test/alice.png' },
       ])
+    })
+
+    it('同一用户刷新浏览器残留新旧连接时只保留最新一条头像', () => {
+      const { sut } = makeSut()
+      sut.setupYjs('doc-123')
+      shared.remoteStates.set(999, { user: { id: 'u-alice', name: 'alice', joinedAt: 100 } })
+      shared.remoteStates.set(1000, { user: { id: 'u-alice', name: 'alice', joinedAt: 200 } })
+      shared.awarenessListeners.get('change')?.forEach((fn) => fn())
+      expect(sut.onlineUsers.value).toEqual([{ id: 'u-alice', name: 'alice', avatarUrl: '' }])
+    })
+
+    it('按用户 id 排除自身，刷新后不把自己上一连接当成协作者', () => {
+      const { sut } = makeSut()
+      sut.setupYjs('doc-123')
+      shared.remoteStates.set(777, { user: { id: 'u-me', name: '张三', joinedAt: 100 } })
+      shared.awarenessListeners.get('change')?.forEach((fn) => fn())
+      expect(sut.onlineUsers.value.map((user) => user.id)).toEqual(['999'])
     })
   })
 

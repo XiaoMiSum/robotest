@@ -19,6 +19,7 @@ import {
 import type { Minder } from '@/minder/types'
 
 export interface CollabUser {
+  id?: string
   name: string
   avatarUrl?: string
 }
@@ -103,26 +104,42 @@ export function useMindmapYjs(
     })
 
     const awareness = wsProvider.awareness
-    // 在线头像与顶部导航栏用户头像同源：广播当前登录用户的真实名称与头像地址
+    // 在线头像与顶部导航栏用户头像同源：广播当前登录用户的真实身份与头像地址
     const localUser = getLocalUser?.()
+    const localUserId = localUser?.id?.trim() || ''
     awareness.setLocalStateField('user', {
+      id: localUserId,
       name: localUser?.name?.trim() || '匿名用户',
       avatarUrl: localUser?.avatarUrl?.trim() || '',
+      // 刷新后旧连接的 awareness 状态会滞留到超时清理，用加入时间区分同一用户的新旧连接
+      joinedAt: Date.now(),
     })
     awareness.on('change', () => {
-      const states = awareness.getStates()
-      const users: OnlineUser[] = []
-      states.forEach((state, clientId) => {
-        const user = state.user as { name?: unknown; avatarUrl?: unknown } | undefined
-        if (clientId !== ydoc!.clientID && user) {
-          users.push({
-            id: String(clientId),
-            name: typeof user.name === 'string' ? user.name : '',
-            avatarUrl: typeof user.avatarUrl === 'string' ? user.avatarUrl : '',
-          })
+      // 同一用户刷新浏览器会短暂并存新旧两个 clientId，按用户去重且只保留最新加入的一条；
+      // 自身按用户 id 排除，避免刷新后把上一连接残留状态当成其他协作者
+      const selfKey = localUserId || String(ydoc!.clientID)
+      const byUser = new Map<string, OnlineUser & { joinedAt: number }>()
+      awareness.getStates().forEach((state, clientId) => {
+        const user = state.user as
+          | { id?: unknown; name?: unknown; avatarUrl?: unknown; joinedAt?: unknown }
+          | undefined
+        if (!user) return
+        const key = typeof user.id === 'string' && user.id ? user.id : String(clientId)
+        if (key === selfKey) return
+        const candidate = {
+          id: key,
+          name: typeof user.name === 'string' ? user.name : '',
+          avatarUrl: typeof user.avatarUrl === 'string' ? user.avatarUrl : '',
+          joinedAt: typeof user.joinedAt === 'number' ? user.joinedAt : 0,
         }
+        const prev = byUser.get(key)
+        if (!prev || candidate.joinedAt >= prev.joinedAt) byUser.set(key, candidate)
       })
-      onlineUsers.value = users
+      onlineUsers.value = Array.from(byUser.values(), (entry) => ({
+        id: entry.id,
+        name: entry.name,
+        avatarUrl: entry.avatarUrl,
+      }))
     })
 
     const ymap = ydoc.getMap('mindmap')
