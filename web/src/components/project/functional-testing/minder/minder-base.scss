@@ -1,37 +1,9 @@
-/* 三模式脑图组件共用的结构样式（容器/工具栏/画布），由各组件 scoped 样式 @use 引入 */
+/* 三模式脑图组件共用的结构样式（容器/画布），由各组件 scoped 样式 @use 引入 */
 .mindmap-container {
   display: flex;
   flex-direction: column;
   height: 100%;
   position: relative;
-}
-
-/* 顶部常驻工具条：单行左对齐、以分隔线与画布相接、不随画布滚动；
-   脑图编辑类功能在非全屏下收纳为下拉、全屏下平铺，
-   按钮总量始终可单行容纳，不设自身横向滚动；
-   固定 40px 与左侧模块树 header 同高，保持两卡片顶部齐平 */
-.mindmap-toolbar {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: var(--space-xs);
-  height: 40px;
-  box-sizing: border-box;
-  padding: 0 12px;
-  border-bottom: 1px solid var(--color-neutral-200);
-  flex-wrap: nowrap;
-  z-index: 10;
-}
-
-/* 工具栏功能域分组：不用 el-button-group 是因为按钮需包 el-tooltip，
-   tooltip 包裹会破坏 button-group 的相邻边框合并；
-   分组不参与收缩，避免窄容器把按钮压扁 */
-.toolbar-group {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
 }
 
 .minder-canvas {

@@ -51,6 +51,7 @@ const getMinderTyped = () => getMinder() as unknown as import('@/minder/types').
 
 const persistence = useMindmapPersistence(getMinderTyped)
 
+// 布局模板无界面切换入口，仍用于初始化时应用持久化模板并随内容变更回写
 const layout = useMindmapLayout((cmd, ...args) => {
   getMinder()?.execCommand?.(cmd, ...args)
   kmEditorRef.value?.minder.fire('receiverfocus')
@@ -493,27 +494,6 @@ const menuTeleportTarget = computed(() =>
   isFullscreen.value && mindmapContainerRef.value ? mindmapContainerRef.value : 'body',
 )
 
-const hasSelectedNode = computed(() => Boolean(selectedNodeId.value))
-
-type EditCommand = 'undo' | 'redo' | 'addChild' | 'addSibling' | 'edit' | 'delete'
-const editActions: Record<EditCommand, () => void> = {
-  undo: () => nodeOps.undo(),
-  redo: () => nodeOps.redo(),
-  addChild: () => nodeOps.addChild(),
-  addSibling: () => nodeOps.addSibling(),
-  edit: () => nodeOps.editSelectedText(),
-  delete: () => nodeOps.deleteNode(),
-}
-const handleEditCommand = (command: unknown) => {
-  if (typeof command !== 'string') return
-  editActions[command as EditCommand]?.()
-}
-const templateNames = new Set(layout.templates.map((t) => t.name))
-const handleLayoutCommand = (command: unknown) => {
-  if (typeof command !== 'string') return
-  if (command === 'tidy') layout.tidyLayout()
-  else if (templateNames.has(command)) layout.switchTemplate(command)
-}
 </script>
 
 <template>
@@ -529,128 +509,15 @@ const handleLayoutCommand = (command: unknown) => {
       连接已断开，正在重连...
     </div>
 
-    <div class="mindmap-toolbar">
-      <template v-if="!isFullscreen">
-        <el-tooltip content="撤销、重做、节点操作与删除" placement="bottom">
-          <el-dropdown popper-class="case-edit-dropdown" @command="handleEditCommand">
-            <el-button text>
-              <el-icon><EditPen /></el-icon><span>编辑</span><el-icon class="toolbar-caret"><ArrowDown /></el-icon>
-            </el-button>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item command="undo" :disabled="!nodeOps.canUndo.value" class="toolbar-menu-item">
-                  <span>撤销</span><span class="menu-shortcut">Ctrl+Z</span>
-                </el-dropdown-item>
-                <el-dropdown-item command="redo" :disabled="!nodeOps.canRedo.value" class="toolbar-menu-item">
-                  <span>重做</span><span class="menu-shortcut">Ctrl+Y</span>
-                </el-dropdown-item>
-                <el-dropdown-item command="addChild" divided class="toolbar-menu-item" :disabled="!hasSelectedNode">
-                  <span>新建下级节点</span><span class="menu-shortcut">Tab</span>
-                </el-dropdown-item>
-                <el-dropdown-item command="addSibling" class="toolbar-menu-item" :disabled="!hasSelectedNode">
-                  <span>新建同级节点</span><span class="menu-shortcut">Enter</span>
-                </el-dropdown-item>
-                <el-dropdown-item command="edit" class="toolbar-menu-item" :disabled="!hasSelectedNode">
-                  <span>编辑内容</span><span class="menu-shortcut">F2</span>
-                </el-dropdown-item>
-                <el-dropdown-item command="delete" divided class="toolbar-menu-item toolbar-menu-item--danger" :disabled="!hasSelectedNode">
-                  <span>删除节点</span><span class="menu-shortcut">Delete</span>
-                </el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
-        </el-tooltip>
-        <!-- 模板名不回显占宽，仅经悬浮提示给出（交互设计 04 §1.2） -->
-        <el-tooltip :content="`排版模板：${layout.currentTemplateLabel.value}`" placement="bottom">
-          <el-dropdown @command="handleLayoutCommand">
-            <el-button text>
-              <el-icon><Grid /></el-icon><span>排版</span><el-icon class="toolbar-caret"><ArrowDown /></el-icon>
-            </el-button>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item
-                  v-for="t in layout.templates"
-                  :key="t.name"
-                  :command="t.name"
-                  :disabled="t.name === layout.currentTemplate.value"
-                  class="toolbar-menu-item"
-                >
-                  <el-icon v-if="t.name === layout.currentTemplate.value"><Check /></el-icon>
-                  <span>{{ t.label }}</span>
-                </el-dropdown-item>
-                <el-dropdown-item command="tidy" divided class="toolbar-menu-item">
-                  <el-icon><MagicStick /></el-icon><span>恢复自动排版</span>
-                </el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
-        </el-tooltip>
-      </template>
+    <div class="mindmap-canvas-area">
+      <div
+        ref="containerRef"
+        class="minder-canvas"
+        @contextmenu.prevent="onContextMenu"
+      />
 
-      <template v-else>
-        <div class="toolbar-group">
-          <el-tooltip content="撤销 (Ctrl+Z)" placement="bottom">
-            <el-button text :disabled="!nodeOps.canUndo.value" @click="nodeOps.undo"><el-icon><RefreshLeft /></el-icon></el-button>
-          </el-tooltip>
-          <el-tooltip content="重做 (Ctrl+Y)" placement="bottom">
-            <el-button text :disabled="!nodeOps.canRedo.value" @click="nodeOps.redo"><el-icon><RefreshRight /></el-icon></el-button>
-          </el-tooltip>
-        </div>
-        <el-divider direction="vertical" />
-        <div class="toolbar-group">
-          <el-tooltip content="添加子节点 (Tab)" placement="bottom">
-            <el-button text :disabled="!hasSelectedNode" @click="nodeOps.addChild"><el-icon><Plus /></el-icon><span>下级</span></el-button>
-          </el-tooltip>
-          <el-tooltip content="添加兄弟节点 (Enter)" placement="bottom">
-            <el-button text :disabled="!hasSelectedNode" @click="nodeOps.addSibling"><el-icon><Plus /></el-icon><span>同级</span></el-button>
-          </el-tooltip>
-          <el-tooltip content="编辑内容 (双击节点/F2)" placement="bottom">
-            <el-button text :disabled="!hasSelectedNode" @click="nodeOps.editSelectedText"><el-icon><EditPen /></el-icon></el-button>
-          </el-tooltip>
-          <el-tooltip content="删除 (Delete)" placement="bottom">
-            <el-button text class="toolbar-btn--danger" :disabled="!hasSelectedNode" @click="nodeOps.deleteNode"><el-icon><Delete /></el-icon></el-button>
-          </el-tooltip>
-        </div>
-        <el-divider direction="vertical" />
-        <div class="toolbar-group">
-          <el-tooltip :content="`排版模板：${layout.currentTemplateLabel.value}`" placement="bottom">
-            <el-dropdown size="small" @command="handleLayoutCommand">
-              <el-button text>
-                <el-icon><Grid /></el-icon><el-icon class="toolbar-caret"><ArrowDown /></el-icon>
-              </el-button>
-              <template #dropdown>
-                <el-dropdown-menu>
-                  <el-dropdown-item
-                    v-for="t in layout.templates"
-                    :key="t.name"
-                    :command="t.name"
-                    :disabled="t.name === layout.currentTemplate.value"
-                  >
-                    {{ t.label }}
-                  </el-dropdown-item>
-                </el-dropdown-menu>
-              </template>
-            </el-dropdown>
-          </el-tooltip>
-          <el-tooltip content="清除手动拖拽的节点偏移，恢复自动排版" placement="bottom">
-            <el-button text @click="layout.tidyLayout"><el-icon><MagicStick /></el-icon></el-button>
-          </el-tooltip>
-        </div>
-      </template>
-
-      <el-divider direction="vertical" />
-      <div class="toolbar-group">
-        <el-button text :class="['type-btn', { 'is-selected': selectedType === 'case' }]" :disabled="!hasSelectedNode" @click="nodeOps.markAs('case')"><span class="type-dot type-dot--case" /><span>用例</span></el-button>
-        <el-button text :class="['type-btn', { 'is-selected': selectedType === 'precondition' }]" :disabled="!hasSelectedNode" @click="nodeOps.markAs('precondition')"><span class="type-dot type-dot--precondition" /><span>前置</span></el-button>
-        <el-button text :class="['type-btn', { 'is-selected': selectedType === 'step' }]" :disabled="!hasSelectedNode" @click="nodeOps.markAs('step')"><span class="type-dot type-dot--step" /><span>步骤</span></el-button>
-        <el-button text :class="['type-btn', { 'is-selected': selectedType === 'expected' }]" :disabled="!hasSelectedNode" @click="nodeOps.markAs('expected')"><span class="type-dot type-dot--expected" /><span>预期</span></el-button>
-        <el-tooltip content="取消标记，恢复普通节点" placement="bottom">
-          <el-button text :disabled="!hasSelectedNode" @click="nodeOps.clearMark"><el-icon><CircleClose /></el-icon></el-button>
-        </el-tooltip>
-      </div>
-
-      <!-- AI覆盖雷达入口常驻工具条最右，全屏与非全屏共用同一按钮（详设 5.1） -->
-      <div v-if="caseGenEntryVisible" class="toolbar-ai-entry">
+      <!-- AI覆盖雷达：仅图标按钮，悬浮于画布右上角，全屏 / 非全屏均常驻（详设 5.1） -->
+      <div v-if="caseGenEntryVisible" class="mindmap-radar">
         <el-tooltip :content="caseGenGateReason || '扫描需求测试用例覆盖率并补齐缺漏'" placement="bottom">
           <el-button
             text
@@ -663,18 +530,13 @@ const handleLayoutCommand = (command: unknown) => {
           </el-button>
         </el-tooltip>
       </div>
-    </div>
 
-    <div
-      ref="containerRef"
-      class="minder-canvas"
-      @contextmenu.prevent="onContextMenu"
-    />
-
-    <div v-if="yjs.onlineUsers.value.length" class="online-users">
-      <el-avatar v-for="user in yjs.onlineUsers.value" :key="user.id" :size="24" :style="{ border: `2px solid ${user.color}` }">
-        {{ user.name.charAt(0) }}
-      </el-avatar>
+      <!-- 在线用户头像：位于雷达按钮下方纵向排列 -->
+      <div v-if="yjs.onlineUsers.value.length" class="online-users">
+        <el-avatar v-for="user in yjs.onlineUsers.value" :key="user.id" :size="24" :style="{ border: `2px solid ${user.color}` }">
+          {{ user.name.charAt(0) }}
+        </el-avatar>
+      </div>
     </div>
 
     <MinderNavigator v-if="minder && !loading" :minder="minder" />
@@ -884,25 +746,53 @@ const handleLayoutCommand = (command: unknown) => {
   padding: 4px;
   font-size: 12px;
   flex-shrink: 0;
+}
 
-  & ~ .online-users { top: 40px; }
+.mindmap-canvas-area {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.mindmap-radar {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 20;
+  display: flex;
+
+  :deep(.el-button) {
+    width: 30px;
+    height: 30px;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--color-neutral-200);
+    border-radius: var(--radius-md);
+    background: var(--el-bg-color);
+    box-shadow: var(--el-box-shadow-light);
+
+    &:hover {
+      background: var(--color-primary-50);
+      border-color: var(--color-primary-300);
+    }
+  }
+
+  .ai-icon {
+    width: 15px;
+    height: 15px;
+  }
 }
 
 .online-users {
   position: absolute;
-  top: var(--space-md);
-  right: var(--space-md);
+  top: 50px;
+  right: 12px;
   z-index: 10;
   display: flex;
+  flex-direction: column;
   gap: 4px;
-}
-
-/* 工具条结构样式（单行、分组、命令组右靠）由 minder-base 承载；
-   此处仅保留本组件的按钮视觉覆盖 */
-.mindmap-toolbar :deep(.el-button) {
-  padding-left: 8px;
-  padding-right: 8px;
-  margin-left: 0;
 }
 
 .type-dot {
@@ -918,28 +808,6 @@ const handleLayoutCommand = (command: unknown) => {
 .type-dot--precondition { background: var(--color-node-precondition); }
 .type-dot--step { background: var(--color-node-step); }
 .type-dot--expected { background: var(--color-node-expected); }
-
-.type-btn.is-selected {
-  background-color: var(--color-primary-50);
-  --el-fill-color-light: var(--color-primary-100);
-  --el-button-text-color: var(--color-primary-600);
-  --el-button-hover-text-color: var(--color-primary-600);
-}
-
-.toolbar-btn--danger { --el-button-hover-text-color: var(--color-danger); }
-
-.toolbar-ai-entry {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-
-  .ai-icon {
-    width: 15px;
-    height: 15px;
-  }
-}
-
-.toolbar-caret { margin-left: 2px; font-size: 10px; }
 
 .menu-action {
   @include menu.minder-menu-row;
@@ -1117,19 +985,4 @@ const handleLayoutCommand = (command: unknown) => {
   }
 }
 
-.case-edit-dropdown {
-  .el-dropdown-menu__item.toolbar-menu-item {
-    @include menu.minder-menu-row;
-    --el-font-size-base: #{menu.$minder-menu-font-size};
-    --el-dropdown-menuItem-hover-fill: #{menu.$minder-menu-hover-fill};
-    --el-dropdown-menuItem-hover-color: #{menu.$minder-menu-hover-color};
-  }
-
-  .el-dropdown-menu__item.toolbar-menu-item--danger {
-    --el-dropdown-menuItem-hover-color: #{menu.$minder-menu-danger-color};
-    color: menu.$minder-menu-danger-color;
-
-    &.is-disabled { color: var(--el-text-color-disabled); }
-  }
-}
 </style>
