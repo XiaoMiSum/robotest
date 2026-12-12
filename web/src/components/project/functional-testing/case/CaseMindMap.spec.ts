@@ -11,10 +11,19 @@ describe('CaseMindMap · 画布悬浮入口（交互 04 §1.2）', () => {
     expect(source).toContain('<div v-if="caseGenEntryVisible" class="mindmap-radar">')
   })
 
-  it('在线头像位于雷达按钮下方并纵向排列', () => {
+  it('在线头像位于雷达按钮下方纵向排列，样式与顶部导航栏用户头像一致', () => {
     expect(source.indexOf('class="mindmap-radar"')).toBeLessThan(source.indexOf('class="online-users"'))
     expect(source).toContain('flex-direction: column')
     expect(source).toContain('top: 50px')
+    expect(source).toContain('<el-avatar :size="30" :src="user.avatarUrl || undefined">')
+    expect(source).toContain("user.name.charAt(0).toUpperCase()")
+    expect(source).toContain('background: var(--color-primary-500)')
+    expect(source).not.toContain('border: `2px solid ${user.color}`')
+  })
+
+  it('awareness 广播当前登录用户的真实名称与头像地址', () => {
+    expect(source).toContain('() => ({ name: authStore.displayName, avatarUrl: authStore.avatarUrl })')
+    expect(source).not.toContain("name: 'me'")
   })
 })
 

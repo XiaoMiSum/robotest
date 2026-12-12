@@ -7,6 +7,7 @@ import { useMindmapPersistence } from '@/composables/project/functional-testing/
 import { useMindmapLayout } from '@/composables/project/functional-testing/mindmap/useMindmapLayout'
 import { useMindmapNodeOps } from '@/composables/project/functional-testing/mindmap/useMindmapNodeOps'
 import { useMindmapYjs } from '@/composables/project/functional-testing/mindmap/useMindmapYjs'
+import { useAuthStore } from '@/stores/auth'
 import { useMindmapInit } from '@/composables/project/functional-testing/mindmap/useMindmapInit'
 import { useCaseRequirementLink } from '@/composables/project/functional-testing/mindmap/useCaseRequirementLink'
 import { useCaseAssistEntry } from '@/composables/project/ai/useCaseAssistEntry'
@@ -59,12 +60,14 @@ const layout = useMindmapLayout((cmd, ...args) => {
 
 const nodeOps = useMindmapNodeOps(getMinderTyped, () => getSelectedNodeData(), updateSelectedState, kmEditorRef)
 
+const authStore = useAuthStore()
 const yjs = useMindmapYjs(
   getMinderTyped,
   persistence.setWsProvider,
   persistence.setApplyingRemote,
   persistence.syncSnapshotFromRemote,
   persistence.schedulePersist,
+  () => ({ name: authStore.displayName, avatarUrl: authStore.avatarUrl }),
 )
 
 // 左键单击用例节点展开节点工具栏：按节点渲染框定位，浮于节点上方（交互 04 §1.2）
@@ -531,11 +534,11 @@ const menuTeleportTarget = computed(() =>
         </el-tooltip>
       </div>
 
-      <!-- 在线用户头像：位于雷达按钮下方纵向排列 -->
+      <!-- 在线用户头像：位于雷达按钮下方纵向排列，样式与顶部导航栏用户头像一致 -->
       <div v-if="yjs.onlineUsers.value.length" class="online-users">
-        <el-avatar v-for="user in yjs.onlineUsers.value" :key="user.id" :size="24" :style="{ border: `2px solid ${user.color}` }">
-          {{ user.name.charAt(0) }}
-        </el-avatar>
+        <el-tooltip v-for="user in yjs.onlineUsers.value" :key="user.id" :content="user.name" placement="left">
+          <el-avatar :size="30" :src="user.avatarUrl || undefined">{{ user.name.charAt(0).toUpperCase() || '?' }}</el-avatar>
+        </el-tooltip>
       </div>
     </div>
 
@@ -792,7 +795,15 @@ const menuTeleportTarget = computed(() =>
   z-index: 10;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
+
+  /* 与顶部导航栏用户头像一致：主色底白字，图片缺失时回退字数首字 */
+  :deep(.el-avatar) {
+    background: var(--color-primary-500);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 600;
+  }
 }
 
 .type-dot {
