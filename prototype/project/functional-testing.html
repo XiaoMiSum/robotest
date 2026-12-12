@@ -117,45 +117,24 @@
   .tree-empty .state-block__icon svg { width: 20px; height: 20px; }
   .tree-empty .state-block__title { font-size: var(--font-size-sm); font-weight: 500; color: var(--n-500); }
 
-  /* 脑图工具条：固定 40px 与左侧模块树 header 齐平；单行左对齐、不换行、无横向滚动
-     （对齐 mindmap-base / CaseMindMap：非全屏编辑类功能收进「编辑」「排版」下拉） */
-  .mm-bar {
-    display: flex; align-items: center; gap: 4px; flex-wrap: nowrap;
-    height: 40px; box-sizing: border-box;
-    padding: 0 12px; border-bottom: 1px solid var(--n-200);
-    flex-shrink: 0;
+  /* 画布悬浮入口：AI覆盖雷达常驻画布右上角，不随画布滚动（CaseMindMap mindmap-radar） */
+  .mm-radar {
+    position: absolute; top: 12px; right: 12px; z-index: 20;
+    width: 30px; height: 30px; padding: 0;
+    display: inline-flex; align-items: center; justify-content: center;
+    border: 1px solid var(--n-200); border-radius: var(--radius-md);
+    background: var(--n-0); color: var(--n-600); cursor: pointer;
+    box-shadow: var(--shadow-card);
   }
-  .mm-group { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
-  .mm-group--end { margin-left: auto; }
-  /* 全屏下编辑类按钮恢复平铺，与非全屏下拉互斥 */
-  .mm-flat { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
-  .mm-tool {
-    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
-    flex-shrink: 0;
-    height: 26px; padding: 0 8px; border: none; border-radius: var(--radius-md);
-    background: transparent; font: inherit; font-size: 12.5px;
-    color: var(--n-600); cursor: pointer;
-  }
-  .mm-tool:hover { background: var(--n-100); color: var(--n-900); }
-  /* 撤销/重做按历史栈可用性置灰（CaseMindMap 的 canUndo / canRedo） */
-  .mm-tool:disabled { color: var(--n-300); cursor: default; }
-  .mm-tool:disabled:hover { background: transparent; color: var(--n-300); }
-  /* 图标库 svg 无固有尺寸，不给尺寸会渲染为 0×0 而不可见 */
-  .mm-tool [data-icon] svg { width: 14px; height: 14px; }
-
-  .mm-tool--danger:hover { color: var(--st-danger); }
-  .mm-caret { display: inline-flex; }
-  .mm-tool .mm-caret svg { width: 10px; height: 10px; }
-  .mm-sep { width: 1px; height: 15px; background: var(--n-200); margin: 0 5px; flex-shrink: 0; }
-  .type-btn.is-selected { background: var(--brand-50); color: var(--brand-600); font-weight: 500; }
-  .type-btn.is-selected:hover { background: var(--brand-100); color: var(--brand-700); }
+  .mm-radar:hover { background: var(--brand-50); border-color: var(--brand-300); color: var(--brand-600); }
+  .mm-radar [data-icon] svg { width: 15px; height: 15px; }
   .tdot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
   .tdot--case { background: var(--node-case); }
   .tdot--precondition { background: var(--node-precondition); }
   .tdot--step { background: var(--node-step); }
   .tdot--expected { background: var(--node-expected); }
 
-  /* 画布舞台：定位锚点唯一为舞台，右上在线头像与左下导航器悬浮其上、不随画布滚动 */
+  /* 画布舞台：定位锚点唯一为舞台，右上 AI覆盖雷达与在线头像、左下导航器悬浮其上、不随画布滚动 */
   .mm-stage { position: relative; flex: 1; min-height: 0; display: flex; }
 
   /* 脑图画布：静态树形示意（dot grid 底 + 节点 + 折线）；点阵随内容滚动，避免节点与网格错位 */
@@ -190,8 +169,6 @@
   }
   .mm--hand .mm-node { cursor: grab; }
   .mm.is-node-dragging .mm-node { cursor: grabbing; }
-  /* 复位偏移用过渡，节点拖拽本身不加过渡以免跟手滞后 */
-  .mm-inner.is-tidying li { transition: transform 240ms ease; }
   .mm-node [data-icon] svg { width: 14px; height: 14px; }
   .mm ul ul > li > .mm-node::before {
     content: ''; position: absolute; left: -21px; top: 50%;
@@ -261,10 +238,10 @@
     text-align: center;
   }
 
-  /* 在线协作者头像：多人实时协同的在线态（Yjs onlineUsers） */
+  /* 在线协作者头像：多人实时协同的在线态（Yjs onlineUsers），位于雷达按钮下方纵向排列 */
   .mm-online {
-    position: absolute; top: 12px; right: 12px; z-index: 10;
-    display: flex; gap: 4px;
+    position: absolute; top: 50px; right: 12px; z-index: 10;
+    display: flex; flex-direction: column; gap: 4px;
   }
   .mm-online .avatar { border: 2px solid var(--n-0); }
 
@@ -579,12 +556,7 @@
   .gen-head__title { font-weight: 600; }
   .gen-head__actions { margin-left: auto; display: flex; gap: 8px; }
 
-  /* 全屏：编辑类按钮恢复平铺，非全屏保持下拉（CaseMindMap isFullscreen 切换） */
-  .mm-dropdown-wrap { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
-  .mm-bar--full .mm-dropdown-wrap { display: none; }
-  .mm-bar:not(.mm-bar--full) .mm-flat { display: none; }
-
-  .mm:focus-visible, .mm-tool:focus-visible, .tree__item:focus-visible, .cnp-item:focus-visible {
+  .mm:focus-visible, .mm-radar:focus-visible, .tree__item:focus-visible, .cnp-item:focus-visible {
     outline: 2px solid var(--brand-500); outline-offset: 2px;
   }
 </style>
@@ -644,40 +616,10 @@
           </div>
         </div>
 
-        <!-- 文档编辑卡：顶部工具条（常驻） + 用例脑图；未选中文档时整体替换为空态 -->
+        <!-- 文档编辑卡：用例脑图（不设顶部工具条）；未选中文档时整体替换为空态 -->
         <div class="card ft-doc" id="ftDoc">
           <!-- 断线重连态（Yjs 未连接时置顶通栏）：静态页无 WS，仅在载入时短暂呈现该状态 -->
           <div class="ft-banner" id="ftBanner" hidden>连接已断开，正在重连...</div>
-          <div class="mm-bar" id="mmBar" role="toolbar" aria-label="脑图工具条">
-            <!-- 非全屏：撤销/重做、节点操作与排版收进下拉 -->
-            <div class="mm-dropdown-wrap">
-              <button class="mm-tool" type="button" data-menu="editMenu" aria-haspopup="menu" aria-expanded="false" title="撤销、重做、节点操作与删除"><span data-icon="edit-pen" aria-hidden="true"></span>编辑<span class="mm-caret" data-icon="arrow-down" aria-hidden="true"></span></button>
-              <button class="mm-tool" type="button" id="tplBtn" data-menu="tplMenu" aria-haspopup="menu" aria-expanded="false" title="排版模板：思维导图" aria-label="排版模板：思维导图"><span data-icon="grid" aria-hidden="true"></span>排版<span class="mm-caret" data-icon="arrow-down" aria-hidden="true"></span></button>
-            </div>
-            <!-- 全屏：编辑类按钮恢复平铺，与下拉互斥 -->
-            <div class="mm-flat" id="mmFlat">
-              <button class="mm-tool" type="button" data-op="undo" title="撤销 (Ctrl+Z)" aria-label="撤销" disabled><span data-icon="refresh-left" aria-hidden="true"></span></button>
-              <button class="mm-tool" type="button" data-op="redo" title="重做 (Ctrl+Y)" aria-label="重做" disabled><span data-icon="refresh-right" aria-hidden="true"></span></button>
-              <span class="mm-sep" aria-hidden="true"></span>
-              <button class="mm-tool" type="button" data-op="add-child" title="添加子节点 (Tab)"><span data-icon="plus" aria-hidden="true"></span>下级</button>
-              <button class="mm-tool" type="button" data-op="add-sibling" title="添加兄弟节点 (Enter)"><span data-icon="plus" aria-hidden="true"></span>同级</button>
-              <button class="mm-tool" type="button" data-op="edit" title="编辑内容 (双击节点/F2)" aria-label="编辑"><span data-icon="edit-pen" aria-hidden="true"></span></button>
-              <button class="mm-tool mm-tool--danger" type="button" data-op="delete-node" title="删除 (Delete)" aria-label="删除"><span data-icon="delete" aria-hidden="true"></span></button>
-              <span class="mm-sep" aria-hidden="true"></span>
-              <button class="mm-tool" type="button" id="tplBtnFull" data-menu="tplMenu" aria-haspopup="menu" aria-expanded="false" title="排版模板：思维导图" aria-label="排版模板：思维导图"><span data-icon="grid" aria-hidden="true"></span><span class="mm-caret" data-icon="arrow-down" aria-hidden="true"></span></button>
-              <button class="mm-tool" type="button" data-op="tidy" title="清除手动拖拽的节点偏移，恢复自动排版" aria-label="恢复排版"><span data-icon="magic-stick" aria-hidden="true"></span></button>
-            </div>
-            <span class="mm-sep" aria-hidden="true"></span>
-            <button class="mm-tool type-btn is-selected" type="button" data-type="case" title="标记为用例" aria-pressed="true"><i class="tdot tdot--case" aria-hidden="true"></i>用例</button>
-            <button class="mm-tool type-btn" type="button" data-type="precondition" title="标记为前置" aria-pressed="false"><i class="tdot tdot--precondition" aria-hidden="true"></i>前置</button>
-            <button class="mm-tool type-btn" type="button" data-type="step" title="标记为步骤" aria-pressed="false"><i class="tdot tdot--step" aria-hidden="true"></i>步骤</button>
-            <button class="mm-tool type-btn" type="button" data-type="expected" title="标记为预期" aria-pressed="false"><i class="tdot tdot--expected" aria-hidden="true"></i>预期</button>
-            <button class="mm-tool" type="button" data-mark="clear" title="取消标记，恢复普通节点" aria-label="清除标记"><span data-icon="circle-close" aria-hidden="true"></span></button>
-            <!-- 覆盖雷达入口常驻最右，全屏与非全屏共用（CaseMindMap toolbar-ai-entry） -->
-            <div class="mm-group mm-group--end">
-              <button class="mm-tool" type="button" id="radarBtn" title="扫描需求测试用例覆盖率并补齐缺漏" aria-label="AI覆盖雷达"><span data-icon="ai" aria-hidden="true"></span></button>
-            </div>
-          </div>
 
           <div class="mm-stage" id="mmStage">
             <div class="mm" id="mmCanvas" tabindex="0" aria-label="用例脑图画布">
@@ -720,6 +662,9 @@
                 </ul>
               </div>
             </div>
+
+            <!-- AI覆盖雷达：画布右上角悬浮入口，全屏 / 非全屏均常驻（CaseMindMap mindmap-radar） -->
+            <button class="mm-radar" type="button" id="radarBtn" title="扫描需求测试用例覆盖率并补齐缺漏" aria-label="AI覆盖雷达"><span data-icon="ai" aria-hidden="true"></span></button>
 
             <div class="mm-online" aria-label="在线协作成员">
               <span class="avatar avatar--sm avatar--brand" title="张敏">张</span>
@@ -764,30 +709,6 @@
     </div>
   </div>
 </main>
-
-<!-- 编辑下拉：非全屏下撤销/重做、节点操作与删除收拢于此（CaseMindMap 的「编辑 ▾」） -->
-<div class="ctx ctx--dd" id="editMenu" role="menu" aria-label="编辑" hidden>
-  <button class="ctx__item" type="button" role="menuitem" data-op="undo" disabled><span>撤销</span><span class="ctx__kbd">Ctrl+Z</span></button>
-  <button class="ctx__item" type="button" role="menuitem" data-op="redo" disabled><span>重做</span><span class="ctx__kbd">Ctrl+Y</span></button>
-  <div class="ctx__sep"></div>
-  <button class="ctx__item" type="button" role="menuitem" data-op="add-child"><span>新建下级节点</span><span class="ctx__kbd">Tab</span></button>
-  <button class="ctx__item" type="button" role="menuitem" data-op="add-sibling"><span>新建同级节点</span><span class="ctx__kbd">Enter</span></button>
-  <button class="ctx__item" type="button" role="menuitem" data-op="edit"><span>编辑内容</span><span class="ctx__kbd">F2</span></button>
-  <div class="ctx__sep"></div>
-  <button class="ctx__item ctx__item--danger" type="button" role="menuitem" data-op="delete-node"><span>删除节点</span><span class="ctx__kbd">Delete</span></button>
-</div>
-
-<!-- 排版模板下拉：6 套模板 + 恢复自动排版，当前项禁用（useMindmapLayout） -->
-<div class="ctx ctx--dd" id="tplMenu" role="menu" aria-label="排版模板" hidden>
-  <button class="ctx__item" type="button" role="menuitem" data-tpl disabled>思维导图</button>
-  <button class="ctx__item" type="button" role="menuitem" data-tpl>右侧分布</button>
-  <button class="ctx__item" type="button" role="menuitem" data-tpl>组织结构</button>
-  <button class="ctx__item" type="button" role="menuitem" data-tpl>目录</button>
-  <button class="ctx__item" type="button" role="menuitem" data-tpl>鱼骨图</button>
-  <button class="ctx__item" type="button" role="menuitem" data-tpl>天盘</button>
-  <div class="ctx__sep"></div>
-  <button class="ctx__item" type="button" role="menuitem" data-op="tidy"><span>恢复自动排版</span></button>
-</div>
 
 <!-- 新建下拉：树顶 [新建]（根级）与节点 [+]（子级）共用 -->
 <div class="ctx ctx--dd" id="newMenu" role="menu" aria-label="新建" hidden>
@@ -1223,7 +1144,6 @@
     }
 
     function showEditor(hasDoc) {
-      $('mmBar').hidden = !hasDoc
       $('mmStage').hidden = !hasDoc
       $('ftEmpty').hidden = hasDoc
     }
@@ -1258,7 +1178,6 @@
       // 切换文档 = 重建编辑器实例，撤销/重做栈随实例销毁（hasUndo / hasRedo 归零）
       hist.undo.length = 0
       hist.redo.length = 0
-      syncHistoryBtns()
       showEditor(true)
     }
 
@@ -1504,28 +1423,10 @@
 
     treeEl.addEventListener('dragend', endDrag)
 
-    /* ---------------- 排版模板下拉 ---------------- */
-    var LAYOUT_OF = { '思维导图': 'mindmap', '右侧分布': 'right', '组织结构': 'org', '目录': 'catalog', '鱼骨图': 'fishbone', '天盘': 'sky' }
-    $('tplMenu').querySelectorAll('[data-tpl]').forEach(function (el) {
-      el.addEventListener('click', function () {
-        $('tplMenu').querySelectorAll('[data-tpl]').forEach(function (b) { b.disabled = false })
-        el.disabled = true
-        var label = el.textContent.trim()
-        // 切换即落地到画布：布局属性驱动缩进/连接线变体，用户可见结构变化而非仅改提示
-        $('mmInner').setAttribute('data-layout', LAYOUT_OF[label] || 'mindmap')
-        // 非全屏与全屏两个入口共享当前模板名，悬浮提示同步回显
-        ;['tplBtn', 'tplBtnFull'].forEach(function (id) {
-          $(id).setAttribute('title', '排版模板：' + label)
-          $(id).setAttribute('aria-label', '排版模板：' + label)
-        })
-        closeMenu()
-      })
-    })
-
     /* ---------------- 脑图节点：选中 / 标记 / 增删改 / 剪贴板 / 历史 ---------------- */
     var mmInner = $('mmInner')
     var TYPE_LABEL = { case: '用例', precondition: '前置', step: '步骤', expected: '预期' }
-    // 新建节点默认名称与 DEFAULT_NODE_TEXT 一致，工具栏 / 快捷键 / 右键菜单共用
+    // 新建节点默认名称与 DEFAULT_NODE_TEXT 一致，快捷键 / 右键菜单 / 快捷新增共用
     var NODE_DEFAULT = '分支主题'
     var hist = { undo: [], redo: [] }
     var suppressClick = false
@@ -1536,25 +1437,18 @@
 
     function snapshot() { return mmInner.innerHTML }
 
-    function syncHistoryBtns() {
-      // 编辑下拉、全屏平铺与右键菜单各有 undo/redo，多处可用性必须同步
-      document.querySelectorAll('#mmBar [data-op="undo"], #editMenu [data-op="undo"]').forEach(function (b) { b.disabled = !hist.undo.length })
-      document.querySelectorAll('#mmBar [data-op="redo"], #editMenu [data-op="redo"]').forEach(function (b) { b.disabled = !hist.redo.length })
-    }
-
     // 改动前入栈：撤销回到的是变更前的画布（对应 history.hasUndo / hasRedo 口径）
     function pushSnapshot(html) {
       hist.undo.push(html)
       if (hist.undo.length > 50) hist.undo.shift()
       hist.redo.length = 0
-      syncHistoryBtns()
     }
 
     function pushHistory() { pushSnapshot(snapshot()) }
 
     function restore(html) {
       mmInner.innerHTML = html
-      // 快照自带选中态，重建后仅需把标记状态同步回工具条
+      // 快照自带选中态，重建后仅需恢复选中态与标记
       var li = selectedLi() || mmInner.querySelector('li')
       if (li) selectLi(li)
     }
@@ -1563,14 +1457,12 @@
       if (!hist.undo.length) return
       hist.redo.push(snapshot())
       restore(hist.undo.pop())
-      syncHistoryBtns()
     }
 
     function redo() {
       if (!hist.redo.length) return
       hist.undo.push(snapshot())
       restore(hist.redo.pop())
-      syncHistoryBtns()
     }
 
     // 徽标堆叠顺序对齐 badges.ts：[优先级][类型][AI] 色块白字排在节点文本左侧；
@@ -1671,13 +1563,13 @@
     }
 
     function renderMarks() {
-      // 只作用于工具条与右键菜单：模块树节点同样带 data-type，不能被选中标记误伤
-      document.querySelectorAll('#mmBar [data-type], #ctxMenu [data-type]').forEach(function (el) {
+      // 只作用于右键菜单：模块树节点同样带 data-type，不能被选中标记误伤
+      document.querySelectorAll('#ctxMenu [data-type]').forEach(function (el) {
         var on = el.getAttribute('data-type') === S.nodeType
         el.classList.toggle('is-selected', on)
         if (el.hasAttribute('aria-pressed')) el.setAttribute('aria-pressed', String(on))
       })
-      // 优先级只在用例节点工具栏展示，顶部工具条与右键菜单不再提供等级入口
+      // 优先级只在用例节点工具栏展示，右键菜单不提供等级入口
       document.querySelectorAll('#casePopover [data-priority]').forEach(function (el) {
         var on = el.getAttribute('data-priority') === S.nodePriority
         el.classList.toggle('is-selected', on)
@@ -1851,18 +1743,6 @@
       if (btn) btn.disabled = !S.clipboard
     }
 
-    function tidyLayout() {
-      var offset = mmInner.querySelectorAll('li.is-offset')
-      if (!offset.length) return
-      pushHistory()
-      mmInner.classList.add('is-tidying')
-      offset.forEach(function (li) {
-        li.classList.remove('is-offset')
-        li.style.transform = ''
-      })
-      window.setTimeout(function () { mmInner.classList.remove('is-tidying') }, 260)
-    }
-
     var addMenu = $('mmAddMenu')
     var pendingAdd = null
 
@@ -1891,7 +1771,6 @@
       'add-sibling': function () { addSibling() },
       edit: editText,
       'delete-node': deleteNode,
-      tidy: tidyLayout,
       copy: copyNode,
       cut: cutNode,
       paste: pasteNode
@@ -1935,7 +1814,7 @@
         return
       }
       var typeEl = e.target.closest('[data-type]')
-      if (typeEl && (typeEl.closest('#mmBar') || typeEl.closest('#ctxMenu'))) {
+      if (typeEl && typeEl.closest('#ctxMenu')) {
         markAs(typeEl.getAttribute('data-type'))
         return
       }
@@ -1947,7 +1826,7 @@
         return
       }
       var clearEl = e.target.closest('[data-mark="clear"]')
-      if (clearEl && (clearEl.closest('#mmBar') || clearEl.closest('#ctxMenu'))) clearMark()
+      if (clearEl && clearEl.closest('#ctxMenu')) clearMark()
     })
 
     /* ---------------- 画布导航器（缩放 / 抓手 / 定位 / 缩略图 / 全屏） ---------------- */
@@ -2008,8 +1887,7 @@
       var on = !!document.fullscreenElement
       $('navFull').textContent = on ? '⤡' : '⛶'
       $('navFull').setAttribute('title', on ? '退出全屏' : '全屏')
-      // 工具条形态跟随原生全屏：非全屏下拉、全屏平铺，切换时收起浮层
-      $('mmBar').classList.toggle('mm-bar--full', on)
+      // 全屏切换时收起浮层，画布悬浮入口（雷达 / 在线头像 / 导航器）保持常驻
       closeMenu()
       closePopover()
     })
@@ -2873,7 +2751,7 @@
       closeReqPop()
     })
 
-    // 用例节点工具栏 AI 优化入口与顶部工具条覆盖雷达入口
+    // 用例节点工具栏 AI 优化入口与画布右上角 AI覆盖雷达入口
     $('popAiBtn').addEventListener('click', openAssist)
     $('radarBtn').addEventListener('click', radarClick)
 
@@ -2989,7 +2867,6 @@
     mmInner.querySelectorAll('li').forEach(function (li) { renderBadges(li) })
     renderZoom()
     renderMarks()
-    syncHistoryBtns()
     syncPaste()
 
     // 静态页无 WebSocket：载入时短暂呈现断线重连横幅，随后按重连成功收起（仅编辑态展示）
