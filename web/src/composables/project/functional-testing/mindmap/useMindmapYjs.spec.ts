@@ -65,7 +65,7 @@ vi.mock('y-websocket', () => {
     getStates() {
       const m = new Map()
       m.set(1, this.state)
-      m.set(999, { user: { name: 'alice', color: '#f00' } })
+      m.set(999, { user: { name: 'alice', avatarUrl: 'https://img.test/alice.png' } })
       return m
     },
     emit(event: string) {
@@ -113,8 +113,16 @@ function makeSut() {
   const setApplyingRemote = vi.fn()
   const syncSnapshotFromRemote = vi.fn()
   const schedulePersist = vi.fn()
-  const sut = useMindmapYjs(getMinder, setWsProvider, setApplyingRemote, syncSnapshotFromRemote, schedulePersist)
-  return { sut, getMinder, setWsProvider, setApplyingRemote, syncSnapshotFromRemote, schedulePersist }
+  const getLocalUser = vi.fn(() => ({ name: '张三', avatarUrl: 'https://img.test/zhang.png' }))
+  const sut = useMindmapYjs(
+    getMinder,
+    setWsProvider,
+    setApplyingRemote,
+    syncSnapshotFromRemote,
+    schedulePersist,
+    getLocalUser,
+  )
+  return { sut, getMinder, setWsProvider, setApplyingRemote, syncSnapshotFromRemote, schedulePersist, getLocalUser }
 }
 
 function setupYjsConnected(sut: ReturnType<typeof useMindmapYjs>) {
@@ -236,10 +244,16 @@ describe('useMindmapYjs', () => {
   })
 
   describe('awareness', () => {
-    it('设置本地用户状态', () => {
+    it('设置本地用户状态为当前登录用户的名称与头像地址', () => {
       const { sut } = makeSut()
       sut.setupYjs('doc-123')
-      expect(shared.awarenessState.user).toEqual({ name: 'me', color: '#4A90D9' })
+      expect(shared.awarenessState.user).toEqual({ name: '张三', avatarUrl: 'https://img.test/zhang.png' })
+    })
+
+    it('未提供本地用户信息时回退匿名用户', () => {
+      const sut = useMindmapYjs(vi.fn(), vi.fn(), vi.fn(), vi.fn(), vi.fn())
+      sut.setupYjs('doc-123')
+      expect(shared.awarenessState.user).toEqual({ name: '匿名用户', avatarUrl: '' })
     })
 
     it('awareness change 时更新 onlineUsers', () => {
@@ -247,7 +261,7 @@ describe('useMindmapYjs', () => {
       sut.setupYjs('doc-123')
       shared.awarenessListeners.get('change')?.forEach((fn) => fn())
       expect(sut.onlineUsers.value).toEqual([
-        { id: '999', name: 'alice', color: '#f00' },
+        { id: '999', name: 'alice', avatarUrl: 'https://img.test/alice.png' },
       ])
     })
   })

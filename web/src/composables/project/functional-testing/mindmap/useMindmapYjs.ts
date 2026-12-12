@@ -18,16 +18,28 @@ import {
 } from '@/minder/yjsSync'
 import type { Minder } from '@/minder/types'
 
+export interface CollabUser {
+  name: string
+  avatarUrl?: string
+}
+
+export interface OnlineUser {
+  id: string
+  name: string
+  avatarUrl: string
+}
+
 export function useMindmapYjs(
   getMinder: () => Minder | null,
   setWsProvider: (provider: unknown) => void,
   setApplyingRemote: (v: boolean) => void,
   syncSnapshotFromRemote: () => void,
   schedulePersist: () => void,
+  getLocalUser?: () => CollabUser,
 ) {
   let ydoc: Y.Doc | null = null
   let wsProvider: WebsocketProvider | null = null
-  const onlineUsers = ref<{ id: string; name: string; color: string }[]>([])
+  const onlineUsers = ref<OnlineUser[]>([])
   const isConnected = ref(true)
 
   function handleServerTextFrame(raw: string) {
@@ -91,13 +103,23 @@ export function useMindmapYjs(
     })
 
     const awareness = wsProvider.awareness
-    awareness.setLocalStateField('user', { name: 'me', color: '#4A90D9' })
+    // 在线头像与顶部导航栏用户头像同源：广播当前登录用户的真实名称与头像地址
+    const localUser = getLocalUser?.()
+    awareness.setLocalStateField('user', {
+      name: localUser?.name?.trim() || '匿名用户',
+      avatarUrl: localUser?.avatarUrl?.trim() || '',
+    })
     awareness.on('change', () => {
       const states = awareness.getStates()
-      const users: { id: string; name: string; color: string }[] = []
+      const users: OnlineUser[] = []
       states.forEach((state, clientId) => {
-        if (clientId !== ydoc!.clientID && state.user) {
-          users.push({ id: String(clientId), name: state.user.name, color: state.user.color })
+        const user = state.user as { name?: unknown; avatarUrl?: unknown } | undefined
+        if (clientId !== ydoc!.clientID && user) {
+          users.push({
+            id: String(clientId),
+            name: typeof user.name === 'string' ? user.name : '',
+            avatarUrl: typeof user.avatarUrl === 'string' ? user.avatarUrl : '',
+          })
         }
       })
       onlineUsers.value = users
