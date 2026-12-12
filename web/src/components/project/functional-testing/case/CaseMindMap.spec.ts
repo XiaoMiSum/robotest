@@ -1,31 +1,25 @@
 import { describe, expect, it } from 'vitest'
 import source from './CaseMindMap.vue?raw'
 
-describe('CaseMindMap · 工具条单行排版（交互 04 §1.2）', () => {
-  it('非全屏收纳脑图编辑功能，全屏恢复全平铺', () => {
-    expect(source).toContain('fullscreenchange')
-    expect(source).toContain('const isFullscreen = ref(false)')
-    expect(source).toContain('<template v-if="!isFullscreen">')
-    expect(source).toContain('<el-dropdown popper-class="case-edit-dropdown" @command="handleEditCommand">')
-    expect(source).toContain('<el-dropdown @command="handleLayoutCommand">')
-    expect(source).toContain('const handleEditCommand = (command: unknown)')
+describe('CaseMindMap · 画布悬浮入口（交互 04 §1.2）', () => {
+  it('不设顶部工具条，AI覆盖雷达悬浮于画布右上角', () => {
+    expect(source).not.toContain('mindmap-toolbar')
+    expect(source).not.toContain('handleEditCommand')
+    expect(source).not.toContain('handleLayoutCommand')
+    expect(source).toContain('@use \'../minder/minder-base\'')
+    expect(source).toContain('<div class="mindmap-canvas-area">')
+    expect(source).toContain('<div v-if="caseGenEntryVisible" class="mindmap-radar">')
   })
 
-  it('工具条沿用共享单行样式，组件层不引入横向滚动', () => {
-    expect(source).toContain("@use '../minder/minder-base'")
-    expect(source).not.toContain('overflow-x')
-  })
-
-  it('编辑下拉复用右键菜单的视觉 token，仅做视觉对齐', () => {
-    expect(source).toContain("@use '../minder/minder-menu' as menu")
-    expect(source).toContain('.toolbar-menu-item')
-    expect(source).toContain('--el-dropdown-menuItem-hover-fill')
-    expect(source).toContain('#{menu.$minder-menu-hover-fill}')
+  it('在线头像位于雷达按钮下方并纵向排列', () => {
+    expect(source.indexOf('class="mindmap-radar"')).toBeLessThan(source.indexOf('class="online-users"'))
+    expect(source).toContain('flex-direction: column')
+    expect(source).toContain('top: 50px')
   })
 })
 
 describe('CaseMindMap · 业务入口收拢', () => {
-  it('工具条不再放置 AI 优化、级别推荐与关联需求按钮', () => {
+  it('画布入口不再放置 AI 优化、级别推荐与关联需求按钮', () => {
     expect(source).not.toContain('<span>AI 优化</span>')
     expect(source).not.toContain('<span>级别推荐</span>')
     expect(source).not.toContain('<span>关联需求</span>')
@@ -48,8 +42,9 @@ describe('CaseMindMap · AI 辅助入口（详设 5.1 / 交互 2.3）', () => {
     expect(source).toContain(':can-launch-ai="canLaunchAssist"')
   })
 
-  it('AI覆盖雷达为仅图标按钮，功能名由 title 与 aria-label 承担', () => {
+  it('AI覆盖雷达为画布悬浮的仅图标按钮，功能名由 title 与 aria-label 承担', () => {
     expect(source).toContain("import aiIcon from '@/assets/icon/ai.svg'")
+    expect(source).toContain('<div v-if="caseGenEntryVisible" class="mindmap-radar">')
     expect(source).toContain('title="AI覆盖雷达"')
     expect(source).toContain('aria-label="AI覆盖雷达"')
     expect(source).toContain('<img :src="aiIcon" alt="" class="ai-icon" />')
@@ -117,33 +112,13 @@ describe('CaseMindMap · 用例节点工具栏（交互 04 §1.2）', () => {
   })
 })
 
-describe('CaseMindMap · 编辑下拉节点操作', () => {
-  it('下拉项使用新文案，快捷键右对齐且删除项带警示色', () => {
+describe('CaseMindMap · 右键菜单节点操作', () => {
+  it('节点增删改与类型标记经右键菜单承接，快捷键右对齐', () => {
     expect(source).toContain('<span>新建下级节点</span><span class="menu-shortcut">Tab</span>')
     expect(source).toContain('<span>新建同级节点</span><span class="menu-shortcut">Enter</span>')
     expect(source).toContain('<span>删除节点</span><span class="menu-shortcut">Delete</span>')
-    expect(source).toContain('toolbar-menu-item toolbar-menu-item--danger')
     expect(source).toContain('.menu-shortcut {\n  margin-left: auto;')
-  })
-
-  it('删除项危险色在全局作用域按 popper 类命中 EP 下拉项', () => {
-    expect(source).toContain('popper-class="case-edit-dropdown"')
-    expect(source).toContain('<style lang="scss">')
-    expect(source).toContain('.case-edit-dropdown {')
-    expect(source).toContain('.el-dropdown-menu__item.toolbar-menu-item--danger {')
-    expect(source).toContain('color: menu.$minder-menu-danger-color;')
-  })
-
-  it('节点操作在编辑下拉与全屏工具栏均按选中态置灰', () => {
-    expect(source).toContain('const hasSelectedNode = computed(() => Boolean(selectedNodeId.value))')
-    expect(source.match(/:disabled="!hasSelectedNode"/g) ?? []).toHaveLength(13)
-  })
-
-  it('类型标记按钮按选中态置灰', () => {
-    for (const type of ['case', 'precondition', 'step', 'expected']) {
-      expect(source).toContain(`:disabled="!hasSelectedNode" @click="nodeOps.markAs('${type}')"`)
-    }
-    expect(source).toContain(':disabled="!hasSelectedNode" @click="nodeOps.clearMark"')
+    expect(source).toContain('menu-chip-row')
   })
 
   it('优先级已从顶部工具条与右键菜单迁移到节点工具栏', () => {
