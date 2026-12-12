@@ -238,12 +238,12 @@
     text-align: center;
   }
 
-  /* 在线协作者头像：多人实时协同的在线态（Yjs onlineUsers），位于雷达按钮下方纵向排列 */
+  /* 在线协作者头像：多人实时协同的在线态（Yjs onlineUsers），位于雷达按钮下方纵向排列；
+     头像样式与顶部导航栏用户头像一致（30px 圆形、主色底白字，有图时展示图片） */
   .mm-online {
     position: absolute; top: 50px; right: 12px; z-index: 10;
-    display: flex; flex-direction: column; gap: 4px;
+    display: flex; flex-direction: column; gap: 6px;
   }
-  .mm-online .avatar { border: 2px solid var(--n-0); }
 
   /* 画布导航器：缩放条 / 抓手 / 定位根节点 / 缩略图 / 全屏，悬浮于画布左下角（MinderNavigator） */
   .mm-nav {
@@ -667,8 +667,8 @@
             <button class="mm-radar" type="button" id="radarBtn" title="扫描需求测试用例覆盖率并补齐缺漏" aria-label="AI覆盖雷达"><span data-icon="ai" aria-hidden="true"></span></button>
 
             <div class="mm-online" aria-label="在线协作成员">
-              <span class="avatar avatar--sm avatar--brand" title="张敏">张</span>
-              <span class="avatar avatar--sm" title="李航">李</span>
+              <span class="avatar avatar--brand" title="张敏">张</span>
+              <span class="avatar avatar--brand" title="李航">李</span>
             </div>
 
             <div class="mm-nav" role="group" aria-label="画布导航">
