@@ -128,6 +128,23 @@ describe('ftEnvironmentPayload', () => {
     expect(issues.map((issue) => issue.msg)).toContain('1000011034 新账号「管理员」密码不能为空')
   })
 
+  it('overrides 态清空步骤被拦截，提示切换为不使用流程', () => {
+    const draft = detailToDraft(detail)
+    const issues = validateEnvironmentForm(draft, [], {
+      isNew: false,
+      existingNames: ['staging'],
+      entryNames: ['Web端'],
+      aliases: ['管理员'],
+    })
+    expect(issues).toEqual([
+      {
+        group: 'preset',
+        msg: '使用本环境自己的流程时至少需要 1 个步骤；如需清空请选择「不使用初始化流程」',
+        stepIndex: -1,
+      },
+    ])
+  })
+
   it('服务端错误码定位到分组，别名重复归账号分组', () => {
     expect(mapServerCodeToGroup(1000011031, '')).toBe('basic')
     expect(mapServerCodeToGroup(1000011032, '')).toBe('entries')

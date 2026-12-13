@@ -7,6 +7,8 @@ import {
 import type { FtPresetActionDTO } from '@/types'
 import {
   clonePresetSteps,
+  denormalizePresetSteps,
+  normalizePresetSteps,
   validatePresetSteps,
   type FtReferenceOptions,
   type FtStepIssue,
@@ -16,18 +18,18 @@ function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback
 }
 
+/** 项目默认流程全页草稿：与环境编辑完全隔离，保存只提交项目默认序列 */
 export function useFtPresetActions() {
   const committed = ref<FtPresetActionDTO[]>([])
   const draft = ref<FtPresetActionDTO[]>([])
   const updatedAt = ref<string | null>(null)
   const loading = ref(false)
   const error = ref('')
-  const expanded = ref(false)
+  const initialized = ref(false)
   const saving = ref(false)
   const issues = ref<FtStepIssue[]>([])
-  // 只有展开且与已提交序列不同才算脏，避免打开编辑器却不修改也拦截离开
   const dirty = computed(
-    () => expanded.value && JSON.stringify(draft.value) !== JSON.stringify(committed.value),
+    () => initialized.value && JSON.stringify(draft.value) !== JSON.stringify(committed.value),
   )
 
   async function load(): Promise<void> {
@@ -35,11 +37,11 @@ export function useFtPresetActions() {
     error.value = ''
     try {
       const data = await fetchFtPresetActions()
-      committed.value = clonePresetSteps(data.steps ?? [])
+      committed.value = normalizePresetSteps(data.steps ?? [])
       updatedAt.value = data.updatedAt ?? null
     } catch (err) {
-      // 置顶区块独立显示错误与重试，不阻塞右侧环境表单
-      error.value = errorMessage(err, '预置动作加载失败，请重试')
+      // 总览横幅与项目默认流程页独立显示错误与重试，不阻塞环境配置
+      error.value = errorMessage(err, '项目默认流程加载失败，请重试')
     } finally {
       loading.value = false
     }
@@ -48,21 +50,21 @@ export function useFtPresetActions() {
   function beginEdit(): void {
     draft.value = clonePresetSteps(committed.value)
     issues.value = []
-    expanded.value = true
+    initialized.value = true
   }
 
   function cancelEdit(): void {
-    expanded.value = false
-    issues.value = []
     draft.value = []
+    issues.value = []
+    initialized.value = false
   }
 
   async function confirmLeave(): Promise<boolean> {
     if (!dirty.value) return true
     try {
-      await ElMessageBox.confirm('项目预置动作修改未保存，离开将丢弃。确认离开？', '未保存修改', {
+      await ElMessageBox.confirm('项目默认流程修改未保存，返回将丢弃。确认返回？', '未保存修改', {
         type: 'warning',
-        confirmButtonText: '离开',
+        confirmButtonText: '返回',
         cancelButtonText: '取消',
       })
       return true
@@ -85,13 +87,13 @@ export function useFtPresetActions() {
     }
     saving.value = true
     try {
-      await saveFtPresetActions(clonePresetSteps(draft.value))
+      await saveFtPresetActions(denormalizePresetSteps(draft.value))
       committed.value = clonePresetSteps(draft.value)
-      expanded.value = false
-      ElMessage.success('项目默认预置动作已保存')
+      updatedAt.value = new Date().toISOString()
+      ElMessage.success('项目默认流程已保存')
       return true
     } catch (err) {
-      // 失败保持展开并保留草稿，让用户修改后重试
+      // 失败保留草稿，让用户修改后重试
       ElMessage.error(errorMessage(err, '保存失败，请重试'))
       return false
     } finally {
@@ -105,7 +107,7 @@ export function useFtPresetActions() {
     updatedAt,
     loading,
     error,
-    expanded,
+    initialized,
     saving,
     issues,
     dirty,

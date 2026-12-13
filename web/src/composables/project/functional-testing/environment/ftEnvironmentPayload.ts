@@ -7,7 +7,12 @@ import type {
   FtPresetActionDTO,
   FtPresetMode,
 } from '@/types'
-import { clonePresetSteps, validatePresetSteps } from './ftPresetValidation'
+import {
+  OVERRIDE_EMPTY_MESSAGE,
+  clonePresetSteps,
+  denormalizePresetSteps,
+  validatePresetSteps,
+} from './ftPresetValidation'
 
 export type FtFormGroup = 'basic' | 'entries' | 'accounts' | 'preset'
 
@@ -124,7 +129,7 @@ export function buildSavePayload(
   }
   // 非覆盖态不带环境级步骤，避免把禁用的序列误写成生效配置
   if (draft.presetMode === 'override') {
-    payload.initialActions = clonePresetSteps(envSteps)
+    payload.initialActions = denormalizePresetSteps(envSteps)
   }
   return payload
 }
@@ -166,6 +171,9 @@ export function validateEnvironmentForm(
   })
 
   draft.accounts.forEach((account, index) => {
+    if (!account.username.trim()) {
+      issues.push({ group: 'accounts', msg: `账号 ${index + 1}：用户名必填` })
+    }
     if (!account.alias.trim()) {
       issues.push({ group: 'accounts', msg: `账号 ${index + 1}：别名必填` })
     }
@@ -184,10 +192,14 @@ export function validateEnvironmentForm(
   })
 
   if (draft.presetMode === 'override') {
-    validatePresetSteps(envSteps, {
-      entryNames: options.entryNames,
-      aliases: options.aliases,
-    }).forEach((issue) => issues.push({ group: 'preset', msg: issue.msg, stepIndex: issue.index }))
+    if (!envSteps.length) {
+      issues.push({ group: 'preset', msg: OVERRIDE_EMPTY_MESSAGE, stepIndex: -1 })
+    } else {
+      validatePresetSteps(envSteps, {
+        entryNames: options.entryNames,
+        aliases: options.aliases,
+      }).forEach((issue) => issues.push({ group: 'preset', msg: issue.msg, stepIndex: issue.index }))
+    }
   }
 
   return issues

@@ -25,7 +25,7 @@ import {
   type FtFormGroup,
   type FtFormIssue,
 } from './ftEnvironmentPayload'
-import { clonePresetSteps } from './ftPresetValidation'
+import { normalizePresetSteps } from './ftPresetValidation'
 
 interface ServiceFailure extends Error {
   code?: number
@@ -63,6 +63,8 @@ export function useFtEnvironmentPage(options: { onEnvironmentChanged?: () => voi
   const selectedId = ref('')
   const lastEditId = ref('')
   const formMode = ref<FtEnvironmentFormMode>('edit')
+  const copySourceId = ref('')
+  const copySourceName = ref('')
   const draft = ref<FtEnvironmentDraft>(createEmptyDraft())
   const envSteps = ref<FtPresetActionDTO[]>([])
   const dirty = ref(false)
@@ -110,6 +112,8 @@ export function useFtEnvironmentPage(options: { onEnvironmentChanged?: () => voi
   async function doSelect(id: string): Promise<boolean> {
     selectedId.value = id
     formMode.value = 'edit'
+    copySourceId.value = ''
+    copySourceName.value = ''
     detailLoading.value = true
     detailError.value = ''
     try {
@@ -117,7 +121,7 @@ export function useFtEnvironmentPage(options: { onEnvironmentChanged?: () => voi
       selectedId.value = id
       lastEditId.value = id
       draft.value = detailToDraft(detail)
-      envSteps.value = clonePresetSteps(detail.initialActions ?? [])
+      envSteps.value = normalizePresetSteps(detail.initialActions ?? [])
       formIssues.value = []
       dirty.value = false
       return true
@@ -132,9 +136,10 @@ export function useFtEnvironmentPage(options: { onEnvironmentChanged?: () => voi
     }
   }
 
-  async function selectEnvironment(id: string): Promise<boolean> {
+  async function selectEnvironment(id: string, skipConfirm = false): Promise<boolean> {
     if (id === selectedId.value && !isNew.value) return true
     if (
+      !skipConfirm &&
       dirty.value &&
       !(await confirmDiscard('当前修改未保存，切换将丢弃。确认切换环境？', '切换'))
     ) {
@@ -143,13 +148,19 @@ export function useFtEnvironmentPage(options: { onEnvironmentChanged?: () => voi
     return doSelect(id)
   }
 
-  async function startCreate(): Promise<boolean> {
-    if (dirty.value && !(await confirmDiscard('当前修改未保存，新建将丢弃。确认继续？', '继续'))) {
+  async function startCreate(skipConfirm = false): Promise<boolean> {
+    if (
+      !skipConfirm &&
+      dirty.value &&
+      !(await confirmDiscard('当前修改未保存，新建将丢弃。确认继续？', '继续'))
+    ) {
       return false
     }
     lastEditId.value = selectedId.value
     selectedId.value = ''
     formMode.value = 'create'
+    copySourceId.value = ''
+    copySourceName.value = ''
     draft.value = createEmptyDraft()
     envSteps.value = []
     detailError.value = ''
@@ -159,18 +170,25 @@ export function useFtEnvironmentPage(options: { onEnvironmentChanged?: () => voi
     return true
   }
 
-  async function startCopy(): Promise<boolean> {
-    if (!selectedId.value || isNew.value) return false
-    if (dirty.value && !(await confirmDiscard('当前修改未保存，复制将丢弃。确认继续？', '继续'))) {
+  async function startCopy(sourceId = '', skipConfirm = false): Promise<boolean> {
+    const id = sourceId || selectedId.value
+    if (!id) return false
+    if (
+      !skipConfirm &&
+      dirty.value &&
+      !(await confirmDiscard('当前修改未保存，复制将丢弃。确认继续？', '继续'))
+    ) {
       return false
     }
     detailLoading.value = true
     try {
       // 复制以服务端详情为准，避免把未保存草稿带到新建态
-      const source = await fetchFtEnvironment(selectedId.value)
-      lastEditId.value = selectedId.value
+      const source = await fetchFtEnvironment(id)
+      lastEditId.value = id
       draft.value = createDraftFromSource(source)
-      envSteps.value = clonePresetSteps(source.initialActions ?? [])
+      envSteps.value = normalizePresetSteps(source.initialActions ?? [])
+      copySourceId.value = id
+      copySourceName.value = source.name
       formMode.value = 'copy'
       selectedId.value = ''
       detailError.value = ''
@@ -186,6 +204,19 @@ export function useFtEnvironmentPage(options: { onEnvironmentChanged?: () => voi
     }
   }
 
+  function resetSelection(): void {
+    selectedId.value = ''
+    formMode.value = 'edit'
+    copySourceId.value = ''
+    copySourceName.value = ''
+    draft.value = createEmptyDraft()
+    envSteps.value = []
+    detailError.value = ''
+    formIssues.value = []
+    dirty.value = false
+    highlightGroup.value = ''
+  }
+
   async function cancelCreate(): Promise<void> {
     if (
       lastEditId.value &&
@@ -194,14 +225,7 @@ export function useFtEnvironmentPage(options: { onEnvironmentChanged?: () => voi
       await doSelect(lastEditId.value)
       return
     }
-    selectedId.value = ''
-    formMode.value = 'edit'
-    draft.value = createEmptyDraft()
-    envSteps.value = []
-    detailError.value = ''
-    formIssues.value = []
-    dirty.value = false
-    highlightGroup.value = ''
+    resetSelection()
   }
 
   async function save(): Promise<boolean> {
@@ -245,15 +269,20 @@ export function useFtEnvironmentPage(options: { onEnvironmentChanged?: () => voi
     }
   }
 
-  async function testConnection(): Promise<boolean> {
-    if (isNew.value || !selectedId.value || testing.value) return false
-    if (!draft.value.entryUrls.length) {
+  async function testConnection(id = ''): Promise<boolean> {
+    const targetId = id || selectedId.value
+    if (!targetId || testing.value) return false
+    const entryCount =
+      !id && !isNew.value
+        ? draft.value.entryUrls.length
+        : (list.value.find((item) => item.id === targetId)?.entryCount ?? 0)
+    if (!entryCount) {
       ElMessage.warning('请先添加入口 URL')
       return false
     }
     testing.value = true
     try {
-      const result = await testFtEnvironmentConnection(selectedId.value)
+      const result = await testFtEnvironmentConnection(targetId)
       if (result.success) {
         ElMessage.success(
           `连接成功：${result.reachable}/${result.total} 个入口可访问（耗时 ${result.durationMs}ms）`,
@@ -294,28 +323,21 @@ export function useFtEnvironmentPage(options: { onEnvironmentChanged?: () => voi
     }
   }
 
-  async function remove(): Promise<boolean> {
-    if (isNew.value || !selectedId.value) return false
-    const target = selected.value
+  async function remove(id = ''): Promise<boolean> {
+    const targetId = id || selectedId.value
+    if (!targetId) return false
+    const target = list.value.find((item) => item.id === targetId) ?? selected.value
     const confirmed = await confirmDiscard(
       `删除后被计划引用的展示将降级为已删除环境，执行中批次不受影响。确认删除「${target?.name ?? ''}」？`,
       '删除',
     ).catch(() => false)
     if (!confirmed) return false
 
-    const removedId = selectedId.value
-    const nextId = list.value.find((item) => item.id !== removedId)?.id ?? ''
     try {
-      await deleteFtEnvironment(removedId)
+      await deleteFtEnvironment(targetId)
       await loadList()
       options.onEnvironmentChanged?.()
-      if (nextId) {
-        await doSelect(nextId)
-      } else {
-        selectedId.value = ''
-        draft.value = createEmptyDraft()
-        envSteps.value = []
-      }
+      if (selectedId.value === targetId) resetSelection()
       ElMessage.success('已删除环境')
       return true
     } catch (err) {
@@ -337,6 +359,8 @@ export function useFtEnvironmentPage(options: { onEnvironmentChanged?: () => voi
     detailError,
     selectedId,
     formMode,
+    copySourceId,
+    copySourceName,
     draft,
     envSteps,
     dirty,
@@ -351,6 +375,7 @@ export function useFtEnvironmentPage(options: { onEnvironmentChanged?: () => voi
     environmentReferenceOptions,
     markDirty,
     clearHighlight,
+    resetSelection,
     loadList,
     doSelect,
     selectEnvironment,
