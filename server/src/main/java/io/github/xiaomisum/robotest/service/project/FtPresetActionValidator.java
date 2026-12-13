@@ -57,8 +57,34 @@ public class FtPresetActionValidator {
     }
 
     public static boolean hasSelectParams(Map<String, Object> params) {
-        return params != null && params.get("hint") instanceof String hint && !hint.isBlank()
+        return params != null && hintOf(params) != null
                 && params.get("value") instanceof String value && !value.isBlank();
+    }
+
+    /** 编辑器新结构 hintType/hintValue 优先，历史数据回退 hint（详设 4.4） */
+    public static String hintOf(Map<String, Object> params) {
+        if (params == null) {
+            return null;
+        }
+        if (params.get("hintValue") instanceof String value && !value.isBlank()) {
+            String type = "placeholder".equals(params.get("hintType")) ? "placeholder" : "text";
+            return type + "=" + value;
+        }
+        return params.get("hint") instanceof String hint && !hint.isBlank() ? hint : null;
+    }
+
+    /** find_text 使用原始文本，不附加定位前缀 */
+    public static String rawTextOf(Map<String, Object> params) {
+        if (params == null) {
+            return null;
+        }
+        if (params.get("hintValue") instanceof String value && !value.isBlank()) {
+            return value;
+        }
+        if (params.get("hint") instanceof String hint && !hint.isBlank()) {
+            return hint;
+        }
+        return params.get("value") instanceof String value && !value.isBlank() ? value : null;
     }
 
     /** 删除 / 重命名入口或账号前调用：被任一预置动作引用即拒绝 */

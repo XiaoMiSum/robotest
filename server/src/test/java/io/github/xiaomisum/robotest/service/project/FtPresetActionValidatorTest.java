@@ -52,6 +52,31 @@ class FtPresetActionValidatorTest {
     }
 
     @Test
+    void selectAcceptsStructuredHintFields() {
+        var saved = validator.validate(List.of(step("select",
+                        Map.of("hintType", "placeholder", "hintValue", "地区", "value", " cn-east "))),
+                projectId, false, Set.of(), Set.of());
+        assertEquals("placeholder", saved.getFirst().getParams().get("hintType"));
+        assertThrows(ServiceException.class, () -> validator.validate(
+                List.of(step("select", Map.of("hintType", "text", "hintValue", "地区"))),
+                projectId, false, Set.of(), Set.of()));
+    }
+
+    @Test
+    void hintHelpersPreferStructuredFieldsAndFallBackToLegacy() {
+        assertEquals("placeholder=用户名", FtPresetActionValidator
+                .hintOf(Map.of("hintType", "placeholder", "hintValue", "用户名")));
+        assertEquals("text=登录", FtPresetActionValidator.hintOf(Map.of("hintValue", "登录")));
+        assertEquals("text=登录", FtPresetActionValidator.hintOf(Map.of("hint", "text=登录")));
+        assertNull(FtPresetActionValidator.hintOf(Map.of("hintType", "placeholder")));
+
+        assertEquals("欢迎回来", FtPresetActionValidator.rawTextOf(Map.of("hintValue", "欢迎回来")));
+        assertEquals("欢迎回来", FtPresetActionValidator.rawTextOf(Map.of("hint", "欢迎回来")));
+        assertEquals("欢迎回来", FtPresetActionValidator.rawTextOf(Map.of("value", "欢迎回来")));
+        assertNull(FtPresetActionValidator.rawTextOf(Map.of()));
+    }
+
+    @Test
     void rejectsMoreThanTwentySteps() {
         List<FtPresetActionDTO> steps = new ArrayList<>();
         for (int i = 0; i < 21; i++) {

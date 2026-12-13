@@ -32,6 +32,20 @@ class UiExecutionPresetsTest {
     }
 
     @Test
+    void overrideSupportsStructuredHintFields() {
+        var environment = new FtEnvironment();
+        environment.setPresetMode("override");
+        environment.setInitialActions(List.of(
+                step("fill", Map.of("hintType", "placeholder", "hintValue", "用户名", "mode", "text", "text", "admin")),
+                step("find_text", Map.of("hintValue", "欢迎回来"))));
+
+        assertEquals(Map.of("source", "environment", "steps", List.of(
+                Map.of("action", "fill", "params",
+                        Map.of("refHint", Map.of("placeholder", "用户名"), "value", "admin")),
+                Map.of("action", "find_text", "params", Map.of("value", "欢迎回来")))), presets.freeze(environment));
+    }
+
+    @Test
     void inheritedLegacySelectProducesFailureWithoutPartialSteps() {
         var environment = new FtEnvironment();
         environment.setProjectId(UUID.randomUUID());
