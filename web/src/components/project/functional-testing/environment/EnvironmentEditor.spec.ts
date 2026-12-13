@@ -94,7 +94,7 @@ describe('EnvironmentEditor', () => {
     mocks.confirm.mockResolvedValue(undefined)
   })
 
-  it('详情模式渲染全部配置区块与侧栏概览', () => {
+  it('详情模式渲染全部配置区块与侧栏概览', async () => {
     const { wrapper } = mountEditor()
     const text = wrapper.text()
     expect(text).toContain('staging')
@@ -104,6 +104,10 @@ describe('EnvironmentEditor', () => {
     expect(text).toContain('已保存')
     expect(text).toContain('项目默认')
     expect(wrapper.text()).not.toContain('1. 基本信息')
+    const back = buttonByText(wrapper, '← 返回列表')
+    expect(back.classes()).toContain('is-link')
+    await back.trigger('click')
+    expect(wrapper.emitted('back')).toHaveLength(1)
   })
 
   it('切换为自定义时从项目默认复制步骤并提示', async () => {

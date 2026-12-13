@@ -42,18 +42,20 @@ function buttonByText(wrapper: VueWrapper, text: string) {
 }
 
 describe('ProjectPresetEditor', () => {
-  it('渲染标题、步骤编辑器与引用说明', () => {
+  it('渲染步骤编辑器与引用说明，页头不再重复标题', () => {
     const { wrapper } = mountEditor([
       { action: 'navigate', params: { entryName: 'Web端' } },
       { action: 'fill', params: { hint: 'placeholder=用户名', mode: 'text', text: 'admin' } },
     ])
     const text = wrapper.text()
-    expect(text).toContain('项目默认初始化流程')
+    expect(text).not.toContain('项目默认初始化流程')
+    expect(text).not.toContain('项目下环境默认复用这套流程')
     expect(text).toContain('流程步骤')
     expect(text).toContain('2 / 20')
     expect(text).toContain('1 个环境')
     expect(text).toContain('Web端')
     expect(text).toContain('管理员')
+    expect(buttonByText(wrapper, '← 返回列表').classes()).toContain('is-link')
   })
 
   it('空引用展示暂无，空序列沿用项目级空提示', () => {

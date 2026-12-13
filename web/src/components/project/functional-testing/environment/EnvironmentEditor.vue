@@ -298,7 +298,7 @@ async function clearFlow(): Promise<void> {
   <div class="env-editor">
     <div class="env-editor__head">
       <div class="env-editor__head-left">
-        <el-button size="small" @click="emit('back')">← 返回列表</el-button>
+        <el-button link type="primary" size="small" @click="emit('back')">← 返回列表</el-button>
         <div>
           <h1 class="env-editor__title">
             <span>{{ title }}</span>

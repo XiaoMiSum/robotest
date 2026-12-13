@@ -37,26 +37,20 @@ const aliasesText = computed(() => (props.aliases.length ? props.aliases.join('�
   <div class="preset-page">
     <div class="preset-page__head">
       <div class="preset-page__head-left">
-        <el-button size="small" @click="emit('back')">← 返回列表</el-button>
-        <div>
-          <h1 class="preset-page__title">
-            <span>项目默认初始化流程</span>
-            <el-tag v-if="dirty" type="warning" size="small" effect="plain">未保存</el-tag>
-          </h1>
-          <p class="preset-page__subtitle">
-            项目下环境默认复用这套流程；环境选择「自定义」时可复制后修改。
-          </p>
-        </div>
+        <el-button link type="primary" size="small" @click="emit('back')">← 返回列表</el-button>
       </div>
-      <el-button
-        type="primary"
-        size="small"
-        :loading="saving"
-        :disabled="loading || Boolean(error)"
-        @click="emit('save')"
-      >
-        保存默认流程
-      </el-button>
+      <div class="preset-page__actions">
+        <el-tag v-if="dirty" type="warning" size="small" effect="plain">未保存</el-tag>
+        <el-button
+          type="primary"
+          size="small"
+          :loading="saving"
+          :disabled="loading || Boolean(error)"
+          @click="emit('save')"
+        >
+          保存默认流程
+        </el-button>
+      </div>
     </div>
 
     <div v-if="error" class="preset-page__error" role="alert">
@@ -132,21 +126,13 @@ const aliasesText = computed(() => (props.aliases.length ? props.aliases.join('�
 }
 .preset-page__head-left {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 12px;
 }
-.preset-page__title {
+.preset-page__actions {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 0;
-  font-size: 22px;
-  color: var(--el-text-color-primary);
-}
-.preset-page__subtitle {
-  margin: 6px 0 0;
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
 }
 .preset-page__error {
   display: flex;
