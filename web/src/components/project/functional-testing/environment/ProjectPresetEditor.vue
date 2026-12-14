@@ -10,11 +10,7 @@ const props = defineProps<{
   saving: boolean
   dirty: boolean
   issues: FtStepIssue[]
-  entryNames: string[]
-  aliases: string[]
   usageCount: number
-  referenceLoading: boolean
-  referenceError: string
 }>()
 
 const emit = defineEmits<{
@@ -22,15 +18,12 @@ const emit = defineEmits<{
   save: []
   retry: []
   change: []
-  'retry-reference': []
 }>()
 
 const steps = defineModel<FtPresetActionDTO[]>({ required: true })
 
 const stepErrorCount = computed(() => props.issues.filter((issue) => issue.index >= 0).length)
 const hasGlobalIssue = computed(() => props.issues.some((issue) => issue.index < 0))
-const entriesText = computed(() => (props.entryNames.length ? props.entryNames.join('、') : '暂无'))
-const aliasesText = computed(() => (props.aliases.length ? props.aliases.join('、') : '暂无'))
 </script>
 
 <template>
@@ -60,13 +53,6 @@ const aliasesText = computed(() => (props.aliases.length ? props.aliases.join('�
       </el-button>
     </div>
 
-    <div v-if="referenceError" class="preset-page__error" role="alert">
-      <span>{{ referenceError }}</span>
-      <el-button link type="primary" size="small" :loading="referenceLoading" @click="emit('retry-reference')">
-        重新加载引用
-      </el-button>
-    </div>
-
     <div v-if="loading" class="preset-page__loading">
       <el-skeleton :rows="8" animated />
     </div>
@@ -77,13 +63,11 @@ const aliasesText = computed(() => (props.aliases.length ? props.aliases.join('�
           <div class="panel__head">
             <div>
               <h2 class="panel__title">流程步骤</h2>
-              <p class="panel__desc">用自然语言配置步骤。保存时会校验引用的入口/账号是否存在。</p>
+              <p class="panel__desc">用自然语言配置步骤；执行时自动使用所选环境的唯一入口与账号。</p>
             </div>
           </div>
           <PresetStepEditor
             v-model="steps"
-            :entry-names="entryNames"
-            :aliases="aliases"
             :issues="issues"
             empty-text="未配置项目默认流程，AI 将自主完成登录等前置。"
             @change="emit('change')"
@@ -97,13 +81,11 @@ const aliasesText = computed(() => (props.aliases.length ? props.aliases.join('�
       <aside class="side-card">
         <h3 class="side-card__title">说明</h3>
         <div class="side-card__item"><span>被环境使用</span><span>{{ usageCount }} 个环境</span></div>
-        <div class="side-card__item"><span>可用入口</span><span>{{ entriesText }}</span></div>
-        <div class="side-card__item"><span>可用账号</span><span>{{ aliasesText }}</span></div>
         <p class="side-card__note">
-          项目默认流程不直接绑定某一个环境；它引用入口名和账号别名。执行时会在所选环境里解析这些引用。
+          项目默认流程不直接绑定某一个环境；执行时自动使用所选环境的唯一入口与账号。
         </p>
         <p class="side-card__note">
-          如果某个环境缺少被引用的入口或账号，执行前会明确失败并指出步骤。
+          如果某个环境缺少入口或账号，执行前会明确失败并指出步骤。
         </p>
       </aside>
     </div>

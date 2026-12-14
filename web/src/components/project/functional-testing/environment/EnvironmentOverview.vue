@@ -19,7 +19,6 @@ const emit = defineEmits<{
   create: []
   edit: [id: string]
   copy: [id: string]
-  test: [id: string]
   'set-default': [id: string]
   delete: [id: string]
   'retry-list': []
@@ -163,27 +162,16 @@ function modeType(value?: string | null): 'info' | 'primary' | 'warning' {
         </div>
         <p class="env-card__desc">{{ env.description || '暂无描述' }}</p>
         <div class="env-card__meta">
-          <span>入口 <b>{{ env.entryCount ?? 0 }}</b></span>
-          <span>账号 <b>{{ env.accountCount ?? 0 }}</b></span>
+          <span>入口 <b>{{ env.hasEntry ? '已配置' : '未配置' }}</b></span>
+          <span>账号 <b>{{ env.hasAccount ? '已配置' : '未配置' }}</b></span>
           <span>更新于 {{ formatDateTime(env.updatedAt) }}</span>
         </div>
-        <p v-if="!env.entryCount" class="env-card__warn">
+        <p v-if="!env.hasEntry" class="env-card__warn">
           未配置入口 URL，AI 执行无法从这个环境开始。
         </p>
         <div class="env-card__foot">
           <div class="env-card__actions">
             <el-button type="primary" size="small" @click="emit('edit', env.id)">编辑</el-button>
-            <el-tooltip content="请先配置入口" :disabled="Boolean(env.entryCount)" placement="top">
-              <span>
-                <el-button
-                  size="small"
-                  :disabled="!env.entryCount"
-                  @click="emit('test', env.id)"
-                >
-                  测试连接
-                </el-button>
-              </span>
-            </el-tooltip>
             <el-button size="small" @click="emit('copy', env.id)">复制</el-button>
             <el-button v-if="!env.isDefault" size="small" @click="emit('set-default', env.id)">
               设为默认

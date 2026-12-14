@@ -4,8 +4,10 @@ export interface FtEnvironmentListItem {
   name: string
   isDefault: boolean
   description?: string | null
-  entryCount?: number
-  accountCount?: number
+  /** 是否已配置唯一入口 URL */
+  hasEntry?: boolean
+  /** 是否已配置唯一测试账号 */
+  hasAccount?: boolean
   presetMode?: string | null
   updatedAt?: string
 }
@@ -32,33 +34,9 @@ export interface FtPresetActions {
   updatedAt?: string
 }
 
-export interface FtEntryUrl {
-  name: string
-  url: string
-}
-
-export interface FtEnvironmentConnectionTestItem {
-  name: string
-  url: string
-  success: boolean
-  statusCode?: number | null
-  durationMs: number
-  message: string
-}
-
-/** 已保存环境的逐入口连通结果；任一失败仅影响本次探测 */
-export interface FtEnvironmentConnectionTestResult {
-  success: boolean
-  total: number
-  reachable: number
-  durationMs: number
-  items: FtEnvironmentConnectionTestItem[]
-}
-
 /** 详情响应只回密码是否设置，永不回明文 */
 export interface FtAccountInfo {
   username: string
-  alias: string
   role: string
   note: string
   passwordSet: boolean
@@ -81,8 +59,10 @@ export interface FtEnvironmentDetail {
   name: string
   description?: string | null
   isDefault: boolean
-  entryUrls: FtEntryUrl[]
-  accounts: FtAccountInfo[]
+  /** 唯一入口 URL，未配置为 null */
+  entryUrl?: string | null
+  /** 唯一测试账号，未配置为 null */
+  account?: FtAccountInfo | null
   dataState?: string | null
   tips?: string | null
   presetMode: string
@@ -95,7 +75,6 @@ export interface FtEnvironmentDetail {
 /** 表单草稿：密码是一次性明文输入，不落在详情响应里 */
 export interface FtAccountDraft {
   username: string
-  alias: string
   role: string
   note: string
   passwordSet: boolean
@@ -106,8 +85,8 @@ export interface FtEnvironmentDraft {
   name: string
   description: string
   isDefault: boolean
-  entryUrls: FtEntryUrl[]
-  accounts: FtAccountDraft[]
+  entryUrl: string
+  account: FtAccountDraft | null
   dataState: string
   tips: string
   presetMode: FtPresetMode
@@ -120,7 +99,6 @@ export type FtEnvironmentFormMode = 'edit' | 'create' | 'copy'
 /** password 仅在本次确需写入时出现；既有账号留空时不带该键 */
 export interface FtAccountSave {
   username: string
-  alias: string
   role: string
   note: string
   password?: string
@@ -130,8 +108,10 @@ export interface FtEnvironmentSavePayload {
   name: string
   description?: string
   isDefault?: boolean
-  entryUrls: FtEntryUrl[]
-  accounts: FtAccountSave[]
+  /** 空串等价清空入口 */
+  entryUrl: string
+  /** null 显式清空账号；不带 password 表示保留原密码 */
+  account: FtAccountSave | null
   dataState?: string
   tips?: string
   presetMode?: FtPresetMode

@@ -11,8 +11,8 @@ function item(overrides: Partial<FtEnvironmentListItem> = {}): FtEnvironmentList
     name: 'staging',
     isDefault: false,
     description: '预发环境',
-    entryCount: 1,
-    accountCount: 2,
+    hasEntry: true,
+    hasAccount: true,
     presetMode: 'inherit',
     updatedAt: '2026-12-11T10:20:00Z',
     ...overrides,
@@ -20,7 +20,7 @@ function item(overrides: Partial<FtEnvironmentListItem> = {}): FtEnvironmentList
 }
 
 const steps: FtPresetActionDTO[] = [
-  { action: 'navigate', params: { entryName: 'Web端' } },
+  { action: 'navigate', params: {} },
   { action: 'fill', params: { hint: 'placeholder=用户名', mode: 'text', text: 'admin' } },
 ]
 
@@ -52,7 +52,7 @@ describe('EnvironmentOverview', () => {
     const wrapper = mountOverview({
       list: [
         item({ id: 'env-1', name: 'staging', isDefault: true }),
-        item({ id: 'env-2', name: 'prod', presetMode: 'disabled', entryCount: 0 }),
+        item({ id: 'env-2', name: 'prod', presetMode: 'disabled', hasEntry: false, hasAccount: false }),
       ],
     })
     const text = wrapper.text()
@@ -63,8 +63,12 @@ describe('EnvironmentOverview', () => {
     expect(text).toContain('默认')
     expect(text).toContain('项目默认流程')
     expect(text).toContain('不使用初始化流程')
+    expect(text).toContain('入口 已配置')
+    expect(text).toContain('账号 已配置')
+    expect(text).toContain('入口 未配置')
     expect(text).toContain('未配置入口 URL，AI 执行无法从这个环境开始。')
     expect(text).toContain('共 2 个环境')
+    expect(text).not.toContain('测试连接')
   })
 
   it('服务端默认流程加载失败时展示横幅错误与重试，不影响环境列表', async () => {
@@ -118,10 +122,9 @@ describe('EnvironmentOverview', () => {
 
   it('卡片与横幅操作按目标环境透传事件', async () => {
     const wrapper = mountOverview({
-      list: [item({ id: 'env-1', name: 'staging', entryCount: 1 })],
+      list: [item({ id: 'env-1', name: 'staging', hasEntry: true })],
     })
     await buttonByText(wrapper, '编辑').trigger('click')
-    await buttonByText(wrapper, '测试连接').trigger('click')
     await buttonByText(wrapper, '复制').trigger('click')
     await buttonByText(wrapper, '设为默认').trigger('click')
     await buttonByText(wrapper, '删除').trigger('click')
@@ -129,7 +132,6 @@ describe('EnvironmentOverview', () => {
     await buttonByText(wrapper, '＋ 新建环境').trigger('click')
 
     expect(wrapper.emitted('edit')).toEqual([['env-1']])
-    expect(wrapper.emitted('test')).toEqual([['env-1']])
     expect(wrapper.emitted('copy')).toEqual([['env-1']])
     expect(wrapper.emitted('set-default')).toEqual([['env-1']])
     expect(wrapper.emitted('delete')).toEqual([['env-1']])
@@ -137,14 +139,11 @@ describe('EnvironmentOverview', () => {
     expect(wrapper.emitted('create')).toHaveLength(1)
   })
 
-  it('默认环境不渲染设为默认，无入口时禁用测试连接', () => {
+  it('默认环境不渲染设为默认', () => {
     const wrapper = mountOverview({
-      list: [item({ id: 'env-1', isDefault: true, entryCount: 0 })],
+      list: [item({ id: 'env-1', isDefault: true, hasEntry: false })],
     })
     expect(wrapper.findAll('button').some((button) => button.text().trim() === '设为默认')).toBe(false)
-    const disabled = wrapper
-      .findAll('button')
-      .find((button) => button.text().trim() === '测试连接')
-    expect(disabled?.attributes('disabled')).toBeDefined()
+    expect(wrapper.find('.env-card__warn').exists()).toBe(true)
   })
 })

@@ -18,11 +18,7 @@ function mountEditor(
       saving: false,
       dirty: false,
       issues: [],
-      entryNames: ['Web端'],
-      aliases: ['管理员'],
       usageCount: 1,
-      referenceLoading: false,
-      referenceError: '',
       modelValue: model.value,
       'onUpdate:modelValue': (value: FtPresetActionDTO[]) => {
         model.value = value
@@ -42,9 +38,9 @@ function buttonByText(wrapper: VueWrapper, text: string) {
 }
 
 describe('ProjectPresetEditor', () => {
-  it('渲染步骤编辑器与引用说明，页头不再重复标题', () => {
+  it('渲染步骤编辑器与环境绑定说明，页头不再重复标题', () => {
     const { wrapper } = mountEditor([
-      { action: 'navigate', params: { entryName: 'Web端' } },
+      { action: 'navigate', params: {} },
       { action: 'fill', params: { hint: 'placeholder=用户名', mode: 'text', text: 'admin' } },
     ])
     const text = wrapper.text()
@@ -53,16 +49,13 @@ describe('ProjectPresetEditor', () => {
     expect(text).toContain('流程步骤')
     expect(text).toContain('2 / 20')
     expect(text).toContain('1 个环境')
-    expect(text).toContain('Web端')
-    expect(text).toContain('管理员')
+    expect(text).toContain('执行时自动使用所选环境的唯一入口与账号')
     expect(buttonByText(wrapper, '← 返回列表').classes()).toContain('is-link')
   })
 
-  it('空引用展示暂无，空序列沿用项目级空提示', () => {
-    const { wrapper } = mountEditor([], { entryNames: [], aliases: [] })
-    const text = wrapper.text()
-    expect(text).toContain('未配置项目默认流程，AI 将自主完成登录等前置。')
-    expect(text.match(/暂无/g)).toHaveLength(2)
+  it('空序列沿用项目级空提示', () => {
+    const { wrapper } = mountEditor([])
+    expect(wrapper.text()).toContain('未配置项目默认流程，AI 将自主完成登录等前置。')
   })
 
   it('未保存与步数错误分别展示提示，保存按钮透传事件', async () => {
@@ -71,7 +64,7 @@ describe('ProjectPresetEditor', () => {
       {
         dirty: true,
         issues: [
-          { index: 0, msg: '步骤 1：入口引用不存在' },
+          { index: 0, msg: '步骤 1：缺少定位内容' },
           { index: -1, msg: '预置动作步数不能超过 20' },
         ],
       },
@@ -95,12 +88,5 @@ describe('ProjectPresetEditor', () => {
     expect(buttonByText(failed.wrapper, '保存默认流程').attributes('disabled')).toBeDefined()
     await buttonByText(failed.wrapper, '重试').trigger('click')
     expect(failed.wrapper.emitted('retry')).toHaveLength(1)
-  })
-
-  it('引用加载失败独立提示并支持重新加载', async () => {
-    const { wrapper } = mountEditor([], { referenceError: '引用加载失败' })
-    expect(wrapper.text()).toContain('引用加载失败')
-    await buttonByText(wrapper, '重新加载引用').trigger('click')
-    expect(wrapper.emitted('retry-reference')).toHaveLength(1)
   })
 })

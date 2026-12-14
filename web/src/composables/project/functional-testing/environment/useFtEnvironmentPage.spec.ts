@@ -7,7 +7,6 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   remove: vi.fn(),
   setDefault: vi.fn(),
-  testConnection: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
   warning: vi.fn(),
@@ -26,7 +25,6 @@ vi.mock('@/services/project/functional-testing/environment', () => ({
   updateFtEnvironment: mocks.update,
   deleteFtEnvironment: mocks.remove,
   setFtEnvironmentDefault: mocks.setDefault,
-  testFtEnvironmentConnection: mocks.testConnection,
 }))
 
 import { useFtEnvironmentPage } from './useFtEnvironmentPage'
@@ -35,16 +33,14 @@ function listItem(id: string, name: string, isDefault = false) {
   return { id, name, isDefault }
 }
 
-function detail(id = 'env-1', name = 'staging', alias = '管理员') {
+function detail(id = 'env-1', name = 'staging') {
   return {
     id,
     name,
     description: '',
     isDefault: false,
-    entryUrls: [{ name: 'Web端', url: 'https://example.com' }],
-    accounts: [
-      { username: 'admin', alias, role: 'admin', note: '', passwordSet: true },
-    ],
+    entryUrl: 'https://example.com',
+    account: { username: 'admin', role: 'admin', note: '', passwordSet: true },
     dataState: '',
     tips: '',
     presetMode: 'inherit',
@@ -67,15 +63,6 @@ describe('useFtEnvironmentPage', () => {
     mocks.update.mockImplementation(async (id: string) => detail(id))
     mocks.remove.mockResolvedValue(true)
     mocks.setDefault.mockResolvedValue(true)
-    mocks.testConnection.mockResolvedValue({
-      success: true,
-      total: 1,
-      reachable: 1,
-      durationMs: 12,
-      items: [
-        { name: 'Web端', url: 'https://example.com', success: true, statusCode: 200, durationMs: 12, message: '连接成功' },
-      ],
-    })
     mocks.success.mockImplementation(() => undefined)
     mocks.error.mockImplementation(() => undefined)
     mocks.confirm.mockResolvedValue(undefined)
@@ -95,7 +82,8 @@ describe('useFtEnvironmentPage', () => {
     await state.loadList()
     expect(await state.selectEnvironment('env-1')).toBe(true)
     expect(state.draft.value.name).toBe('staging')
-    expect(state.draft.value.accounts[0].passwordSet).toBe(true)
+    expect(state.draft.value.entryUrl).toBe('https://example.com')
+    expect(state.draft.value.account?.passwordSet).toBe(true)
 
     state.markDirty()
     mocks.confirm.mockRejectedValueOnce('cancel')
@@ -109,12 +97,13 @@ describe('useFtEnvironmentPage', () => {
     await state.selectEnvironment('env-1')
     expect(await state.startCreate()).toBe(true)
     expect(state.draft.value.name).toBe('')
+    expect(state.draft.value.account).toBeNull()
 
     await state.selectEnvironment('env-1')
     expect(await state.startCopy()).toBe(true)
     expect(state.isNew.value).toBe(true)
     expect(state.draft.value.name).toBe('')
-    expect(state.draft.value.accounts[0]).toMatchObject({ passwordSet: false, password: '' })
+    expect(state.draft.value.account).toMatchObject({ passwordSet: false, password: '' })
   })
 
   it('新建态取消回到原选中环境，无原环境时回到空态', async () => {
@@ -143,8 +132,9 @@ describe('useFtEnvironmentPage', () => {
     state.markDirty()
     expect(await state.save()).toBe(true)
 
-    const payload = mocks.update.mock.calls[0][1] as { accounts: Array<Record<string, unknown>> }
-    expect(payload.accounts[0]).not.toHaveProperty('password')
+    const payload = mocks.update.mock.calls[0][1] as { account: Record<string, unknown> }
+    expect(payload.account).not.toHaveProperty('password')
+    expect(payload.account).toMatchObject({ username: 'admin' })
     expect(changed).toHaveBeenCalledTimes(1)
     expect(state.dirty.value).toBe(false)
   })
@@ -184,38 +174,6 @@ describe('useFtEnvironmentPage', () => {
     expect(await state.remove()).toBe(true)
     expect(mocks.remove).toHaveBeenCalledWith('env-1')
     expect(changed).toHaveBeenCalledTimes(2)
-  })
-
-  it('测试连接仅探测当前已保存环境，成功汇总入口数与耗时', async () => {
-    const state = useFtEnvironmentPage()
-    await state.loadList()
-    await state.selectEnvironment('env-1')
-    expect(await state.testConnection()).toBe(true)
-    expect(mocks.testConnection).toHaveBeenCalledWith('env-1')
-    expect(mocks.success).toHaveBeenCalledWith('连接成功：1/1 个入口可访问（耗时 12ms）')
-    expect(state.testing.value).toBe(false)
-  })
-
-  it('测试连接存在失败入口时提示首个失败项，新建态不调用', async () => {
-    const state = useFtEnvironmentPage()
-    await state.loadList()
-    await state.selectEnvironment('env-1')
-    mocks.testConnection.mockResolvedValueOnce({
-      success: false,
-      total: 2,
-      reachable: 1,
-      durationMs: 20,
-      items: [
-        { name: 'Web端', url: 'https://ok.example.com', success: true, statusCode: 200, durationMs: 8, message: '连接成功' },
-        { name: '管理后台', url: 'https://bad.example.com', success: false, statusCode: null, durationMs: 12, message: 'Connection refused' },
-      ],
-    })
-    expect(await state.testConnection()).toBe(false)
-    expect(mocks.error).toHaveBeenCalledWith('连接失败：管理后台 Connection refused')
-
-    await state.startCreate()
-    expect(await state.testConnection()).toBe(false)
-    expect(mocks.testConnection).toHaveBeenCalledTimes(1)
   })
 
   it('离开确认只在脏数据时触发', async () => {

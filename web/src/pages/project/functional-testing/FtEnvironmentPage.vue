@@ -7,19 +7,13 @@ import EnvironmentEditor from '@/components/project/functional-testing/environme
 import ProjectPresetEditor from '@/components/project/functional-testing/environment/ProjectPresetEditor.vue'
 import { useFtEnvironmentPage } from '@/composables/project/functional-testing/environment/useFtEnvironmentPage'
 import { useFtPresetActions } from '@/composables/project/functional-testing/environment/useFtPresetActions'
-import { usePresetReferenceOptions } from '@/composables/project/functional-testing/environment/usePresetReferenceOptions'
 import { clonePresetSteps } from '@/composables/project/functional-testing/environment/ftPresetValidation'
 
 const route = useRoute()
 const router = useRouter()
 
-let invalidateReference = (): void => {}
-const environment = useFtEnvironmentPage({ onEnvironmentChanged: () => invalidateReference() })
+const environment = useFtEnvironmentPage()
 const preset = useFtPresetActions()
-const reference = usePresetReferenceOptions(() =>
-  environment.list.value.map((item) => item.id),
-)
-invalidateReference = () => reference.invalidate()
 
 const {
   list: environments,
@@ -35,7 +29,6 @@ const {
   envSteps,
   dirty: environmentDirty,
   saving: environmentSaving,
-  testing: environmentTesting,
   formIssues,
   highlightGroup,
   isNew,
@@ -46,7 +39,6 @@ const {
   startCopy,
   resetSelection,
   save: saveEnvironment,
-  testConnection: testEnvironmentConnection,
   setDefault,
   remove,
   confirmLeave: confirmEnvironmentLeave,
@@ -67,13 +59,6 @@ const {
   confirmLeave: confirmPresetLeave,
   save: savePresetSteps,
 } = preset
-const {
-  loading: referenceLoading,
-  error: referenceError,
-  complete: referenceComplete,
-  referenceOptions,
-  load: loadReference,
-} = reference
 
 const wizardStep = ref(1)
 
@@ -88,12 +73,6 @@ const view = computed<'list' | 'detail' | 'wizard' | 'preset'>(() => {
 const inheritCount = computed(
   () => environments.value.filter((item) => (item.presetMode ?? 'inherit') === 'inherit').length,
 )
-const presetReferenceError = computed(() =>
-  listError.value
-    ? '环境列表加载失败，无法校验预置动作引用，请先重新加载列表'
-    : referenceError.value,
-)
-const presetReferenceComplete = computed(() => !listError.value && referenceComplete.value)
 
 function queryText(value: unknown): string {
   return typeof value === 'string' ? value : ''
@@ -118,14 +97,8 @@ function replaceQuery(extra: Record<string, string>): void {
   void router.replace({ query: next })
 }
 
-async function ensureReference(): Promise<void> {
-  if (listError.value) return
-  await loadReference()
-}
-
-async function openPresetDraft(): Promise<void> {
+function openPresetDraft(): void {
   if (!presetInitialized.value) beginEdit()
-  await ensureReference()
 }
 
 /** 复制 inherit 环境时把项目默认步骤带入草稿，切到自定义即可直接改 */
@@ -139,7 +112,7 @@ function inheritPresetStepsForCopy(sourceId: string): void {
 async function applyQuery(): Promise<void> {
   appliedSignature = signatureOf(route.query)
   if (view.value === 'preset') {
-    await openPresetDraft()
+    openPresetDraft()
     return
   }
   if (view.value === 'wizard') {
@@ -213,7 +186,6 @@ async function deleteEnvironment(id = ''): Promise<void> {
 
 async function retryList(): Promise<void> {
   await loadList()
-  if (!listError.value) await ensureReference()
 }
 
 // ==================== 环境详情 / 向导 ====================
@@ -271,20 +243,18 @@ async function cancelWizard(): Promise<void> {
 
 // ==================== 项目默认流程 ====================
 
-async function editProjectPreset(): Promise<void> {
+function editProjectPreset(): void {
   beginEdit()
-  await ensureReference()
   replaceQuery({ view: 'project-preset' })
 }
 
 async function retryPreset(): Promise<void> {
   await loadPreset()
   if (!presetError.value) beginEdit()
-  await ensureReference()
 }
 
 async function saveProjectPreset(): Promise<void> {
-  if (!(await savePresetSteps(referenceOptions.value, presetReferenceComplete.value))) return
+  if (!(await savePresetSteps())) return
   cancelEdit()
   replaceQuery({})
 }
@@ -293,14 +263,6 @@ async function backFromPreset(): Promise<void> {
   if (!(await confirmPresetLeave())) return
   cancelEdit()
   replaceQuery({})
-}
-
-async function retryPresetReference(): Promise<void> {
-  if (listError.value) {
-    await loadList()
-    if (listError.value) return
-  }
-  await loadReference(true)
 }
 
 async function confirmLeave(): Promise<boolean> {
@@ -328,7 +290,6 @@ defineExpose({ confirmLeave })
         @create="createEnvironment"
         @edit="openEnvironment"
         @copy="copyEnvironment"
-        @test="testEnvironmentConnection"
         @set-default="setDefault"
         @delete="deleteEnvironment"
         @retry-list="retryList"
@@ -346,7 +307,6 @@ defineExpose({ confirmLeave })
         :loading="detailLoading || listLoading"
         :error="detailError"
         :saving="environmentSaving"
-        :testing="environmentTesting"
         :dirty="environmentDirty"
         :issues="formIssues"
         :highlight-group="highlightGroup"
@@ -354,7 +314,6 @@ defineExpose({ confirmLeave })
         :copy-source-name="copySourceName"
         @back="handleEditorBack"
         @save="saveEnvironmentForm"
-        @test="testEnvironmentConnection"
         @delete="deleteEnvironment()"
         @copy="copyEnvironment()"
         @cancel="cancelWizard"
@@ -373,15 +332,10 @@ defineExpose({ confirmLeave })
         :saving="presetSaving"
         :dirty="presetDirty"
         :issues="presetIssues"
-        :entry-names="referenceOptions.entryNames"
-        :aliases="referenceOptions.aliases"
         :usage-count="inheritCount"
-        :reference-loading="referenceLoading"
-        :reference-error="presetReferenceError"
         @back="backFromPreset"
         @save="saveProjectPreset"
         @retry="retryPreset"
-        @retry-reference="retryPresetReference"
       />
     </div>
   </div>

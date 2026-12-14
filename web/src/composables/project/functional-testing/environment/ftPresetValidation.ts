@@ -24,9 +24,10 @@ export interface FtStepIssue {
   msg: string
 }
 
-export interface FtReferenceOptions {
-  entryNames: string[]
-  aliases: string[]
+export interface FtStepValidationOptions {
+  /** 环境级保存时校验「当前环境账号」模式是否已配置账号；项目级不做环境绑定校验 */
+  requireAccount?: boolean
+  accountConfigured?: boolean
 }
 
 /** 服务端要求 override 必须提交非空序列；清空后须显式改为不使用初始化流程 */
@@ -95,11 +96,12 @@ export function stepSummary(step: FtPresetActionDTO): string {
   const params = step.params ?? {}
   switch (step.action) {
     case 'navigate':
-      return `打开入口「${readText(params, 'entryName') || '未选择入口'}」`
+      // 环境入口唯一，步骤不再绑定入口名称
+      return '打开当前环境的入口 URL'
     case 'fill': {
       const target = locatorSummary(readHint(params))
       if (params.mode === 'account') {
-        return `在${target}输入账号「${readText(params, 'credentialAlias') || '未选择账号'}」`
+        return `在${target}输入当前环境账号`
       }
       return `在${target}输入文本「${readText(params, 'text') || '未填写'}」`
     }
@@ -126,7 +128,6 @@ export function summarizePresetSteps(steps: FtPresetActionDTO[]): string[] {
 
 export function blankPresetStep(action = ''): FtPresetActionDTO {
   const params: Record<string, unknown> = {}
-  if (action === 'navigate') params.entryName = ''
   if (action === 'fill') Object.assign(params, { hintType: 'placeholder', hintValue: '', mode: 'text', text: '' })
   if (action === 'click') Object.assign(params, { hintType: 'text', hintValue: '' })
   if (action === 'select') Object.assign(params, { hintType: 'text', hintValue: '', value: '' })
@@ -149,6 +150,10 @@ export function clonePresetSteps(steps: FtPresetActionDTO[]): FtPresetActionDTO[
  */
 export function normalizePresetSteps(steps: FtPresetActionDTO[]): FtPresetActionDTO[] {
   return steps.map((step) => {
+    if (step.action === 'navigate') {
+      // 历史 entryName 已废弃：执行时自动使用环境唯一入口
+      return { action: step.action, params: {} }
+    }
     if (!LOCATOR_ACTIONS.has(step.action)) {
       return { action: step.action, params: { ...(step.params ?? {}) } }
     }
@@ -157,9 +162,13 @@ export function normalizePresetSteps(steps: FtPresetActionDTO[]): FtPresetAction
       ...(step.params ?? {}),
       hintType: step.action === 'find_text' ? 'text' : hint.type,
       hintValue: hint.value,
+      hint: step.action === 'find_text' ? hint.value : buildHint(hint.type, hint.value),
     }
+    delete params.entryName
+    delete params.credentialAlias
     if (step.action === 'fill') {
       params.mode = params.mode === 'account' ? 'account' : 'text'
+      if (params.mode === 'account') delete params.text
     }
     return { action: step.action, params }
   })
@@ -167,7 +176,12 @@ export function normalizePresetSteps(steps: FtPresetActionDTO[]): FtPresetAction
 
 export function denormalizePresetSteps(steps: FtPresetActionDTO[]): FtPresetActionDTO[] {
   return steps.map((step) => {
+    if (step.action === 'navigate') {
+      return { action: step.action, params: {} }
+    }
     const params = { ...(step.params ?? {}) }
+    delete params.entryName
+    delete params.credentialAlias
     if (step.action === 'fill' || step.action === 'click' || step.action === 'select') {
       params.hint = buildHint(readHint(params).type, readHint(params).value)
       delete params.hintType
@@ -179,27 +193,24 @@ export function denormalizePresetSteps(steps: FtPresetActionDTO[]): FtPresetActi
       // find_text 旧契约只认 hint，value 是兼容读取的临时来源，保存前清掉
       delete params.value
     }
+    if (step.action === 'fill') {
+      params.mode = params.mode === 'account' ? 'account' : 'text'
+      if (params.mode === 'account') delete params.text
+    }
     return { action: step.action, params }
   })
 }
 
-export function missingPresetReferences(
+/** 初始化流程是否依赖本环境的入口 / 账号；项目级流程执行时自动绑定，不再选择引用条目 */
+export function missingPresetEnvironment(
   steps: FtPresetActionDTO[],
-  entryNames: string[],
-  aliases: string[],
+  env: { entryUrl?: string | null; account?: { username?: string | null } | null },
 ): string[] {
-  const entries = new Set(entryNames.map((name) => name.trim()).filter(Boolean))
-  const aliasSet = new Set(aliases.map((alias) => alias.trim()).filter(Boolean))
   const missing: string[] = []
   steps.forEach((step) => {
-    const params = step.params ?? {}
-    const entryName = readText(params, 'entryName')
-    const alias = readText(params, 'credentialAlias')
-    if (step.action === 'navigate' && entryName && !entries.has(entryName)) {
-      missing.push(`入口「${entryName}」`)
-    }
-    if (step.action === 'fill' && params.mode === 'account' && alias && !aliasSet.has(alias)) {
-      missing.push(`账号「${alias}」`)
+    if (step.action === 'navigate' && !env.entryUrl?.trim()) missing.push('入口 URL')
+    if (step.action === 'fill' && step.params?.mode === 'account' && !env.account?.username?.trim()) {
+      missing.push('账号')
     }
   })
   return [...new Set(missing)]
@@ -207,14 +218,12 @@ export function missingPresetReferences(
 
 export function validatePresetSteps(
   steps: FtPresetActionDTO[],
-  options: FtReferenceOptions,
+  options: FtStepValidationOptions = {},
 ): FtStepIssue[] {
   const issues: FtStepIssue[] = []
   if (steps.length > 20) {
     issues.push({ index: -1, msg: '预置动作步数不能超过 20' })
   }
-  const entries = options.entryNames.map((name) => name.trim())
-  const aliases = options.aliases.map((alias) => alias.trim())
 
   steps.forEach((step, index) => {
     const params = step.params ?? {}
@@ -226,15 +235,13 @@ export function validatePresetSteps(
     if (!step.action) {
       msg = '未选择步骤类型'
     } else if (step.action === 'navigate') {
-      const entryName = readText(params, 'entryName')
-      need(Boolean(entryName), '未选择入口')
-      need(!entryName || entries.includes(entryName), `入口引用「${entryName}」不存在`)
+      // 执行时自动使用当前环境入口，无需配置
     } else if (step.action === 'fill') {
       need(Boolean(readHint(params).value), '缺少定位内容')
       if (readText(params, 'mode') === 'account') {
-        const alias = readText(params, 'credentialAlias')
-        need(Boolean(alias), '未选择账号')
-        need(!alias || aliases.includes(alias), `账号引用「${alias}」不存在`)
+        if (options.requireAccount && !options.accountConfigured) {
+          msg = '本环境未配置测试账号'
+        }
       } else {
         need(Boolean(readText(params, 'text')), '缺少输入文本')
       }
@@ -256,21 +263,4 @@ export function validatePresetSteps(
   })
 
   return issues
-}
-
-/** 删除 / 重命名入口前的前端拦截；服务端仍以 1000011041 兜底 */
-export function isEntryReferenced(steps: FtPresetActionDTO[], name: string): boolean {
-  return steps.some(
-    (step) => step.action === 'navigate' && readText(step.params ?? {}, 'entryName') === name.trim(),
-  )
-}
-
-/** 删除 / 重命名账号别名前的前端拦截 */
-export function isAliasReferenced(steps: FtPresetActionDTO[], alias: string): boolean {
-  return steps.some(
-    (step) =>
-      step.action === 'fill' &&
-      readText(step.params ?? {}, 'mode') === 'account' &&
-      readText(step.params ?? {}, 'credentialAlias') === alias.trim(),
-  )
 }

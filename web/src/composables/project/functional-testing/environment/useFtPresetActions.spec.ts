@@ -5,12 +5,11 @@ const mocks = vi.hoisted(() => ({
   save: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
-  warning: vi.fn(),
   confirm: vi.fn(),
 }))
 
 vi.mock('element-plus', () => ({
-  ElMessage: { success: mocks.success, error: mocks.error, warning: mocks.warning },
+  ElMessage: { success: mocks.success, error: mocks.error },
   ElMessageBox: { confirm: mocks.confirm },
 }))
 
@@ -21,7 +20,7 @@ vi.mock('@/services/project/functional-testing/presetActions', () => ({
 
 import { useFtPresetActions } from './useFtPresetActions'
 
-const validSteps = [{ action: 'navigate', params: { entryName: 'Web端' } }]
+const validSteps = [{ action: 'navigate', params: {} }]
 
 describe('useFtPresetActions', () => {
   beforeEach(() => {
@@ -30,7 +29,6 @@ describe('useFtPresetActions', () => {
     mocks.save.mockResolvedValue(true)
     mocks.success.mockImplementation(() => undefined)
     mocks.error.mockImplementation(() => undefined)
-    mocks.warning.mockImplementation(() => undefined)
   })
 
   it('加载成功填充 committed 与更新时间，失败时保留错误供重试', async () => {
@@ -50,8 +48,8 @@ describe('useFtPresetActions', () => {
     const state = useFtPresetActions()
     await state.load()
     state.beginEdit()
-    state.draft.value[0].params!.entryName = '移动端'
-    expect(state.committed.value[0].params!.entryName).toBe('Web端')
+    state.draft.value[0].params!.unexpected = 'x'
+    expect(state.committed.value[0].params).toEqual({})
     expect(state.dirty.value).toBe(true)
 
     state.cancelEdit()
@@ -73,7 +71,7 @@ describe('useFtPresetActions', () => {
       hintValue: '用户名',
     })
 
-    await state.save({ entryNames: [], aliases: [] }, true)
+    await state.save()
     expect(mocks.save).toHaveBeenCalledWith([
       {
         action: 'fill',
@@ -82,22 +80,13 @@ describe('useFtPresetActions', () => {
     ])
   })
 
-  it('引用选项不完整时阻止保存，不按残缺列表误判', async () => {
-    const state = useFtPresetActions()
-    await state.load()
-    state.beginEdit()
-    expect(await state.save({ entryNames: ['Web端'], aliases: [] }, false)).toBe(false)
-    expect(mocks.warning).toHaveBeenCalled()
-    expect(mocks.save).not.toHaveBeenCalled()
-  })
-
   it('步骤校验失败时写入行内错误并保留草稿', async () => {
     const state = useFtPresetActions()
     await state.load()
     state.beginEdit()
-    state.draft.value = [{ action: 'navigate', params: { entryName: '幽灵' } }]
-    expect(await state.save({ entryNames: ['Web端'], aliases: [] }, true)).toBe(false)
-    expect(state.issues.value[0].msg).toContain('入口引用「幽灵」不存在')
+    state.draft.value = [{ action: 'fill', params: { hint: '', mode: 'text', text: '' } }]
+    expect(await state.save()).toBe(false)
+    expect(state.issues.value[0].msg).toContain('缺少定位内容')
     expect(state.draft.value).toHaveLength(1)
     expect(mocks.save).not.toHaveBeenCalled()
   })
@@ -106,7 +95,7 @@ describe('useFtPresetActions', () => {
     const state = useFtPresetActions()
     await state.load()
     state.beginEdit()
-    expect(await state.save({ entryNames: ['Web端'], aliases: [] }, true)).toBe(true)
+    expect(await state.save()).toBe(true)
     expect(state.committed.value).toEqual(validSteps)
     expect(state.dirty.value).toBe(false)
     expect(state.updatedAt.value).not.toBe('2026-11-28T00:00:00Z')
@@ -114,7 +103,7 @@ describe('useFtPresetActions', () => {
     state.beginEdit()
     state.draft.value = []
     mocks.save.mockRejectedValueOnce(new Error('保存失败'))
-    expect(await state.save({ entryNames: [], aliases: [] }, true)).toBe(false)
+    expect(await state.save()).toBe(false)
     expect(state.draft.value).toEqual([])
     expect(mocks.error).toHaveBeenCalledWith('保存失败')
   })

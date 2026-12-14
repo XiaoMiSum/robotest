@@ -27,13 +27,11 @@ function step(action: string, params: Record<string, unknown> = {}): FtPresetAct
 
 function mountEditor(
   initial: FtPresetActionDTO[] = [],
-  props: { issues?: FtStepIssue[]; entryNames?: string[]; aliases?: string[] } = {},
+  props: { issues?: FtStepIssue[] } = {},
 ) {
   const steps = ref(initial)
   const wrapper = mount(PresetStepEditor, {
     props: {
-      entryNames: props.entryNames ?? ['Web端'],
-      aliases: props.aliases ?? ['管理员'],
       issues: props.issues ?? [],
       modelValue: steps.value,
       'onUpdate:modelValue': (value: FtPresetActionDTO[]) => {
@@ -85,7 +83,7 @@ describe('PresetStepEditor', () => {
 
   it('上移、下移、复制与删除均更新序列并发出变更', async () => {
     const { wrapper, steps } = mountEditor([
-      step('navigate', { entryName: 'Web端' }),
+      step('navigate', {}),
       step('wait', { seconds: 2 }),
     ])
     expect(buttonByText(wrapper, '↑').attributes('disabled')).toBeDefined()
@@ -103,11 +101,11 @@ describe('PresetStepEditor', () => {
     expect(wrapper.emitted('change')?.length).toBeGreaterThanOrEqual(3)
   })
 
-  it('展开后渲染各原语字段，步骤与序列级错误都显示', async () => {
+  it('展开后渲染各原语字段，导航与账号模式使用环境唯一配置', async () => {
     const { wrapper } = mountEditor(
       [
-        step('navigate', { entryName: 'Web端' }),
-        step('fill', { hintType: 'placeholder', hintValue: '用户名', mode: 'text', text: 'admin' }),
+        step('navigate', {}),
+        step('fill', { hintType: 'placeholder', hintValue: '密码', mode: 'account' }),
         step('click', { hintType: 'text', hintValue: '登录' }),
         step('select', { hintType: 'text', hintValue: '地区', value: 'cn-east' }),
         step('press', { key: 'Enter' }),
@@ -117,7 +115,7 @@ describe('PresetStepEditor', () => {
       ],
       {
         issues: [
-          { index: 0, msg: '步骤 1：入口引用不存在' },
+          { index: 1, msg: '步骤 2：缺少定位内容' },
           { index: -1, msg: '预置动作步数不能超过 20' },
         ],
       },
@@ -126,10 +124,12 @@ describe('PresetStepEditor', () => {
       await summary.trigger('click')
     }
     const text = wrapper.text()
-    for (const label of ['入口', '定位方式', '内容', '选项值', '按键', '等待秒数', '文本', '步骤类型']) {
+    for (const label of ['目标', '定位方式', '内容', '选项值', '按键', '等待秒数', '文本', '步骤类型']) {
       expect(text).toContain(label)
     }
-    expect(text).toContain('步骤 1：入口引用不存在')
+    expect(text).toContain('打开当前环境的入口 URL，执行时读取。')
+    expect(text).toContain('使用当前环境配置的唯一测试账号，执行时读取。')
+    expect(text).toContain('步骤 2：缺少定位内容')
     expect(text).toContain('预置动作步数不能超过 20')
   })
 

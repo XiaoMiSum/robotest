@@ -6,7 +6,6 @@ import {
   fetchFtEnvironment,
   fetchFtEnvironments,
   setFtEnvironmentDefault,
-  testFtEnvironmentConnection,
   updateFtEnvironment,
 } from '@/services/project/functional-testing/environment'
 import type {
@@ -69,22 +68,11 @@ export function useFtEnvironmentPage(options: { onEnvironmentChanged?: () => voi
   const envSteps = ref<FtPresetActionDTO[]>([])
   const dirty = ref(false)
   const saving = ref(false)
-  const testing = ref(false)
   const formIssues = ref<FtFormIssue[]>([])
   const highlightGroup = ref<FtFormGroup | ''>('')
 
   const isNew = computed(() => formMode.value !== 'edit')
   const selected = computed(() => list.value.find((item) => item.id === selectedId.value) ?? null)
-  const entryOptions = computed(() =>
-    draft.value.entryUrls.map((entry) => entry.name.trim()).filter(Boolean),
-  )
-  const aliasOptions = computed(() =>
-    draft.value.accounts.map((account) => account.alias.trim()).filter(Boolean),
-  )
-  const environmentReferenceOptions = computed(() => ({
-    entryNames: entryOptions.value,
-    aliases: aliasOptions.value,
-  }))
 
   function markDirty(): void {
     dirty.value = true
@@ -233,8 +221,6 @@ export function useFtEnvironmentPage(options: { onEnvironmentChanged?: () => voi
     const issues = validateEnvironmentForm(draft.value, envSteps.value, {
       isNew: isNew.value,
       existingNames: list.value.map((item) => item.name),
-      entryNames: entryOptions.value,
-      aliases: aliasOptions.value,
     })
     formIssues.value = issues
     if (issues.length) {
@@ -266,41 +252,6 @@ export function useFtEnvironmentPage(options: { onEnvironmentChanged?: () => voi
       return false
     } finally {
       saving.value = false
-    }
-  }
-
-  async function testConnection(id = ''): Promise<boolean> {
-    const targetId = id || selectedId.value
-    if (!targetId || testing.value) return false
-    const entryCount =
-      !id && !isNew.value
-        ? draft.value.entryUrls.length
-        : (list.value.find((item) => item.id === targetId)?.entryCount ?? 0)
-    if (!entryCount) {
-      ElMessage.warning('请先添加入口 URL')
-      return false
-    }
-    testing.value = true
-    try {
-      const result = await testFtEnvironmentConnection(targetId)
-      if (result.success) {
-        ElMessage.success(
-          `连接成功：${result.reachable}/${result.total} 个入口可访问（耗时 ${result.durationMs}ms）`,
-        )
-      } else {
-        const failed = result.items.find((item) => !item.success)
-        ElMessage.error(
-          failed
-            ? `连接失败：${failed.name} ${failed.message}`
-            : '连接失败，请检查入口 URL 后重试',
-        )
-      }
-      return result.success
-    } catch (err) {
-      ElMessage.error(errorMessage(err, '连接测试失败，请重试'))
-      return false
-    } finally {
-      testing.value = false
     }
   }
 
@@ -365,14 +316,10 @@ export function useFtEnvironmentPage(options: { onEnvironmentChanged?: () => voi
     envSteps,
     dirty,
     saving,
-    testing,
     formIssues,
     highlightGroup,
     isNew,
     selected,
-    entryOptions,
-    aliasOptions,
-    environmentReferenceOptions,
     markDirty,
     clearHighlight,
     resetSelection,
@@ -383,7 +330,6 @@ export function useFtEnvironmentPage(options: { onEnvironmentChanged?: () => voi
     startCopy,
     cancelCreate,
     save,
-    testConnection,
     setDefault,
     remove,
     confirmLeave,

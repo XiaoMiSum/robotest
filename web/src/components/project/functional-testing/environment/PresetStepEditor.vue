@@ -17,8 +17,6 @@ import {
 
 const props = withDefaults(
   defineProps<{
-    entryNames: string[]
-    aliases: string[]
     issues: FtStepIssue[]
     emptyText?: string
   }>(),
@@ -104,8 +102,8 @@ function setFillMode(step: FtPresetActionDTO, mode: unknown): void {
   const next = mode === 'account' ? 'account' : 'text'
   if (!step.params) step.params = {}
   step.params.mode = next
+  delete step.params.credentialAlias
   if (next === 'account') delete step.params.text
-  else delete step.params.credentialAlias
   emit('change')
 }
 
@@ -219,19 +217,8 @@ defineExpose({ clearSteps })
 
       <div v-show="isOpen(index)" class="preset-step__body">
         <div v-if="step.action === 'navigate'" class="preset-step__fields">
-          <label>入口</label>
-          <el-select
-            :model-value="readParam(step, 'entryName')"
-            placeholder="请选择入口"
-            @update:model-value="setParam(step, 'entryName', $event)"
-          >
-            <el-option v-for="name in entryNames" :key="name" :value="name" :label="name" />
-            <el-option
-              v-if="readParam(step, 'entryName') && !entryNames.includes(readParam(step, 'entryName'))"
-              :value="readParam(step, 'entryName')"
-              :label="`${readParam(step, 'entryName')}（已失效）`"
-            />
-          </el-select>
+          <label>目标</label>
+          <div class="preset-step__note">打开当前环境的入口 URL，执行时读取。</div>
         </div>
 
         <div v-else-if="step.action === 'fill'" class="preset-step__fields">
@@ -261,21 +248,7 @@ defineExpose({ clearSteps })
           </el-radio-group>
           <template v-if="readParam(step, 'mode') === 'account'">
             <label>账号</label>
-            <el-select
-              :model-value="readParam(step, 'credentialAlias')"
-              placeholder="请选择账号"
-              @update:model-value="setParam(step, 'credentialAlias', $event)"
-            >
-              <el-option v-for="alias in aliases" :key="alias" :value="alias" :label="alias" />
-              <el-option
-                v-if="
-                  readParam(step, 'credentialAlias') &&
-                  !aliases.includes(readParam(step, 'credentialAlias'))
-                "
-                :value="readParam(step, 'credentialAlias')"
-                :label="`${readParam(step, 'credentialAlias')}（已失效）`"
-              />
-            </el-select>
+            <div class="preset-step__note">使用当前环境配置的唯一测试账号，执行时读取。</div>
           </template>
           <template v-else>
             <label>文本</label>

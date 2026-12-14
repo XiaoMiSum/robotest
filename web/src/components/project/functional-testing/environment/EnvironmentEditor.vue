@@ -11,7 +11,7 @@ import type { FtFormGroup, FtFormIssue } from '@/composables/project/functional-
 import {
   OVERRIDE_EMPTY_MESSAGE,
   clonePresetSteps,
-  missingPresetReferences,
+  missingPresetEnvironment,
   stepSummary,
   validatePresetSteps,
   type FtStepIssue,
@@ -24,7 +24,6 @@ const props = defineProps<{
   loading: boolean
   error: string
   saving: boolean
-  testing: boolean
   dirty: boolean
   issues: FtFormIssue[]
   highlightGroup: FtFormGroup | ''
@@ -35,7 +34,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   back: []
   save: []
-  test: []
   delete: []
   cancel: []
   change: []
@@ -71,15 +69,14 @@ const subtitle = computed(() => {
   return '修改后统一保存；离开前会检查未保存内容。'
 })
 
-const entryNames = computed(() =>
-  model.value.entryUrls.map((entry) => entry.name.trim()).filter(Boolean),
-)
-const aliasNames = computed(() =>
-  model.value.accounts.map((account) => account.alias.trim()).filter(Boolean),
-)
+const entryConfigured = computed(() => Boolean(model.value.entryUrl.trim()))
+const accountConfigured = computed(() => Boolean(model.value.account?.username.trim()))
 
 const missingInherit = computed(() =>
-  missingPresetReferences(props.projectSteps, entryNames.value, aliasNames.value),
+  missingPresetEnvironment(props.projectSteps, {
+    entryUrl: model.value.entryUrl,
+    account: model.value.account,
+  }),
 )
 
 const inheritPreview = computed(() => {
@@ -115,8 +112,8 @@ const presetIssues = computed<FtStepIssue[]>(() => {
       .map((issue) => ({ index: issue.stepIndex ?? -1, msg: issue.msg }))
   }
   const found = validatePresetSteps(steps.value, {
-    entryNames: entryNames.value,
-    aliases: aliasNames.value,
+    requireAccount: true,
+    accountConfigured: accountConfigured.value,
   })
   if (model.value.presetMode === 'override' && !steps.value.length) {
     found.unshift({ index: -1, msg: OVERRIDE_EMPTY_MESSAGE })
@@ -145,18 +142,6 @@ const flowText = computed(() => {
   if (model.value.presetMode === 'override') return '自定义流程'
   return '不使用'
 })
-const connectionText = computed(() => {
-  if (isWizard.value || !model.value.entryUrls.length) {
-    return model.value.entryUrls.length ? '保存后可测试' : '请先配置入口'
-  }
-  return props.dirty ? '保存后可测试' : '可测试'
-})
-const testHint = computed(() => {
-  if (isWizard.value || !model.value.entryUrls.length || props.dirty) {
-    return model.value.entryUrls.length ? '保存后可测试连接' : '请先添加入口 URL'
-  }
-  return ''
-})
 
 const summaryItems = computed(() => {
   const mode = model.value.presetMode
@@ -166,16 +151,11 @@ const summaryItems = computed(() => {
   return [
     { label: '环境名称', value: model.value.name || '未填写' },
     { label: '默认环境', value: model.value.isDefault ? '是' : '否' },
-    {
-      label: '入口',
-      value: model.value.entryUrls.length
-        ? model.value.entryUrls.map((entry) => entry.name || '未命名').join('、')
-        : '未配置',
-    },
+    { label: '入口', value: entryConfigured.value ? model.value.entryUrl.trim() : '未配置' },
     {
       label: '账号',
-      value: model.value.accounts.length
-        ? model.value.accounts.map((account) => account.alias || account.username || '未命名').join('、')
+      value: accountConfigured.value
+        ? `${model.value.account?.username}${model.value.account?.role ? ` · ${model.value.account.role}` : ''}`
         : '未配置',
     },
     { label: '初始化流程', value: modeText + (stepCount ? ` · ${stepCount} 步` : '') },
@@ -221,30 +201,29 @@ function errorOf(group: FtFormGroup): string {
   return props.issues.find((issue) => issue.group === group)?.msg ?? ''
 }
 
-function addEntry(): void {
-  model.value.entryUrls.push({ name: '', url: '' })
-  touch()
-}
-
-function removeEntry(index: number): void {
-  model.value.entryUrls.splice(index, 1)
-  touch()
-}
-
 function addAccount(): void {
-  model.value.accounts.push({
+  model.value.account = {
     username: '',
-    alias: '',
     role: '',
     note: '',
     passwordSet: false,
     password: '',
-  })
+  }
   touch()
 }
 
-function removeAccount(index: number): void {
-  model.value.accounts.splice(index, 1)
+async function removeAccount(): Promise<void> {
+  if (!model.value.account) return
+  try {
+    await ElMessageBox.confirm('清除当前环境的测试账号？', '清除账号', {
+      type: 'warning',
+      confirmButtonText: '清除',
+      cancelButtonText: '取消',
+    })
+  } catch {
+    return
+  }
+  model.value.account = null
   touch()
 }
 
@@ -309,18 +288,6 @@ async function clearFlow(): Promise<void> {
       </div>
       <div class="env-editor__head-actions">
         <template v-if="!isWizard">
-          <el-tooltip :content="testHint" :disabled="!testHint" placement="top">
-            <span>
-              <el-button
-                size="small"
-                :loading="testing"
-                :disabled="Boolean(testHint) || saving || loading"
-                @click="emit('test')"
-              >
-                测试连接
-              </el-button>
-            </span>
-          </el-tooltip>
           <el-button size="small" type="danger" plain :disabled="saving || loading" @click="emit('delete')">
             删除
           </el-button>
@@ -392,80 +359,74 @@ async function clearFlow(): Promise<void> {
             <div>
               <h2 class="panel__title">入口与账号</h2>
               <p class="panel__desc">
-                入口用于打开系统；账号用于初始化流程或 AI 自主登录。密码只在保存时提交，不会回显明文。
+                每个环境配置一个入口 URL 和一个可选测试账号。初始化流程或 AI 自主登录都会使用这里配置的唯一账号。
               </p>
             </div>
           </div>
 
-          <div class="sub-panel" :class="{ 'is-error': highlightGroup === 'entries' }">
+          <div class="access-block" :class="{ 'is-error': highlightGroup === 'entries' }">
             <div class="sub-panel__head">
               <div>
                 <h3 class="sub-panel__title">入口 URL</h3>
-                <p class="panel__desc">名称会被初始化流程引用，例如“打开 Web端”。</p>
+                <p class="panel__desc">AI 执行从这里打开系统；初始化流程的“打开页面”自动使用该地址。</p>
               </div>
-              <el-button size="small" @click="addEntry">＋ 添加入口</el-button>
             </div>
+            <el-input
+              v-model="model.entryUrl"
+              clearable
+              placeholder="https://staging.example.com/login"
+              @input="touch"
+            />
             <p v-if="errorOf('entries')" class="field-error">{{ errorOf('entries') }}</p>
-            <div v-if="model.entryUrls.length" class="entry-list">
-              <div v-for="(entry, index) in model.entryUrls" :key="index" class="entry-row">
-                <el-input v-model="entry.name" placeholder="名称，如 Web端" @input="touch" />
-                <el-input v-model="entry.url" placeholder="https://..." @input="touch" />
-                <el-button link type="danger" size="small" @click="removeEntry(index)">删除</el-button>
-              </div>
-            </div>
-            <p v-else class="empty-hint">暂无入口，点击「＋ 添加入口」开始配置。</p>
           </div>
 
-          <div class="sub-panel" :class="{ 'is-error': highlightGroup === 'accounts' }">
+          <div class="access-block" :class="{ 'is-error': highlightGroup === 'accounts' }">
             <div class="sub-panel__head">
               <div>
                 <h3 class="sub-panel__title">测试账号</h3>
-                <p class="panel__desc">建议使用只读账号或隔离副本，避免 AI 执行污染真实业务数据。</p>
+                <p class="panel__desc">
+                  可选，每个环境最多一个。建议使用只读账号或隔离副本，避免 AI 执行污染真实业务数据。
+                </p>
               </div>
-              <el-button size="small" @click="addAccount">＋ 添加账号</el-button>
+              <el-button v-if="model.account" size="small" @click="removeAccount">清除账号</el-button>
+            </div>
+            <div v-if="!model.account" class="account-empty">
+              <span class="empty-hint">未配置测试账号。无需登录的环境可以保持为空。</span>
+              <el-button link type="primary" size="small" @click="addAccount">配置账号</el-button>
+            </div>
+            <div v-else class="account-card">
+              <div class="account-card__grid">
+                <div>
+                  <span class="mini-label">用户名</span>
+                  <el-input v-model="model.account.username" @input="touch" />
+                </div>
+                <div>
+                  <span class="mini-label">角色</span>
+                  <el-input v-model="model.account.role" @input="touch" />
+                </div>
+                <div>
+                  <span class="mini-label">备注</span>
+                  <el-input v-model="model.account.note" @input="touch" />
+                </div>
+                <div>
+                  <span class="mini-label">密码</span>
+                  <el-input
+                    v-model="model.account.password"
+                    type="password"
+                    :placeholder="model.account.passwordSet ? '已设置，留空不修改' : '新账号必填'"
+                    @input="touch"
+                  />
+                  <p class="field-hint">
+                    {{
+                      model.account.passwordSet
+                        ? '●●●●● 已设置，留空表示不修改'
+                        : '仅保存时提交一次，不会回显'
+                    }}
+                  </p>
+                </div>
+              </div>
             </div>
             <p v-if="errorOf('accounts')" class="field-error">{{ errorOf('accounts') }}</p>
-            <div v-if="model.accounts.length" class="account-list">
-              <div v-for="(account, index) in model.accounts" :key="index" class="account-card">
-                <div class="account-card__head">
-                  <span class="account-card__title">
-                    账号 {{ index + 1 }}{{ account.alias ? ` · ${account.alias}` : '' }}
-                  </span>
-                  <el-button link type="danger" size="small" @click="removeAccount(index)">删除</el-button>
-                </div>
-                <div class="account-card__grid">
-                  <div>
-                    <span class="mini-label">用户名</span>
-                    <el-input v-model="account.username" @input="touch" />
-                  </div>
-                  <div>
-                    <span class="mini-label">别名（供流程引用）</span>
-                    <el-input v-model="account.alias" @input="touch" />
-                  </div>
-                  <div>
-                    <span class="mini-label">角色</span>
-                    <el-input v-model="account.role" @input="touch" />
-                  </div>
-                  <div>
-                    <span class="mini-label">备注</span>
-                    <el-input v-model="account.note" @input="touch" />
-                  </div>
-                  <div>
-                    <span class="mini-label">密码</span>
-                    <el-input
-                      v-model="account.password"
-                      type="password"
-                      :placeholder="account.passwordSet ? '已设置，留空不修改' : '新账号必填'"
-                      @input="touch"
-                    />
-                    <p class="field-hint">
-                      {{ account.passwordSet ? '●●●●● 已设置，留空表示不修改' : '仅保存时提交一次，不会回显' }}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <p v-else class="empty-hint">暂无账号，点击「＋ 添加账号」开始配置。</p>
           </div>
         </section>
 
@@ -514,8 +475,6 @@ async function clearFlow(): Promise<void> {
             </div>
             <PresetStepEditor
               v-model="steps"
-              :entry-names="entryNames"
-              :aliases="aliasNames"
               :issues="presetIssues"
               empty-text="还没有步骤，可从项目默认复制或手动添加。"
               @change="touch"
@@ -632,26 +591,13 @@ async function clearFlow(): Promise<void> {
       <aside class="side-card">
         <h3 class="side-card__title">配置概览</h3>
         <div class="side-card__item"><span>环境状态</span><span>{{ statusText }}</span></div>
-        <div class="side-card__item"><span>入口</span><span>{{ model.entryUrls.length }}</span></div>
-        <div class="side-card__item"><span>账号</span><span>{{ model.accounts.length }}</span></div>
+        <div class="side-card__item"><span>入口</span><span>{{ entryConfigured ? '已配置' : '未配置' }}</span></div>
+        <div class="side-card__item"><span>账号</span><span>{{ accountConfigured ? '已配置' : '未配置' }}</span></div>
         <div class="side-card__item"><span>初始化流程</span><span>{{ flowText }}</span></div>
-        <div class="side-card__item"><span>测试连接</span><span>{{ connectionText }}</span></div>
         <div v-if="!isWizard" class="side-card__actions">
           <el-button size="small" :disabled="loading || saving" @click="emit('copy')">
             复制为新环境
           </el-button>
-          <el-tooltip :content="testHint" :disabled="!testHint" placement="top">
-            <span>
-              <el-button
-                size="small"
-                :loading="testing"
-                :disabled="Boolean(testHint) || saving || loading"
-                @click="emit('test')"
-              >
-                测试连接
-              </el-button>
-            </span>
-          </el-tooltip>
         </div>
         <p class="field-hint side-card__note">
           删除不会影响执行中的批次；已被计划引用的环境删除后，计划页显示“已删除环境”。
@@ -790,7 +736,7 @@ async function clearFlow(): Promise<void> {
   font-size: 13px;
   color: var(--el-text-color-regular);
 }
-.sub-panel {
+.access-block {
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -798,7 +744,7 @@ async function clearFlow(): Promise<void> {
   border: 1px solid var(--el-border-color-lighter);
   border-radius: 6px;
 }
-.sub-panel.is-error {
+.access-block.is-error {
   border-color: var(--el-color-danger);
 }
 .sub-panel__head {
@@ -812,18 +758,6 @@ async function clearFlow(): Promise<void> {
   font-size: 14px;
   color: var(--el-text-color-primary);
 }
-.entry-list,
-.account-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.entry-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) 52px;
-  gap: 8px;
-  align-items: center;
-}
 .account-card {
   display: flex;
   flex-direction: column;
@@ -833,21 +767,10 @@ async function clearFlow(): Promise<void> {
   border-radius: 6px;
   background: var(--el-fill-color-lighter);
 }
-.account-card__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.account-card__title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--el-text-color-primary);
-}
 .account-card__grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.4fr);
-  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
 }
 .mini-label {
   display: block;
@@ -1034,12 +957,9 @@ async function clearFlow(): Promise<void> {
     padding-top: 0;
   }
   .account-card__grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .mode-cards {
     grid-template-columns: minmax(0, 1fr);
   }
-  .entry-row {
+  .mode-cards {
     grid-template-columns: minmax(0, 1fr);
   }
   .env-editor__head {

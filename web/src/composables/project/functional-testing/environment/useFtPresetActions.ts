@@ -10,7 +10,6 @@ import {
   denormalizePresetSteps,
   normalizePresetSteps,
   validatePresetSteps,
-  type FtReferenceOptions,
   type FtStepIssue,
 } from './ftPresetValidation'
 
@@ -73,13 +72,8 @@ export function useFtPresetActions() {
     }
   }
 
-  async function save(reference: FtReferenceOptions, complete: boolean): Promise<boolean> {
-    // 部分详情失败时选项不完整，宁可阻止保存也不按残缺列表误判引用
-    if (!complete) {
-      ElMessage.warning('引用选项未加载完整，请重试后再保存')
-      return false
-    }
-    const found = validatePresetSteps(draft.value, reference)
+  async function save(): Promise<boolean> {
+    const found = validatePresetSteps(draft.value)
     issues.value = found
     if (found.length) {
       ElMessage.error(found[0].msg)

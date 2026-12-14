@@ -45,8 +45,8 @@ function bodyOf(config: RequestConfig): unknown {
 const payload: FtEnvironmentSavePayload = {
   name: 'staging',
   isDefault: true,
-  entryUrls: [{ name: 'Web端', url: 'https://app.example.com' }],
-  accounts: [{ username: 'admin', alias: '管理员', role: 'admin', note: '' }],
+  entryUrl: 'https://app.example.com',
+  account: { username: 'admin', role: 'admin', note: '' },
   presetMode: 'inherit',
 }
 

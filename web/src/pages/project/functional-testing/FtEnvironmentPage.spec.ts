@@ -13,7 +13,6 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   remove: vi.fn(),
   setDefault: vi.fn(),
-  testConnection: vi.fn(),
   presetFetch: vi.fn(),
   presetSave: vi.fn(),
   success: vi.fn(),
@@ -32,10 +31,6 @@ vi.mock('element-plus', () => ({
   ElMessageBox: { confirm: mocks.confirm },
 }))
 
-vi.mock('@/stores/auth', () => ({
-  useAuthStore: () => ({ activeProjectId: 'project-1' }),
-}))
-
 vi.mock('@/services/project/functional-testing/environment', () => ({
   fetchFtEnvironments: mocks.list,
   fetchFtEnvironment: mocks.detail,
@@ -43,7 +38,6 @@ vi.mock('@/services/project/functional-testing/environment', () => ({
   updateFtEnvironment: mocks.update,
   deleteFtEnvironment: mocks.remove,
   setFtEnvironmentDefault: mocks.setDefault,
-  testFtEnvironmentConnection: mocks.testConnection,
 }))
 
 vi.mock('@/services/project/functional-testing/presetActions', () => ({
@@ -52,7 +46,7 @@ vi.mock('@/services/project/functional-testing/presetActions', () => ({
 }))
 
 function listItem(id: string, name: string, isDefault = false) {
-  return { id, name, isDefault, entryCount: 1, accountCount: 1, presetMode: 'inherit' }
+  return { id, name, isDefault, hasEntry: true, hasAccount: true, presetMode: 'inherit' }
 }
 
 function detail(id = 'env-1', name = 'staging'): FtEnvironmentDetail {
@@ -61,8 +55,8 @@ function detail(id = 'env-1', name = 'staging'): FtEnvironmentDetail {
     name,
     description: '',
     isDefault: false,
-    entryUrls: [{ name: 'Web端', url: 'https://example.com' }],
-    accounts: [{ username: 'admin', alias: '管理员', role: 'admin', note: '', passwordSet: true }],
+    entryUrl: 'https://example.com',
+    account: { username: 'admin', role: 'admin', note: '', passwordSet: true },
     dataState: '',
     tips: '',
     presetMode: 'inherit',
@@ -112,13 +106,6 @@ describe('FtEnvironmentPage', () => {
     mocks.update.mockImplementation(async (id: string) => detail(id))
     mocks.remove.mockResolvedValue(true)
     mocks.setDefault.mockResolvedValue(true)
-    mocks.testConnection.mockResolvedValue({
-      success: true,
-      total: 1,
-      reachable: 1,
-      durationMs: 12,
-      items: [],
-    })
     mocks.presetFetch.mockResolvedValue({ steps: [], updatedAt: '2026-12-11T10:20:00Z' })
     mocks.presetSave.mockResolvedValue(true)
     mocks.success.mockImplementation(() => undefined)
@@ -148,12 +135,12 @@ describe('FtEnvironmentPage', () => {
 
   it('复制 inherit 环境时把项目默认步骤带入向导草稿', async () => {
     mocks.presetFetch.mockResolvedValue({
-      steps: [{ action: 'navigate', params: { entryName: 'Web端' } }],
+      steps: [{ action: 'navigate', params: {} }],
       updatedAt: '2026-12-11T10:20:00Z',
     })
     const wrapper = await mountPage({ mode: 'copy', sourceId: 'env-2' })
     const editor = wrapper.findComponent({ name: 'EnvironmentEditor' })
-    expect(editor.props('steps')).toEqual([{ action: 'navigate', params: { entryName: 'Web端' } }])
+    expect(editor.props('steps')).toEqual([{ action: 'navigate', params: {} }])
   })
 
   it('卡片操作切换到新建 / 编辑 / 复制 query', async () => {
@@ -180,7 +167,7 @@ describe('FtEnvironmentPage', () => {
     })
   })
 
-  it('卡片设默认 / 删除 / 测试连接透传目标环境', async () => {
+  it('卡片设默认 / 删除透传目标环境', async () => {
     const wrapper = await mountPage()
     const overview = wrapper.findComponent({ name: 'EnvironmentOverview' })
 
@@ -188,23 +175,18 @@ describe('FtEnvironmentPage', () => {
     await flushPromises()
     expect(mocks.setDefault).toHaveBeenCalledWith('env-2')
 
-    overview.vm.$emit('test', 'env-1')
-    await flushPromises()
-    expect(mocks.testConnection).toHaveBeenCalledWith('env-1')
-
     overview.vm.$emit('delete', 'env-2')
     await flushPromises()
     expect(mocks.remove).toHaveBeenCalledWith('env-2')
     expect(mocks.replace).toHaveBeenLastCalledWith({ query: { tab: 'ft-environments' } })
   })
 
-  it('总览编辑默认流程时聚合引用并进入项目预置页', async () => {
+  it('总览编辑默认流程直接进入项目预置页，不再拉取环境详情', async () => {
     const wrapper = await mountPage()
     wrapper.findComponent({ name: 'EnvironmentOverview' }).vm.$emit('edit-preset')
     await flushPromises()
 
-    expect(mocks.detail).toHaveBeenCalledWith('env-1')
-    expect(mocks.detail).toHaveBeenCalledWith('env-2')
+    expect(mocks.detail).not.toHaveBeenCalled()
     expect(mocks.replace).toHaveBeenLastCalledWith({
       query: { tab: 'ft-environments', view: 'project-preset' },
     })
@@ -262,13 +244,15 @@ describe('FtEnvironmentPage', () => {
   it('保存项目默认流程成功后返回总览', async () => {
     const wrapper = await mountPage({ view: 'project-preset' })
     const editor = wrapper.findComponent({ name: 'ProjectPresetEditor' })
-    editor.vm.$emit('update:modelValue', [{ action: 'navigate', params: { entryName: 'Web端' } }])
+    editor.vm.$emit('update:modelValue', [
+      { action: 'fill', params: { hintType: 'text', hintValue: '登录', hint: 'text=登录', mode: 'text', text: 'admin' } },
+    ])
     await flushPromises()
     editor.vm.$emit('save')
     await flushPromises()
 
     expect(mocks.presetSave).toHaveBeenCalledWith([
-      { action: 'navigate', params: { entryName: 'Web端' } },
+      { action: 'fill', params: { hint: 'text=登录', mode: 'text', text: 'admin' } },
     ])
     expect(mocks.replace).toHaveBeenLastCalledWith({ query: { tab: 'ft-environments' } })
   })

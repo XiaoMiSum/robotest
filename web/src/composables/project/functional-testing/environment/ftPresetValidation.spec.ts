@@ -6,10 +6,8 @@ import {
   buildHint,
   clonePresetSteps,
   denormalizePresetSteps,
-  isAliasReferenced,
-  isEntryReferenced,
   locatorSummary,
-  missingPresetReferences,
+  missingPresetEnvironment,
   normalizePresetSteps,
   parseHint,
   readHint,
@@ -18,8 +16,6 @@ import {
   summarizePresetSteps,
   validatePresetSteps,
 } from './ftPresetValidation'
-
-const options = { entryNames: ['Web端', '移动端'], aliases: ['管理员', '测试员'] }
 
 function step(action: string, params: Record<string, unknown> = {}): FtPresetActionDTO {
   return { action, params }
@@ -42,10 +38,10 @@ describe('ftPresetValidation', () => {
   it('空白步骤与克隆不共享 params 引用', () => {
     expect(blankPresetStep()).toEqual({ action: '', params: {} })
     expect(blankPresetStep('press').params).toEqual({ key: 'Enter' })
-    const source = [step('navigate', { entryName: 'Web端' })]
+    const source = [step('wait', { seconds: 2 })]
     const cloned = clonePresetSteps(source)
-    cloned[0].params!.entryName = '移动端'
-    expect(source[0].params!.entryName).toBe('Web端')
+    cloned[0].params!.seconds = 5
+    expect(source[0].params!.seconds).toBe(2)
   })
 
   it('定位方式序列化与历史值兼容', () => {
@@ -71,13 +67,13 @@ describe('ftPresetValidation', () => {
     expect(stepTypeLabel('navigate')).toBe('打开页面')
     expect(stepTypeLabel('unknown')).toBe('未配置步骤')
     expect(locatorSummary({ type: 'text', value: '' })).toBe('未指定目标')
-    expect(stepSummary(step('navigate', { entryName: 'Web端' }))).toBe('打开入口「Web端」')
+    expect(stepSummary(step('navigate', { entryName: 'Web端' }))).toBe('打开当前环境的入口 URL')
     expect(
       stepSummary(step('fill', { hintType: 'placeholder', hintValue: '用户名', mode: 'text', text: 'admin' })),
     ).toBe('在占位符「用户名」输入文本「admin」')
     expect(
       stepSummary(step('fill', { hint: 'placeholder=密码', mode: 'account', credentialAlias: '管理员' })),
-    ).toBe('在占位符「密码」输入账号「管理员」')
+    ).toBe('在占位符「密码」输入当前环境账号')
     expect(stepSummary(step('click', { hint: 'text=登录' }))).toBe('点击文本「登录」')
     expect(stepSummary(step('press', { key: 'Enter' }))).toBe('按下按键「Enter」')
     expect(stepSummary(step('select', { hint: 'text=地区', value: 'cn-east' }))).toBe(
@@ -110,33 +106,33 @@ describe('ftPresetValidation', () => {
     expect(legacy[0].params).not.toHaveProperty('hintValue')
   })
 
-  it('合法序列无错误（含引用式账号与 wait 边界）', () => {
-    const steps = [
+  it('历史入口名与账号别名归一化时被丢弃', () => {
+    const [navigate, fill] = normalizePresetSteps([
       step('navigate', { entryName: 'Web端' }),
-      step('fill', { hint: 'placeholder=用户名', mode: 'text', text: 'admin' }),
       step('fill', { hint: 'placeholder=密码', mode: 'account', credentialAlias: '管理员' }),
+    ])
+    expect(navigate.params).toEqual({})
+    expect(fill.params).not.toHaveProperty('credentialAlias')
+
+    const legacy = denormalizePresetSteps([navigate, fill])
+    expect(legacy[0].params).toEqual({})
+    expect(legacy[1].params).not.toHaveProperty('credentialAlias')
+  })
+
+  it('合法序列无错误（含结构化账号输入与 wait 边界）', () => {
+    const steps = [
+      step('navigate', {}),
+      step('fill', { hint: 'placeholder=用户名', mode: 'text', text: 'admin' }),
+      step('fill', { hint: 'placeholder=密码', mode: 'account' }),
       step('press', { key: 'Enter' }),
       step('wait', { seconds: 10 }),
     ]
-    expect(validatePresetSteps(steps, options)).toEqual([])
+    expect(validatePresetSteps(steps)).toEqual([])
   })
 
   it('步数超过 20 时报序列级错误', () => {
     const steps = Array.from({ length: 21 }, () => step('wait', { seconds: 1 }))
-    expect(validatePresetSteps(steps, options)).toEqual([
-      { index: -1, msg: '预置动作步数不能超过 20' },
-    ])
-  })
-
-  it('引用不存在的入口与账号时报步骤行内错误', () => {
-    const steps = [
-      step('navigate', { entryName: '不存在端' }),
-      step('fill', { hint: '用户名', mode: 'account', credentialAlias: '幽灵' }),
-    ]
-    expect(validatePresetSteps(steps, options)).toEqual([
-      { index: 0, msg: '步骤 1：入口引用「不存在端」不存在' },
-      { index: 1, msg: '步骤 2：账号引用「幽灵」不存在' },
-    ])
+    expect(validatePresetSteps(steps)).toEqual([{ index: -1, msg: '预置动作步数不能超过 20' }])
   })
 
   it('未选步骤类型、缺省参数与越界等待均被拦截', () => {
@@ -148,9 +144,8 @@ describe('ftPresetValidation', () => {
       step('wait', { seconds: 11 }),
       step('evaluate', {}),
     ]
-    expect(validatePresetSteps(steps, options).map((issue) => issue.msg)).toEqual([
+    expect(validatePresetSteps(steps).map((issue) => issue.msg)).toEqual([
       '步骤 1：未选择步骤类型',
-      '步骤 2：未选择入口',
       '步骤 3：缺少定位内容',
       '步骤 4：未选择按键',
       '步骤 5：等待秒数须为 1–10',
@@ -158,54 +153,46 @@ describe('ftPresetValidation', () => {
     ])
   })
 
+  it('账号模式在环境级校验时要求已配置账号', () => {
+    const accountStep = [step('fill', { hint: 'placeholder=密码', mode: 'account' })]
+    expect(validatePresetSteps(accountStep, { requireAccount: true, accountConfigured: false })).toEqual([
+      { index: 0, msg: '步骤 1：本环境未配置测试账号' },
+    ])
+    expect(validatePresetSteps(accountStep, { requireAccount: true, accountConfigured: true })).toEqual(
+      [],
+    )
+  })
+
   it('select 拦截历史缺值及纯空白，校验成功时保留选项原值', () => {
-    const empty = { entryNames: [], aliases: [] }
-    expect(validatePresetSteps([{ action: 'select', params: { hint: '地区' } }], empty)).toEqual([
+    expect(validatePresetSteps([{ action: 'select', params: { hint: '地区' } }])).toEqual([
       { index: 0, msg: '步骤 1：缺少选项值' },
     ])
     const target = { action: 'select', params: { hint: '地区', value: ' ' } }
-    expect(validatePresetSteps([target], empty)).toHaveLength(1)
+    expect(validatePresetSteps([target])).toHaveLength(1)
     target.params.value = ' cn-east '
-    expect(validatePresetSteps([target], empty)).toEqual([])
+    expect(validatePresetSteps([target])).toEqual([])
     expect(clonePresetSteps([target])[0]?.params?.value).toBe(' cn-east ')
   })
 
   it('find_text 允许结构化文本，空文本被拦截', () => {
-    expect(validatePresetSteps([step('find_text', { hintValue: '欢迎回来' })], options)).toEqual([])
-    expect(validatePresetSteps([step('find_text', { hint: '' })], options)).toEqual([
+    expect(validatePresetSteps([step('find_text', { hintValue: '欢迎回来' })])).toEqual([])
+    expect(validatePresetSteps([step('find_text', { hint: '' })])).toEqual([
       { index: 0, msg: '步骤 1：缺少文本内容' },
     ])
   })
 
-  it('缺失引用汇总用于 inherit 卡片提示', () => {
-    expect(
-      missingPresetReferences(
-        [step('navigate', { entryName: 'Web端' }), step('navigate', { entryName: 'Web端' })],
-        ['Web端'],
-        [],
-      ),
-    ).toEqual([])
-    expect(
-      missingPresetReferences(
-        [
-          step('navigate', { entryName: '管理端' }),
-          step('fill', { hint: '密码', mode: 'account', credentialAlias: '幽灵' }),
-        ],
-        ['Web端'],
-        ['管理员'],
-      ),
-    ).toEqual(['入口「管理端」', '账号「幽灵」'])
-  })
-
-  it('引用检测只认对应原语与引用字段', () => {
+  it('inherit 缺失的环境绑定按原语汇总去重', () => {
     const steps = [
-      step('navigate', { entryName: 'Web端' }),
-      step('fill', { hint: '密码', mode: 'account', credentialAlias: '管理员' }),
-      step('fill', { hint: '备注', mode: 'text', text: '管理员' }),
+      step('navigate', {}),
+      step('navigate', {}),
+      step('fill', { hint: '密码', mode: 'account' }),
     ]
-    expect(isEntryReferenced(steps, 'Web端')).toBe(true)
-    expect(isEntryReferenced(steps, '移动端')).toBe(false)
-    expect(isAliasReferenced(steps, '管理员')).toBe(true)
-    expect(isAliasReferenced(steps, '测试员')).toBe(false)
+    expect(missingPresetEnvironment(steps, { entryUrl: 'https://x', account: { username: 'a' } })).toEqual(
+      [],
+    )
+    expect(missingPresetEnvironment(steps, { entryUrl: '   ', account: null })).toEqual([
+      '入口 URL',
+      '账号',
+    ])
   })
 })

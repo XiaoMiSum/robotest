@@ -25,10 +25,8 @@ function makeDraft(overrides: Partial<FtEnvironmentDraft> = {}): FtEnvironmentDr
     name: 'staging',
     description: '预发环境',
     isDefault: false,
-    entryUrls: [{ name: 'Web端', url: 'https://example.com' }],
-    accounts: [
-      { username: 'admin', alias: '管理员', role: '管理员', note: '', passwordSet: true, password: '' },
-    ],
+    entryUrl: 'https://example.com',
+    account: { username: 'admin', role: '管理员', note: '', passwordSet: true, password: '' },
     dataState: '',
     tips: '',
     presetMode: 'inherit',
@@ -59,7 +57,6 @@ function mountEditor(
       loading: false,
       error: '',
       saving: false,
-      testing: false,
       dirty: false,
       issues: [],
       highlightGroup: '',
@@ -103,6 +100,7 @@ describe('EnvironmentEditor', () => {
     }
     expect(text).toContain('已保存')
     expect(text).toContain('项目默认')
+    expect(text).not.toContain('测试连接')
     expect(wrapper.text()).not.toContain('1. 基本信息')
     const back = buttonByText(wrapper, '← 返回列表')
     expect(back.classes()).toContain('is-link')
@@ -112,7 +110,7 @@ describe('EnvironmentEditor', () => {
 
   it('切换为自定义时从项目默认复制步骤并提示', async () => {
     const { wrapper, draft, steps } = mountEditor({
-      props: { projectSteps: [{ action: 'navigate', params: { entryName: 'Web端' } }] },
+      props: { projectSteps: [{ action: 'navigate', params: {} }] },
     })
     await wrapper
       .findAll('button')
@@ -126,7 +124,7 @@ describe('EnvironmentEditor', () => {
 
   it('切换为不使用流程不会复制项目默认步骤', async () => {
     const { wrapper, draft, steps } = mountEditor({
-      props: { projectSteps: [{ action: 'navigate', params: { entryName: 'Web端' } }] },
+      props: { projectSteps: [{ action: 'navigate', params: {} }] },
     })
     await wrapper
       .findAll('button')
@@ -136,32 +134,45 @@ describe('EnvironmentEditor', () => {
     expect(steps.value).toEqual([])
   })
 
-  it('override 空序列展示清空提示，引用缺失在 inherit 卡片告警', () => {
+  it('override 空序列展示清空提示，inherit 缺少入口在卡片告警', () => {
     const override = mountEditor({ draft: makeDraft({ presetMode: 'override' }) })
     expect(override.wrapper.text()).toContain('从项目默认复制后可按需修改。')
 
     const inherit = mountEditor({
+      draft: makeDraft({ entryUrl: '' }),
       props: {
-        projectSteps: [{ action: 'navigate', params: { entryName: '管理端' } }],
-        draft: makeDraft({ entryUrls: [] }),
+        projectSteps: [{ action: 'navigate', params: {} }],
       },
     })
-    expect(inherit.wrapper.text()).toContain('本环境缺少：入口「管理端」')
+    expect(inherit.wrapper.text()).toContain('本环境缺少：入口 URL')
   })
 
-  it('删除被流程引用的入口与账号不再本地拦截，交由保存校验', async () => {
-    const { wrapper, draft } = mountEditor({
-      steps: [
-        { action: 'navigate', params: { entryName: 'Web端' } },
-        { action: 'fill', params: { hint: '密码', mode: 'account', credentialAlias: '管理员' } },
-      ],
-      draft: makeDraft({ presetMode: 'override' }),
+  it('清除账号需二次确认，确认后草稿账号置空', async () => {
+    const { wrapper, draft } = mountEditor()
+    await buttonByText(wrapper, '清除账号').trigger('click')
+    expect(mocks.confirm).toHaveBeenCalled()
+    expect(draft.value.account).toBeNull()
+    expect(wrapper.emitted('change')).toHaveLength(1)
+  })
+
+  it('清除账号取消时保留账号', async () => {
+    const { wrapper, draft } = mountEditor()
+    mocks.confirm.mockRejectedValueOnce('cancel')
+    await buttonByText(wrapper, '清除账号').trigger('click')
+    expect(draft.value.account).not.toBeNull()
+  })
+
+  it('未配置账号时可重新配置', async () => {
+    const { wrapper, draft } = mountEditor({ draft: makeDraft({ account: null }) })
+    expect(wrapper.text()).toContain('未配置测试账号')
+    await buttonByText(wrapper, '配置账号').trigger('click')
+    expect(draft.value.account).toEqual({
+      username: '',
+      role: '',
+      note: '',
+      passwordSet: false,
+      password: '',
     })
-    await wrapper.find('.entry-row').findAll('button')[0].trigger('click')
-    await wrapper.find('.account-card').findAll('button')[0].trigger('click')
-    expect(draft.value.entryUrls).toHaveLength(0)
-    expect(draft.value.accounts).toHaveLength(0)
-    expect(mocks.warning).not.toHaveBeenCalled()
   })
 
   it('只读环境强制关闭 JS 执行', () => {
@@ -178,16 +189,14 @@ describe('EnvironmentEditor', () => {
     expect(draft.value.execParams.allowEvaluate).toBe(false)
   })
 
-  it('详情操作按钮透传保存、删除、测试与复制事件', async () => {
+  it('详情操作按钮透传保存、删除与复制事件', async () => {
     const { wrapper } = mountEditor()
     await buttonByText(wrapper, '保存环境').trigger('click')
     await buttonByText(wrapper, '删除').trigger('click')
-    await wrapper.findAll('button').filter((button) => button.text().trim() === '测试连接')[0].trigger('click')
     await buttonByText(wrapper, '复制为新环境').trigger('click')
 
     expect(wrapper.emitted('save')).toHaveLength(1)
     expect(wrapper.emitted('delete')).toHaveLength(1)
-    expect(wrapper.emitted('test')).toHaveLength(1)
     expect(wrapper.emitted('copy')).toHaveLength(1)
   })
 
@@ -214,14 +223,14 @@ describe('EnvironmentEditor', () => {
       expect(text).toContain(title)
     }
     expect(text).toContain('staging')
-    expect(text).toContain('Web端')
+    expect(text).toContain('https://example.com')
     expect(text).toContain('使用项目默认流程')
     expect(text).toContain('1440×900')
     await buttonByText(stepThree.wrapper, '保存并创建').trigger('click')
     expect(stepThree.wrapper.emitted('next')).toHaveLength(1)
   })
 
-  it('失败态展示错误与重试，脏状态与无入口影响测试连接提示', async () => {
+  it('失败态展示错误与重试，脏状态在标题与侧栏提示', async () => {
     const failed = mountEditor({ props: { error: '详情加载失败' } })
     expect(failed.wrapper.text()).toContain('详情加载失败')
     await buttonByText(failed.wrapper, '重试').trigger('click')
@@ -229,9 +238,5 @@ describe('EnvironmentEditor', () => {
 
     const dirty = mountEditor({ props: { dirty: true } })
     expect(dirty.wrapper.text()).toContain('有未保存修改')
-    expect(dirty.wrapper.text()).toContain('保存后可测试')
-
-    const noEntry = mountEditor({ draft: makeDraft({ entryUrls: [] }) })
-    expect(noEntry.wrapper.text()).toContain('请先配置入口')
   })
 })
