@@ -5,6 +5,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionSynchronizationUtils;
@@ -16,6 +17,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -109,6 +111,18 @@ class PlanSnapshotLockTest {
         assertThrows(IllegalStateException.class, () -> lock.lock(planId));
 
         verifyNoInteractions(redisKit);
+    }
+
+    @Test
+    void springContextCreatesBeanThroughRedisKitConstructor() {
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+            context.registerBean(RedisKit.class, () -> redisKit);
+            context.register(PlanSnapshotLock.class);
+            // 类内存在仅供单测的调参构造器，Spring 需能选定注入构造器而不是退回无参构造
+            context.refresh();
+
+            assertNotNull(context.getBean(PlanSnapshotLock.class));
+        }
     }
 
     /** 模拟事务管理器收尾：触发同步回调后清空同步栈，下一次事务重新初始化。 */

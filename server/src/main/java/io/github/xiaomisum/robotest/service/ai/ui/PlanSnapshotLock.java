@@ -2,6 +2,7 @@ package io.github.xiaomisum.robotest.service.ai.ui;
 
 import io.github.xiaomisum.robotest.framework.common.ErrorCodeConstants;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -39,6 +40,8 @@ public class PlanSnapshotLock {
     private final Duration retryInterval;
     private final ThreadLocal<Map<UUID, Integer>> depth = ThreadLocal.withInitial(HashMap::new);
 
+    /** 显式标注：类内另有仅供单测缩短等待 / 租期的构造器，Spring 需以此构造器注入。 */
+    @Autowired
     public PlanSnapshotLock(RedisKit redisKit) {
         this(redisKit, LEASE, WAIT, RETRY_INTERVAL);
     }
