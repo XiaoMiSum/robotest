@@ -3,7 +3,7 @@
 **对应设计**：`docs/05-interaction-design/03-function-testing/07-workspace-ui-ai-execution.md` §2.1–2.2（本次改版；原型确认后同步文档）
 **契约基线**：`web/openapi/contract.json`（`ft-environment-controller` / `ft-preset-actions-controller`）
 **原型文件**：`prototype/project/ft-environments.html`（静态可操作，无后端请求、无数据库写入）
-**状态**：待用户确认（单入口 / 单账号收敛版；确认前不得进入正式 Web UI 编码）
+**状态**：已确认（单入口 / 单账号收敛版，无测试连接；Web UI 按本原型实现）
 
 ---
 
