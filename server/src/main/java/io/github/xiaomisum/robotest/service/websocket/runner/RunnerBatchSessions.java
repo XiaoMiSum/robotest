@@ -3,6 +3,7 @@ package io.github.xiaomisum.robotest.service.websocket.runner;
 import io.github.xiaomisum.robotest.framework.config.RunnerProperties;
 import io.github.xiaomisum.robotest.model.entity.plan.FtEnvironment;
 import io.github.xiaomisum.robotest.repository.ai.AiRunnerInstanceMapper;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
@@ -23,6 +24,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Supplier;
 
+@Slf4j
 @Component
 public class RunnerBatchSessions {
     private final RunnerConnectionRegistry connections;
@@ -49,24 +51,31 @@ public class RunnerBatchSessions {
         WebSocketSession socket = connections.currentSession(runnerId)
                 .filter(candidate -> candidate.getId().equals(connectionId)).orElse(null);
         if (socket == null || !connections.isCurrentBatchConnection(runnerId, connectionId)) {
+            log.warn("[RunnerBatch][会话启动失败][runnerId={}, taskId={}, reason=connection_unavailable]",
+                    runnerId, taskId);
             return false;
         }
         var session = new Session(runnerId, taskId, UUID.randomUUID(), socket);
         if (sessions.putIfAbsent(connectionId, session) != null) {
+            log.warn("[RunnerBatch][会话启动失败][runnerId={}, taskId={}, reason=session_conflict]",
+                    runnerId, taskId);
             return false;
         }
         boolean sent = false;
         boolean ready = false;
+        String reason = null;
         try {
             CompletableFuture<RunnerProtocol.Envelope> wait;
             synchronized (socket) {
                 if (!isCurrent(session)) {
+                    reason = "connection_replaced";
                     return false;
                 }
                 Map<String, Object> payload = startPayload(dispatch, session, submitterId, frozen);
                 wait = replies.expect(runnerId, taskId,
                         new RunnerReplyKey(connectionId, session.id, "session.ready", null, null), Duration.ofSeconds(10));
                 if (wait.isDone()) {
+                    reason = "reply_slot_busy";
                     return false;
                 }
                 // A failed socket write can still have delivered the frame to the peer.
@@ -79,18 +88,43 @@ public class RunnerBatchSessions {
                     && taskId.equals(lease.getCurrentTaskId()) && lease.getLeaseExpiresAt() != null
                     && lease.getLeaseExpiresAt().isAfter(LocalDateTime.now());
             session.ready = ready;
+            reason = ready ? null : "lease_not_held";
             return ready;
-        } catch (InterruptedException ignored) {
+        } catch (InterruptedException e) {
+            reason = "interrupted";
             Thread.currentThread().interrupt();
             return false;
-        } catch (ExecutionException | IOException | RuntimeException ignored) {
-            // Neither the frame nor transport exception is safe to log.
+        } catch (ExecutionException e) {
+            reason = "reply_failed[" + causeType(e) + "]";
+            return false;
+        } catch (IOException e) {
+            reason = "send_failed";
+            return false;
+        } catch (RuntimeException e) {
+            reason = "start_rejected[" + safeMessage(e) + "]";
             return false;
         } finally {
             if (!ready) {
+                // 只记录固定原因码与自建异常文案（无帧内容、令牌或凭据），否则失败原因不可定位
+                log.warn("[RunnerBatch][会话未就绪][runnerId={}, taskId={}, sent={}, reason={}]",
+                        runnerId, taskId, sent, reason);
                 end(session, sent ? "timeout" : null);
             }
         }
+    }
+
+    private static String causeType(ExecutionException e) {
+        Throwable cause = e.getCause();
+        return cause == null ? e.getClass().getSimpleName() : cause.getClass().getSimpleName();
+    }
+
+    /** 仅自建异常保留文案：其消息为固定原因串；其余运行时异常只留类型，避免把载荷带进日志。 */
+    private static String safeMessage(RuntimeException e) {
+        if ((e instanceof IllegalStateException || e instanceof IllegalArgumentException)
+                && e.getMessage() != null && e.getMessage().length() <= 80) {
+            return e.getClass().getSimpleName() + ": " + e.getMessage();
+        }
+        return e.getClass().getSimpleName();
     }
 
     private Map<String, Object> startPayload(RunnerInstanceService.DispatchResult dispatch, Session session,

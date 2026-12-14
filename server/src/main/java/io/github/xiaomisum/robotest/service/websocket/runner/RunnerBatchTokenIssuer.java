@@ -65,21 +65,38 @@ class RunnerBatchTokenIssuer {
                 .orElseThrow(() -> new IllegalStateException("Runner connection unavailable"));
         var identity = binding.identity();
         var lease = instances.selectByRunnerId(runnerId);
-        if (lease == null || !taskId.equals(lease.getCurrentTaskId())
-                || !RunnerConstants.STATUS_ONLINE.equals(lease.getStatus())
-                || lease.getLeaseExpiresAt() == null || !lease.getLeaseExpiresAt().isAfter(LocalDateTime.now())
-                || !connections.isCurrentBatchConnection(runnerId, connectionId)) {
-            throw new IllegalStateException("Runner lease unavailable");
+        // 逐条件给出固定原因串：失败只进入内部 WARN，用于定位会话启动失败的具体环节
+        if (lease == null) {
+            throw new IllegalStateException("Runner lease missing");
+        }
+        if (!RunnerConstants.STATUS_ONLINE.equals(lease.getStatus())) {
+            throw new IllegalStateException("Runner lease offline");
+        }
+        if (!taskId.equals(lease.getCurrentTaskId())) {
+            throw new IllegalStateException("Runner lease owned by another task");
+        }
+        if (lease.getLeaseExpiresAt() == null || !lease.getLeaseExpiresAt().isAfter(LocalDateTime.now())) {
+            throw new IllegalStateException("Runner lease expired");
+        }
+        if (!connections.isCurrentBatchConnection(runnerId, connectionId)) {
+            throw new IllegalStateException("Runner connection replaced");
         }
         if (RunnerConstants.MODE_DESKTOP_HOSTED.equals(identity.expectedMode())
                 && !submitterId.equals(identity.ownerId())) {
             throw new IllegalStateException("Runner owner mismatch");
         }
         var task = tasks.selectById(taskId);
-        if (task == null || !Constants.AiTaskType.UI_EXECUTION.equals(task.getType())
-                || !Constants.AiTaskFlowStatus.RUNNING.equals(task.getStatus())
-                || !submitterId.equals(task.getSubmittedBy())) {
-            throw new IllegalStateException("Runner batch unavailable");
+        if (task == null) {
+            throw new IllegalStateException("Runner task missing");
+        }
+        if (!Constants.AiTaskType.UI_EXECUTION.equals(task.getType())) {
+            throw new IllegalStateException("Runner task type mismatch");
+        }
+        if (!Constants.AiTaskFlowStatus.RUNNING.equals(task.getStatus())) {
+            throw new IllegalStateException("Runner task not running");
+        }
+        if (!submitterId.equals(task.getSubmittedBy())) {
+            throw new IllegalStateException("Runner task submitter mismatch");
         }
         long issuedAt = Instant.now().getEpochSecond();
         String header = JsonUtils.toJsonString(Map.of("alg", "EdDSA", "typ", "robotest-runner-batch+jwt", "kid", keyId));
