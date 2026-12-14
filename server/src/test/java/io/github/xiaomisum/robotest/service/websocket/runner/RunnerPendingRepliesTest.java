@@ -32,7 +32,12 @@ class RunnerPendingRepliesTest {
         var wait = replies.expect(RUNNER, taskId, readyKey(CONNECTION), Duration.ofSeconds(10));
         var ready = reply("session.ready", sessionId, READY_SUMMARY);
         var lease = lease();
-        when(instances.selectByRunnerId(RUNNER)).thenReturn(lease);
+        // 租约有效性由 SQL 判定：用动态桩让测试仍以 lease 实体状态驱动有效性
+        when(instances.hasActiveLease(eq(RUNNER), any())).thenAnswer(call ->
+                RunnerConstants.STATUS_ONLINE.equals(lease.getStatus())
+                        && call.<UUID>getArgument(1).equals(lease.getCurrentTaskId())
+                        && lease.getLeaseExpiresAt() != null
+                        && lease.getLeaseExpiresAt().isAfter(LocalDateTime.now()));
 
         assertFalse(replies.accept(RUNNER, CONNECTION, reply("session.ready", UUID.randomUUID(), READY_SUMMARY)));
         assertFalse(replies.accept(RUNNER, CONNECTION, reply("session.ready", sessionId, "")));
@@ -53,7 +58,7 @@ class RunnerPendingRepliesTest {
     @Test
     void pairsObservationAndActionWithTheirOwnIdentifiers() {
         register(CONNECTION);
-        when(instances.selectByRunnerId(RUNNER)).thenReturn(lease());
+        when(instances.hasActiveLease(RUNNER, taskId)).thenReturn(true);
         UUID requestId = UUID.randomUUID();
         var observe = replies.expect(RUNNER, taskId,
                 new RunnerReplyKey(CONNECTION, sessionId, "observe.result", requestId, null), Duration.ofSeconds(2));

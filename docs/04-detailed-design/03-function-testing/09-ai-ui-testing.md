@@ -631,6 +631,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 - `action.execute` 分发前完成**动作枚举二次校验**（15 执行原语，`done` 为服务端语义原语不下发，Runner 分册 4.1；**无 origin 白名单校验**）、`budgetSeq` 分配与预算计数（**计数在服务端**，Runner 不决策预算）；`evaluate` 在环境开关关闭或 `readOnly=true` 时直接拒绝并记为动作失败（`readOnly` 下强制关闭）。
 - `action.result`：成功 → `ui_action_log` 落 `action`；失败 → 落 `action_failed` + 原因码，交步进决策循环决定重试/换路/止损；通用轨迹仅记进度 / 状态摘要事件。**仅接受终态前（`running`）的业务写回**；批次进入 `closed` / `aborted` 后迟到的 `action.result` / `initial_actions.result` / `observe.result` 一律拒收、不落库。
 - **心跳与租约**：心跳 60s 缺失 → 实例置 `offline`、释放租约、占用批次转 `aborted` 并写 `abort_meta`；会话中失活按 4.2 落存口径处理；V1 不自动重派，用户重新发起。
+- **租约时间判定**：`lease_expires_at` / `last_heartbeat_at` 的有效性统一在 SQL 内判定（如 `lease_expires_at > localtimestamp` 的条件更新），**不得**把读回值与 JVM `LocalDateTime.now()` 直接比较——框架 `UTCLocalDateTimeHandler` 读回的 `LocalDateTime` 为 UTC 墙钟值（本地墙钟 -8h，北京时间环境），据此比较会把刚抢占的租约判为过期，`session.start` 在发帧前即被拒（1000011042）。
 - **取消与未知口径**：用户终止后**停止新动作派发**、有界等待在途动作（≤动作超时 + 宽限）；已派发但无结果的用例标 `unknown`（`precheck` 以 `actionOutcomeUnknown=true` 呈现），**不自动重试未知**；终态实例拒收迟到业务写回（见上），用户核实后可在重发时手选这些用例（3.7、3.8）。
 - **日志**：覆写基类 `handleTextMessage` 的 INFO 打印，帧内容（凭据、页面观察、JS 源码）一律不落日志，仅记录 `type` / `runnerId` / `budgetSeq` 等元数据。
 
@@ -870,6 +871,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 | V1.0 | 2026-11-29 | 预检明确区分批次执行暂不可用与 Runner 不在线（3.7）。 |
 | V1.0 | 2026-11-29 | 补齐 AI 判定回写的执行关联、去重索引与迁移顺序（2.2、6.2）。 |
 | V1.0 | 2026-11-29 | 对齐会话启动签发和证据上传归属（2.4、4.1）。 |
+| V1.0 | 2026-12-14 | 租约与心跳有效性改为数据库时钟判定（SQL 条件更新），修正北京时间下读回值偏离本地墙钟导致批次启动被误判过期（4.1）。 |
 | V1.0 | 2026-11-29 | 明确预置动作逐步留痕与 `select` 的选项值校验（4.2、4.4、5.2）。 |
 | V1.0 | 2026-11-29 | 明确批次预置轨迹归属及组级凭据授权（4.1、4.2）。 |
 | V1.0 | 2026-11-30 | 补齐截图对象 key 的签名访问端点与归属校验，新增错误码 1000011052（3.10、3.11）。 |

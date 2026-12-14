@@ -129,7 +129,7 @@ public class RunnerInstanceServiceImpl implements RunnerInstanceService {
                 continue;
             }
             dispatchableOnline++;
-            if (!isIdle(candidate, now)) {
+            if (!isIdle(candidate)) {
                 continue;
             }
             if (tryAcquire(candidate, null, command.taskId(), now)) {
@@ -145,7 +145,7 @@ public class RunnerInstanceServiceImpl implements RunnerInstanceService {
                     continue;
                 }
                 dispatchableOnline++;
-                if (!isIdle(candidate, now)) {
+                if (!isIdle(candidate)) {
                     continue;
                 }
                 if (tryAcquire(candidate, command.submitterId(), command.taskId(), now)) {
@@ -175,7 +175,7 @@ public class RunnerInstanceServiceImpl implements RunnerInstanceService {
             if (!connectionRegistry.isBatchCapable(candidate.getRunnerId())) {
                 continue;
             }
-            if (isIdle(candidate, now)) {
+            if (isIdle(candidate)) {
                 available++;
                 capacity += candidateCapacity(candidate);
                 cliAvailable = true;
@@ -190,7 +190,7 @@ public class RunnerInstanceServiceImpl implements RunnerInstanceService {
                 if (!connectionRegistry.isBatchCapable(candidate.getRunnerId())) {
                     continue;
                 }
-                if (isIdle(candidate, now)) {
+                if (isIdle(candidate)) {
                     available++;
                     capacity += candidateCapacity(candidate);
                     dedicatedAvailable = true;
@@ -238,13 +238,15 @@ public class RunnerInstanceServiceImpl implements RunnerInstanceService {
         LocalDateTime heartbeatBefore = now.minusSeconds(properties.getHeartbeatTimeoutSeconds());
         List<UUID> released = new ArrayList<>();
         for (AiRunnerInstance instance : instanceMapper.listStaleOrLeaseExpired(heartbeatBefore, now)) {
-            if (instance.getLastHeartbeatAt() == null || instance.getLastHeartbeatAt().isBefore(heartbeatBefore)) {
-                released.addAll(instanceMapper.markOffline(instance.getRunnerId(), now));
+            UUID taskId = instance.getCurrentTaskId();
+            // 判定均已下推 SQL：框架读回的 LocalDateTime 为 UTC 时刻，与 JVM 时钟比较必然失真
+            if (instanceMapper.markOfflineIfHeartbeatStale(instance.getRunnerId(), heartbeatBefore, now)) {
+                if (taskId != null) {
+                    released.add(taskId);
+                }
                 continue;
             }
-            UUID taskId = instance.getCurrentTaskId();
-            if (taskId != null && instance.getLeaseExpiresAt() != null && !instance.getLeaseExpiresAt().isAfter(now)
-                    && instanceMapper.clearExpiredLease(instance.getRunnerId(), taskId, now)) {
+            if (taskId != null && instanceMapper.clearExpiredLease(instance.getRunnerId(), taskId, now)) {
                 released.add(taskId);
             }
         }
@@ -261,9 +263,10 @@ public class RunnerInstanceServiceImpl implements RunnerInstanceService {
                 now.plusSeconds(properties.getLeaseTtlSeconds()), connectionId);
     }
 
-    private static boolean isIdle(AiRunnerInstance instance, LocalDateTime now) {
+    private boolean isIdle(AiRunnerInstance instance) {
+        // 租约有效性走数据库时钟判定：框架读回的 LocalDateTime 为 UTC 时刻，不可与 JVM 时钟比较
         return instance.getCurrentTaskId() == null
-                || (instance.getLeaseExpiresAt() != null && instance.getLeaseExpiresAt().isBefore(now));
+                || !instanceMapper.hasActiveLease(instance.getRunnerId(), instance.getCurrentTaskId());
     }
 
     private static int candidateCapacity(AiRunnerInstance instance) {

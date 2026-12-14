@@ -140,6 +140,31 @@ public interface AiRunnerInstanceMapper extends BaseMapperX<AiRunnerInstance> {
                 : List.of(instance.getCurrentTaskId());
     }
 
+    /**
+     * 租约是否仍然有效：框架 UTCLocalDateTimeHandler 把 LocalDateTime 读回为 UTC 时刻，
+     * 与 JVM 本地时钟比较会恒定判过期，故有效性以数据库时钟判定（与 tryAcquire / renewLease 同口径）。
+     */
+    default boolean hasActiveLease(String runnerId, UUID taskId) {
+        return selectCount(new LambdaQueryWrapperX<AiRunnerInstance>()
+                .eq(AiRunnerInstance::getRunnerId, runnerId)
+                .eq(AiRunnerInstance::getStatus, "online")
+                .eq(AiRunnerInstance::getCurrentTaskId, taskId)
+                .apply("lease_expires_at > localtimestamp")) > 0;
+    }
+
+    /** 心跳失活才下线：判定下推 SQL，避免用读回时间与 JVM 时钟比较。 */
+    default boolean markOfflineIfHeartbeatStale(String runnerId, LocalDateTime heartbeatBefore, LocalDateTime now) {
+        // 分组条件用原生 wrapper：migoo 1.4.0 的 LambdaUpdateWrapperX.and(Consumer) 会误调 super.or()
+        return update(null, new LambdaUpdateWrapper<AiRunnerInstance>()
+                .eq(AiRunnerInstance::getRunnerId, runnerId)
+                .and(w -> w.isNull(AiRunnerInstance::getLastHeartbeatAt)
+                        .or().lt(AiRunnerInstance::getLastHeartbeatAt, heartbeatBefore))
+                .set(AiRunnerInstance::getStatus, "offline")
+                .set(AiRunnerInstance::getCurrentTaskId, null)
+                .set(AiRunnerInstance::getLeaseExpiresAt, null)
+                .set(AiRunnerInstance::getUpdatedAt, now)) == 1;
+    }
+
     /** 租约过期但心跳仍新鲜：只释放占用，实例保持在线。 */
     default boolean clearExpiredLease(String runnerId, UUID taskId, LocalDateTime now) {
         return update(null, new LambdaUpdateWrapperX<AiRunnerInstance>()

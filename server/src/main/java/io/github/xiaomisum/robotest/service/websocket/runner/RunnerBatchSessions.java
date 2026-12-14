@@ -84,10 +84,8 @@ public class RunnerBatchSessions {
                 socket.sendMessage(new TextMessage(RunnerProtocol.frame("session.start", payload)));
             }
             wait.get();
-            var lease = instances.selectByRunnerId(runnerId);
-            ready = isCurrent(session) && lease != null && RunnerConstants.STATUS_ONLINE.equals(lease.getStatus())
-                    && taskId.equals(lease.getCurrentTaskId()) && lease.getLeaseExpiresAt() != null
-                    && lease.getLeaseExpiresAt().isAfter(LocalDateTime.now());
+            // 租约有效性走数据库时钟判定：框架读回的 LocalDateTime 为 UTC 时刻，不可与 JVM 时钟比较
+            ready = isCurrent(session) && instances.hasActiveLease(runnerId, taskId);
             session.ready = ready;
             reason = ready ? null : "lease_not_held";
             return ready;
@@ -331,10 +329,7 @@ public class RunnerBatchSessions {
     }
 
     private boolean ownsLease(Session session) {
-        var lease = instances.selectByRunnerId(session.runnerId);
-        return lease != null && RunnerConstants.STATUS_ONLINE.equals(lease.getStatus())
-                && session.taskId.equals(lease.getCurrentTaskId()) && lease.getLeaseExpiresAt() != null
-                && lease.getLeaseExpiresAt().isAfter(LocalDateTime.now());
+        return instances.hasActiveLease(session.runnerId, session.taskId);
     }
 
     void heartbeat(String runnerId, String connectionId, JsonNode sessionId) {

@@ -59,6 +59,21 @@ class RunnerAuthorizationTest {
         assertThrows(IllegalStateException.class, () -> issuer.issue("runner", "new", taskId, sessionId, owner));
     }
 
+    @Test
+    void issueTrustsSqlLeaseCheckInsteadOfUtcReadBackValue() throws Exception {
+        register("old", owner);
+        // 框架 UTCLocalDateTimeHandler 把读回的 LocalDateTime 转成 UTC 时刻（本地 -8h），
+        // 依据该值判租约过期会误杀刚抢占的批次，故有效性只认数据库时钟。
+        var lease = lease();
+        lease.setLeaseExpiresAt(LocalDateTime.now().minusHours(8));
+        stubRunningTask();
+        var pair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        var issuer = new RunnerBatchTokenIssuer(connections, instances, tasks, "issuer", "key-1",
+                Base64.getEncoder().encodeToString(pair.getPrivate().getEncoded()));
+
+        assertTrue(issuer.issue("runner", "old", taskId, sessionId, owner).split("\\.").length == 3);
+    }
+
     private UUID register(String connection, UUID ownerId) {
         var socket = mock(WebSocketSession.class);
         when(socket.getId()).thenReturn(connection);
@@ -73,6 +88,11 @@ class RunnerAuthorizationTest {
         lease.setCurrentTaskId(taskId);
         lease.setLeaseExpiresAt(LocalDateTime.now().plusMinutes(2));
         when(instances.selectByRunnerId("runner")).thenReturn(lease);
+        // 租约有效性由 SQL 判定：动态桩让「换任务」仍能触发拒绝分支
+        when(instances.hasActiveLease(org.mockito.ArgumentMatchers.eq("runner"),
+                org.mockito.ArgumentMatchers.any())).thenAnswer(call ->
+                "online".equals(lease.getStatus())
+                        && call.<UUID>getArgument(1).equals(lease.getCurrentTaskId()));
         return lease;
     }
 

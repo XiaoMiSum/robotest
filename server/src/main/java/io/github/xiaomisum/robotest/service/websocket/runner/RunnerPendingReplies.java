@@ -1,11 +1,9 @@
 package io.github.xiaomisum.robotest.service.websocket.runner;
 
-import io.github.xiaomisum.robotest.model.entity.ai.AiRunnerInstance;
 import io.github.xiaomisum.robotest.repository.ai.AiRunnerInstanceMapper;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
-import java.time.LocalDateTime;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -61,10 +59,8 @@ class RunnerPendingReplies {
     }
 
     private boolean hasCurrentLease(Pending wait) {
-        AiRunnerInstance instance = instances.selectByRunnerId(wait.runnerId());
-        return instance != null && RunnerConstants.STATUS_ONLINE.equals(instance.getStatus())
-                && wait.taskId().equals(instance.getCurrentTaskId()) && instance.getLeaseExpiresAt() != null
-                && instance.getLeaseExpiresAt().isAfter(LocalDateTime.now())
+        // 租约有效性走数据库时钟判定：框架读回的 LocalDateTime 为 UTC 时刻，不可与 JVM 时钟比较
+        return instances.hasActiveLease(wait.runnerId(), wait.taskId())
                 && connections.isCurrentBatchConnection(wait.runnerId(), wait.key().connectionId());
     }
 

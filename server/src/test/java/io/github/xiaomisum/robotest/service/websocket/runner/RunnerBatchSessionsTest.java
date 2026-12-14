@@ -37,6 +37,9 @@ class RunnerBatchSessionsTest {
         lease.setCurrentTaskId(taskId);
         lease.setLeaseExpiresAt(LocalDateTime.now().plusMinutes(2));
         when(instances.selectByRunnerId("runner")).thenReturn(lease);
+        // 租约有效性由 SQL 判定，这里用动态桩模拟该行状态，保持「换任务/下线即失效」的用例语义
+        when(instances.hasActiveLease(eq("runner"), any())).thenAnswer(call ->
+                "online".equals(lease.getStatus()) && call.<UUID>getArgument(1).equals(lease.getCurrentTaskId()));
         when(tokens.issue(eq("runner"), eq("selected"), eq(taskId), any(), eq(owner))).thenReturn("signed");
     }
 

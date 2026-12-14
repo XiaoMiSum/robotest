@@ -145,6 +145,7 @@ class RunnerInstanceServiceImplTest {
         when(instanceMapper.listOnlineByMode(eq(RunnerConstants.MODE_CLI), eq(null), any()))
                 .thenReturn(List.of(cli));
         when(connectionRegistry.batchConnectionId("cli-1")).thenReturn(Optional.of("connection-cli"));
+        when(instanceMapper.hasActiveLease(eq("cli-1"), eq(cli.getCurrentTaskId()))).thenReturn(true);
         when(instanceMapper.listOnlineByMode(eq(RunnerConstants.MODE_DESKTOP_HOSTED), eq(submitter), any()))
                 .thenReturn(List.of(dedicated));
         when(connectionRegistry.batchConnectionId("desk-1")).thenReturn(Optional.of("connection-desk"));
@@ -177,6 +178,7 @@ class RunnerInstanceServiceImplTest {
         when(instanceMapper.listOnlineByMode(eq(RunnerConstants.MODE_CLI), eq(null), any()))
                 .thenReturn(List.of(busy));
         when(connectionRegistry.batchConnectionId("cli-1")).thenReturn(Optional.of("connection-cli"));
+        when(instanceMapper.hasActiveLease(eq("cli-1"), eq(busy.getCurrentTaskId()))).thenReturn(true);
         when(instanceMapper.listOnlineByMode(eq(RunnerConstants.MODE_DESKTOP_HOSTED), eq(submitter), any()))
                 .thenReturn(List.of());
 
@@ -216,6 +218,7 @@ class RunnerInstanceServiceImplTest {
         when(connectionRegistry.isBatchCapable("cli-1")).thenReturn(true);
         when(connectionRegistry.isBatchCapable("cli-2")).thenReturn(true);
         when(connectionRegistry.isBatchCapable("cli-3")).thenReturn(false);
+        when(instanceMapper.hasActiveLease(eq("cli-2"), eq(cliBusy.getCurrentTaskId()))).thenReturn(true);
         when(instanceMapper.listOnlineByMode(eq(RunnerConstants.MODE_DESKTOP_HOSTED), eq(submitter), any()))
                 .thenReturn(List.of(dedicated));
         when(connectionRegistry.isBatchCapable("desk-1")).thenReturn(true);
@@ -249,7 +252,7 @@ class RunnerInstanceServiceImplTest {
         AiRunnerInstance stale = instance("runner-1", RunnerConstants.MODE_CLI, null,
                 taskId, LocalDateTime.now().plusMinutes(1), LocalDateTime.now().minusMinutes(2));
         when(instanceMapper.listStaleOrLeaseExpired(any(), any())).thenReturn(List.of(stale));
-        when(instanceMapper.markOffline(eq("runner-1"), any())).thenReturn(List.of(taskId));
+        when(instanceMapper.markOfflineIfHeartbeatStale(eq("runner-1"), any(), any())).thenReturn(true);
 
         List<UUID> released = service.sweep();
 
@@ -263,6 +266,7 @@ class RunnerInstanceServiceImplTest {
         AiRunnerInstance expired = instance("runner-1", RunnerConstants.MODE_CLI, null,
                 taskId, LocalDateTime.now().minusSeconds(1), LocalDateTime.now());
         when(instanceMapper.listStaleOrLeaseExpired(any(), any())).thenReturn(List.of(expired));
+        when(instanceMapper.markOfflineIfHeartbeatStale(eq("runner-1"), any(), any())).thenReturn(false);
         when(instanceMapper.clearExpiredLease(eq("runner-1"), eq(taskId), any())).thenReturn(true, false);
 
         List<UUID> released = service.sweep();
