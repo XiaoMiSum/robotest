@@ -171,6 +171,7 @@ app.whenReady().then(async () => {
       env: process.env,
       configDir: app.getPath('userData'),
       runnerEntry: RUNNER_ENTRY,
+      dev: DEV,
     }),
     onChange: notifyStateChanged,
   });

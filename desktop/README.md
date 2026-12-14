@@ -38,9 +38,10 @@
 | 来源 | 用途 | 说明 |
 | ---- | ---- | ---- |
 | `runtime-config.json` 的 `serverOrigin` | 派生 Runner 的 WebSocket 地址与 API 基础地址 | 生产配置必须为冻结 HTTPS origin；WebSocket 按 `https→wss` / `http→ws` 派生，`ROBOTEST_RUNNER_WS_URL` 可显式覆盖，接受 `ws://` / `wss://`；`ROBOTEST_RUNNER_API_BASE_URL` 可显式覆盖截图上传 API 基础地址 |
-| `ROBOTEST_RUNNER_BATCH_ISSUER` | 批次令牌签发方 | 缺失时启动以 `DESKTOP_HOST_FAILURE` 拒绝，不臆造部署值 |
+| `--dev` 缺省值 | 本地联调 | 仅本地开发生效：WebSocket 缺省 `ws://127.0.0.1:58080/ws/runner`、API 缺省 `http://127.0.0.1:58080`，批次签发方 `robotest-dev` / kid `dev` 与 `server` dev profile 的内置公钥配对；显式环境变量优先 |
+| `ROBOTEST_RUNNER_BATCH_ISSUER` | 批次令牌签发方 | 缺失时启动以 `DESKTOP_HOST_FAILURE` 拒绝，不臆造部署值（`--dev` 除外） |
 | `ROBOTEST_RUNNER_BATCH_PUBLIC_KEYS` | 批次令牌验签公钥 JSON 对象 | 键为 kid、值为 PEM 字符串；配置文件以 `0600` 写入临时目录并在退出时清理 |
-| `ROBOTEST_RUNNER_ENTRY` / 内置路径 | Runner CLI 入口 | 开发期指向 `../runner/dist/src/cli/bin.js`，打包期指向 `Resources/runner/dist/src/cli/bin.js` |
+| `ROBOTEST_RUNNER_ENTRY` / 内置路径 | Runner CLI 入口 | 开发期指向 `../runner/dist/src/cli/bin.js`，打包期指向 `Resources/runner/dist/src/cli/bin.js`；修改 Runner 源码后需先 `cd runner && pnpm run build`，否则壳会拉起旧产物 |
 
 业务 `access token` 由渲染进程复用当前登录态后直接交给窄桥，桌面壳不持久化、不广播、不写入配置或日志；退出时先 `SIGTERM` 终止子进程，超时再 `SIGKILL`。
 

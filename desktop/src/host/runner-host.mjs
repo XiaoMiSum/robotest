@@ -9,6 +9,15 @@ export const HOST_STATUS_PREFIX = 'ROBOTEST_RUNNER_STATUS ';
 export const LOG_TAIL_CAPACITY = 200;
 const EXIT_GRACE_MS = 3000;
 
+// 本地联调默认值：仅 --dev 生效，生产仍要求 runtime-config 与部署环境变量显式提供。
+const DEV_SERVER_URL = 'ws://127.0.0.1:58080/ws/runner';
+const DEV_API_BASE_URL = 'http://127.0.0.1:58080';
+const DEV_BATCH_TOKEN_ISSUER = 'robotest-dev';
+const DEV_BATCH_TOKEN_KEY_ID = 'dev';
+const DEV_BATCH_TOKEN_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEAtOFbD14x1kch/SeDDdDso6uK0tALw+ZkOfdg1NHAYnE=
+-----END PUBLIC KEY-----`;
+
 const SECRET_PATTERNS = [
   { pattern: /("?(?:Authorization|authorization)"?\s*[:=]\s*"?Bearer\s+)[^\s",}]+/g, replacement: '$1***' },
   { pattern: /("(?:password|passwd|pwd|credentials|accessToken|token)"\s*:\s*)("[^"]*"|\{[^}]*\}|[^\s,}]+)/gi, replacement: '$1"***"' },
@@ -92,9 +101,10 @@ function toWsOrigin(origin) {
 
 /**
  * 部署级参数来源：WebSocket 通道地址与截图上传 API 基础地址由冻结 HTTP(S) origin 派生，
- * 批次验签配置来自受控环境变量。缺失部署配置不臆造占位值，start 会以脱敏失败态拒绝。
+ * 批次验签配置来自受控环境变量。生产缺失部署配置不臆造占位值，start 会以脱敏失败态拒绝；
+ * 仅 --dev 允许使用本机联调缺省值。
  */
-export function resolveRunnerHostConfig({ runtimeConfig = null, env = process.env, configDir = null, runnerEntry = null } = {}) {
+export function resolveRunnerHostConfig({ runtimeConfig = null, env = process.env, configDir = null, runnerEntry = null, dev = false } = {}) {
   const origin = isRecord(runtimeConfig) && typeof runtimeConfig.serverOrigin === 'string'
     ? runtimeConfig.serverOrigin
     : null;
@@ -103,7 +113,7 @@ export function resolveRunnerHostConfig({ runtimeConfig = null, env = process.en
   const fromEnv = typeof env['ROBOTEST_RUNNER_WS_URL'] === 'string' ? env['ROBOTEST_RUNNER_WS_URL'] : null;
   const apiBaseUrl = typeof env['ROBOTEST_RUNNER_API_BASE_URL'] === 'string' && env['ROBOTEST_RUNNER_API_BASE_URL'] !== ''
     ? env['ROBOTEST_RUNNER_API_BASE_URL']
-    : origin;
+    : origin ?? (dev ? DEV_API_BASE_URL : null);
 
   let publicKeys = null;
   const rawKeys = env['ROBOTEST_RUNNER_BATCH_PUBLIC_KEYS'];
@@ -117,14 +127,16 @@ export function resolveRunnerHostConfig({ runtimeConfig = null, env = process.en
     } catch {
       publicKeys = null;
     }
+  } else if (dev) {
+    publicKeys = { [DEV_BATCH_TOKEN_KEY_ID]: DEV_BATCH_TOKEN_PUBLIC_KEY };
   }
 
   return Object.freeze({
-    serverUrl: fromEnv ?? fromOrigin,
+    serverUrl: fromEnv ?? fromOrigin ?? (dev ? DEV_SERVER_URL : null),
     apiBaseUrl,
     batchTokenIssuer: typeof env['ROBOTEST_RUNNER_BATCH_ISSUER'] === 'string'
       ? env['ROBOTEST_RUNNER_BATCH_ISSUER']
-      : null,
+      : dev ? DEV_BATCH_TOKEN_ISSUER : null,
     batchTokenPublicKeys: publicKeys,
     runnerEntry: runnerEntry ?? (typeof env['ROBOTEST_RUNNER_ENTRY'] === 'string' ? env['ROBOTEST_RUNNER_ENTRY'] : null),
     configDir,

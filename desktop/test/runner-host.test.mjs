@@ -152,6 +152,34 @@ test('部署配置从 HTTP(S) origin 派生 ws/wss 与 API 基础地址，验签
   );
 });
 
+test('dev 模式缺省指向本机后端并内置联调批次公钥，生产仍要求显式配置', () => {
+  const dev = resolveRunnerHostConfig({ dev: true, env: {}, runnerEntry: 'bin.js' });
+  assert.equal(dev.serverUrl, 'ws://127.0.0.1:58080/ws/runner');
+  assert.equal(dev.apiBaseUrl, 'http://127.0.0.1:58080');
+  assert.equal(dev.batchTokenIssuer, 'robotest-dev');
+  assert.deepEqual(Object.keys(dev.batchTokenPublicKeys), ['dev']);
+  assert.equal(validateRunnerHostConfig(dev), null);
+
+  const overridden = resolveRunnerHostConfig({
+    dev: true,
+    runnerEntry: 'bin.js',
+    env: {
+      ROBOTEST_RUNNER_WS_URL: 'ws://127.0.0.1:59000/ws/runner',
+      ROBOTEST_RUNNER_API_BASE_URL: 'http://127.0.0.1:59000',
+      ROBOTEST_RUNNER_BATCH_ISSUER: 'custom',
+      ROBOTEST_RUNNER_BATCH_PUBLIC_KEYS: '{"k9":"pem"}',
+    },
+  });
+  assert.equal(overridden.serverUrl, 'ws://127.0.0.1:59000/ws/runner');
+  assert.equal(overridden.apiBaseUrl, 'http://127.0.0.1:59000');
+  assert.equal(overridden.batchTokenIssuer, 'custom');
+  assert.deepEqual(overridden.batchTokenPublicKeys, { k9: 'pem' });
+
+  const production = resolveRunnerHostConfig({ env: {} });
+  assert.equal(production.serverUrl, null);
+  assert.equal(validateRunnerHostConfig(production), '缺少合法的 ws:// 或 wss:// 通道地址');
+});
+
 test('启动只经 stdin 注入 accessToken，命令行与配置文件均不含凭据', async () => {
   const { host, dir, calls, child, config } = setup();
   try {
