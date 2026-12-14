@@ -183,8 +183,9 @@ function writeRunnerConfig(configDir, config) {
 
 const CHILD_ENV_KEYS = ['PATH', 'HOME', 'TMPDIR', 'LANG', 'LC_ALL'];
 
+// Electron 下 process.execPath 是 electron.exe，必须用 ELECTRON_RUN_AS_NODE 让同一二进制以 Node 模式运行 Runner。
 function childEnvironment() {
-  const env = {};
+  const env = { ELECTRON_RUN_AS_NODE: '1' };
   for (const key of CHILD_ENV_KEYS) {
     if (typeof process.env[key] === 'string') env[key] = process.env[key];
   }

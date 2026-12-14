@@ -1,6 +1,6 @@
 # RoboTest Desktop（P0 安全壳与未签名测试打包）
 
-本目录交付桌面版应用壳：Electron 主进程、沙箱 preload、窄 IPC 桥、开发期本机 Vite 加载、生产期 `app://robotest` 受控协议与同一次构建的 `web/dist` 打包。已包含真实 Runner 子进程托管：`process.execPath` 受控拉起 Runner CLI，登录态业务 `access token` 仅经 stdin 注入，不落配置文件、不进命令行、不写日志；桌面与 Runner 不直接交互，注册与心跳一律走服务端 WebSocket（`ws://` / `wss://`）。截图上传由 Runner 使用同一登录态 JWT 调用既有 `POST /api/files`，API 基础地址由壳显式注入。
+本目录交付桌面版应用壳：Electron 主进程、沙箱 preload、窄 IPC 桥、开发期本机 Vite 加载、生产期 `app://robotest` 受控协议与同一次构建的 `web/dist` 打包。已包含真实 Runner 子进程托管：`process.execPath` + `ELECTRON_RUN_AS_NODE=1` 受控拉起 Runner CLI，登录态业务 `access token` 仅经 stdin 注入，不落配置文件、不进命令行、不写日志；桌面与 Runner 不直接交互，注册与心跳一律走服务端 WebSocket（`ws://` / `wss://`）。截图上传由 Runner 使用同一登录态 JWT 调用既有 `POST /api/files`，API 基础地址由壳显式注入。
 
 ## 依赖决议与版本
 

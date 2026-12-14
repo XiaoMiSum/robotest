@@ -191,6 +191,7 @@ test('启动只经 stdin 注入 accessToken，命令行与配置文件均不含�
     assert.deepEqual(calls[0].args, [config.runnerEntry, 'start', '--config', path.join(dir, 'runner.config.json')]);
     assert.deepEqual(calls[0].options.stdio, ['pipe', 'pipe', 'pipe']);
     assert.equal(calls[0].options.shell, undefined);
+    assert.equal(calls[0].options.env.ELECTRON_RUN_AS_NODE, '1');
     assert.equal(child().written, 'one-time-token\n');
 
     const written = readFileSync(path.join(dir, 'runner.config.json'), 'utf8');
