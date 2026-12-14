@@ -127,6 +127,7 @@
 | `robotest.runner.heartbeat-timeout-seconds` | `RUNNER_HEARTBEAT_TIMEOUT_SECONDS` | `60` | 失活阈值 |
 | `robotest.runner.sweep-interval-ms` | `RUNNER_SWEEP_INTERVAL_MS` | `15000` | 租约 / 心跳清扫周期 |
 | `robotest.runner.multi-node` | `RUNNER_MULTI_NODE` | `false` | 显式声明多节点部署；启动时保护性失败 |
+| `robotest.runner.batch-issuer` / `batch-key-id` / `batch-private-key` | `ROBOTEST_RUNNER_BATCH_*` | dev：`robotest-dev` / `dev` / 本地联调私钥；prod：空 | dev 内置值只与 desktop `--dev` 内置公钥配对，禁止用于共享或生产环境；未完整配置时禁止签发 |
 
 ## 8. 实现状态（WP-3.1 已实现 / 待办）
 
