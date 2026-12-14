@@ -1,7 +1,7 @@
 # 软件测试平台——AI 执行与功能测试环境管理
 
 **文档版本**：V1.0  
-**日期**：2026-12-12
+**日期**：2026-12-14
 **状态**：已发布
 
 ---
@@ -45,8 +45,8 @@
 | name | varchar(100) | NOT NULL | 环境名称，项目内非重复（忽略大小写） |
 | description | varchar(500) | NULL | 描述 |
 | is_default | boolean | NOT NULL, DEFAULT false | 项目内默认环境（发起弹窗回显优先级，项目内唯一） |
-| entry_urls | jsonb | NOT NULL, DEFAULT '[]' | `[{"name":"Web端","url":"https://..."}]`，作为导航入口与模块锚点先验；`name` 环境内唯一 |
-| accounts | jsonb | NOT NULL, DEFAULT '[]' | `[{"username":"","alias":"","password":"<密文>","role":"","note":""}]`；`alias` 环境内唯一 |
+| entry_url | text | NULL | 被测系统入口 URL，作为导航起点与模块锚点先验；每个环境最多一个 |
+| account | jsonb | NULL | `{"username":"","password":"<密文>","role":"","note":""}`；每个环境最多一个，不配置时为空 |
 | data_state | text | NULL | 已知数据状态说明 |
 | tips | text | NULL | 操作提示 / 已知问题 |
 | preset_mode | varchar(20) | NOT NULL, DEFAULT 'inherit' | `inherit` / `override` / `disabled`；三态预置动作 |
@@ -63,8 +63,8 @@ CREATE TABLE ft_environment (
     name            varchar(100) NOT NULL,
     description     varchar(500) NULL,
     is_default      boolean NOT NULL DEFAULT FALSE,
-    entry_urls      jsonb NOT NULL DEFAULT '[]',
-    accounts        jsonb NOT NULL DEFAULT '[]',
+    entry_url       text NULL,
+    account         jsonb NULL,
     data_state      text NULL,
     tips            text NULL,
     preset_mode     varchar(20) NOT NULL DEFAULT 'inherit',
@@ -78,7 +78,8 @@ CREATE INDEX idx_ft_environment_project ON ft_environment (project_id);
 CREATE UNIQUE INDEX uk_ft_environment_project_name ON ft_environment (project_id, lower(name)) WHERE is_deleted = FALSE;
 CREATE UNIQUE INDEX uk_ft_environment_project_default ON ft_environment (project_id) WHERE is_default AND is_deleted = FALSE;
 COMMENT ON TABLE ft_environment IS '功能测试环境（AI 执行世界模型与安全配置载体）';
-COMMENT ON COLUMN ft_environment.accounts IS '账号列表，password 为密文，接口永不明文回显；alias 环境内唯一';
+COMMENT ON COLUMN ft_environment.entry_url IS '被测系统唯一入口 URL；执行导航起点';
+COMMENT ON COLUMN ft_environment.account IS '唯一测试账号，password 为密文，接口永不明文回显';
 COMMENT ON COLUMN ft_environment.preset_mode IS '预置动作三态：inherit 继承项目默认 / override 自定义覆盖 / disabled 禁用';
 COMMENT ON COLUMN ft_environment.initial_actions IS '环境级预置动作，仅 preset_mode=override 时生效';
 COMMENT ON COLUMN ft_environment.exec_params IS '执行参数；allowEvaluate 默认 false（环境级显式开启），readOnly 默认 false（仅关闭 evaluate）';
@@ -364,8 +365,8 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
       "name": "staging",
       "isDefault": true,
       "description": "预发环境",
-      "entryCount": 2,
-      "accountCount": 3,
+      "hasEntry": true,
+      "hasAccount": true,
       "presetMode": "inherit",
       "updatedAt": "2026-10-14T03:00:00Z"
     }
@@ -374,12 +375,12 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 }
 ```
 
-- **口径**：`presetMode` 为三态（`inherit` / `override` / `disabled`），前端据此显示「使用项目默认 / 已覆盖 / 已禁用」；密码与入口/账号明细不在列表返回。
+- **口径**：`presetMode` 为三态（`inherit` / `override` / `disabled`），前端据此显示「使用项目默认 / 已覆盖 / 已禁用」；`hasEntry` / `hasAccount` 表示是否已配置唯一入口与账号，密码与明细不在列表返回。
 
 ### 3.2 环境详情
 
 - **路径**：`GET /api/project/ft-environments/:id`（仅校验当前用户是否为当前项目成员，不新增 RBAC 权限码）
-- **响应**：`{ "id", "name", "description", "isDefault", "entryUrls": [{"name","url"}], "accounts": [{"username","alias","role","note","passwordSet": true}], "dataState", "tips", "presetMode": "inherit", "initialActions": [...], "execParams": {"viewport": {...}, "actionTimeoutMs": 10000, "allowEvaluate": false, "readOnly": false}, "createdAt", "updatedAt" }`
+- **响应**：`{ "id", "name", "description", "isDefault", "entryUrl": "https://...", "account": {"username","role","note","passwordSet": true}, "dataState", "tips", "presetMode": "inherit", "initialActions": [...], "execParams": {"viewport": {...}, "actionTimeoutMs": 10000, "allowEvaluate": false, "readOnly": false}, "createdAt", "updatedAt" }`
 - **口径**：**密码永不出现在任何响应**——账号只回 `passwordSet` 布尔（掩码展示由前端据此渲染 ●●●●●）；`initialActions` 为环境级原值（`presetMode=inherit` / `disabled` 时不参与解析）；`execParams.allowEvaluate` 缺省为 `false`。
 
 ### 3.3 创建环境
@@ -391,8 +392,8 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 {
   "name": "staging",
   "description": "预发环境",
-  "entryUrls": [{ "name": "Web端", "url": "https://app.staging.example.com" }],
-  "accounts": [{ "username": "admin", "alias": "管理员", "password": "<明文，仅此一次>", "role": "admin", "note": "" }],
+  "entryUrl": "https://app.staging.example.com",
+  "account": { "username": "admin", "password": "<明文，仅此一次>", "role": "admin", "note": "" },
   "dataState": "订单表已清空",
   "tips": "新建按钮在列表右上",
   "presetMode": "inherit",
@@ -401,15 +402,14 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 }
 ```
 
-- **校验**：`name` 非空且项目内非重复（忽略大小写，重复 → 1000011031，数据库唯一索引兜底）；`entryUrls[].name` 与 `accounts[].alias` 环境内非重复（重复 → 1000011046）；`entryUrls[].url` 须为 http(s) 且同条目内 origin 合法（非法 → 1000011032）；`accounts[].password` 创建时必填（明文仅入站一次，立即加密落库）；`presetMode` ∈ {inherit, override, disabled}，`override` 时 `initialActions` 结构校验（见 4.4，失败 → 1000011033），非 `override` 时忽略 `initialActions`；`execParams.allowEvaluate` 缺省 `false`，`readOnly` 缺省 `false`。
+- **校验**：`name` 非空且项目内非重复（忽略大小写，重复 → 1000011031，数据库唯一索引兜底）；`entryUrl` 可空，非空时须为 http(s) 且 host 合法（非法 → 1000011032）；`account` 可空，提供时 `password` 创建必填（明文仅入站一次，立即加密落库）；`presetMode` ∈ {inherit, override, disabled}，`override` 时 `initialActions` 结构校验（见 4.4，失败 → 1000011033），非 `override` 时忽略 `initialActions`；`execParams.allowEvaluate` 缺省 `false`，`readOnly` 缺省 `false`。
 - **处理**：写入后 `is_default` 若为 true 则同项目其余环境置 false（项目内单默认，唯一索引兜底）。
 - **响应**：201，结构同 3.2。
 
 ### 3.4 更新环境
 
 - **路径**：`PUT /api/project/ft-environments/:id`（仅校验当前用户是否为当前项目成员，不新增 RBAC 权限码）
-- **口径**：部分更新（C11）——未传字段不改；`accounts` 中 `password` 未传（`passwordSet=true` 的既有账号）保持原密文，**传空字符串视为非法**（1000011034）；`isDefault=true` 时同项目互斥置 false（唯一索引兜底）。`presetMode` 由 `inherit` / `disabled` 改为 `override` 时必须同时提交非空 `initialActions`（否则 1000011033）；改为 `disabled` 时保留原 `initialActions` 但不再参与解析。
-- **重命名引用校验**：修改 `entryUrls[].name` 或 `accounts[].alias` 时，若旧名称被项目级或本环境预置动作引用，与删除同口径拒绝（1000011041「条目被预置动作引用，请先修改」）；入口 / 账号名称重复校验同创建（1000011046）。
+- **口径**：部分更新（C11）——未传字段不改；`account` 传 `null` 表示清除账号，传入时 `password` 未传（既有账号）保持原密文，**传空字符串视为非法**（1000011034）；用户名变化且未提供新密码视为密码缺失（1000011034）。`isDefault=true` 时同项目互斥置 false（唯一索引兜底）。`presetMode` 由 `inherit` / `disabled` 改为 `override` 时必须同时提交非空 `initialActions`（否则 1000011033）；改为 `disabled` 时保留原 `initialActions` 但不再参与解析。
 - **删除保护**：无（环境删除不影响已发起批次——批次持冻结快照；见 4.2 取消与失败口径）。
 
 ### 3.5 删除与设默认
@@ -417,44 +417,9 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 - **删除**：`DELETE /api/project/ft-environments/:id`（仅校验当前用户是否为当前项目成员，不新增 RBAC 权限码）——逻辑删除；**被计划引用不阻止删除**（计划侧展示降级为「已删除环境」，概设 3.3 改动清单 #1 口径）；正在执行中的批次不受影响。
 - **设默认**：`PUT /api/project/ft-environments/:id/default`（仅校验当前用户是否为当前项目成员，不新增 RBAC 权限码）——项目内单默认互斥更新，唯一索引兜底并发。
 
-### 3.5.1 环境连接测试
-
-- **路径**：`POST /api/project/ft-environments/:id/test-connection`（仅校验当前用户是否为当前项目成员，不新增 RBAC 权限码；无请求体，不落库、不修改环境）
-- **行为**：读取环境已保存的全部入口 URL，逐个以只读 GET 探测（连接超时 10s、响应超时 30s、最多跟随 5 次重定向，不携带账号 Cookie / Authorization）；响应状态码 2xx / 3xx 视为入口可加载，4xx / 5xx 与网络异常视为失败。任何失败只影响本次结果，不阻断保存或后续执行。
-- **响应**：
-
-```json
-{
-  "success": false,
-  "total": 2,
-  "reachable": 1,
-  "durationMs": 128,
-  "items": [
-    {
-      "name": "Web端",
-      "url": "https://app.staging.example.com",
-      "success": true,
-      "statusCode": 200,
-      "durationMs": 60,
-      "message": "连接成功"
-    },
-    {
-      "name": "管理后台",
-      "url": "https://admin.staging.example.com",
-      "success": false,
-      "statusCode": null,
-      "durationMs": 68,
-      "message": "Connection refused"
-    }
-  ]
-}
-```
-
-- **口径**：`success` 为全部入口成功；`reachable` 为成功入口数；`message` 为网络异常摘要或 `HTTP <status>`，成功固定「连接成功」；未配置入口 URL 时返回 `success=false`、`total=0`、`items=[]`。探测为同步顺序执行，入口较多时前端按钮保持 loading。该接口不读取账号凭据、不写 `ui_action_log`，不纳入 AI 预算。
-
 ### 3.6 项目级预置动作
 
-- **查询**：`GET /api/project/ft-preset-actions`（仅校验当前用户是否为当前项目成员，不新增 RBAC 权限码）→ `{ "steps": [...], "updatedAt" }`（无行返回空数组）。- **保存**：`PUT /api/project/ft-preset-actions`（仅校验当前用户是否为当前项目成员，不新增 RBAC 权限码）——全量覆盖式，`steps` 结构校验（4.4，失败 1000011033）；引用式参数（`entryName` / `credentialAlias`）须在项目内至少一个环境可解析（否则 1000011047），避免执行期才暴露失效引用。
+- **查询**：`GET /api/project/ft-preset-actions`（仅校验当前用户是否为当前项目成员，不新增 RBAC 权限码）→ `{ "steps": [...], "updatedAt" }`（无行返回空数组）。- **保存**：`PUT /api/project/ft-preset-actions`（仅校验当前用户是否为当前项目成员，不新增 RBAC 权限码）——全量覆盖式，只做 `steps` 结构校验（4.4，失败 1000011033）；不再校验入口 / 账号引用。
 - **解析优先级**（服务端在 `session.start` 组装时执行，按环境 `preset_mode` 三态）：`override` → 本环境 `initial_actions`；`disabled` → 不下发 `initial_actions.execute`；`inherit` → 项目级 `steps`；继承且项目级为空 → 不下发，登录由 AI 自主决策（概设 4.9 三态）。
 
 ### 3.7 发起前置信息
@@ -617,13 +582,13 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 | 1000011038 | 步级 / 批次动作数 / 批次 token / 批次成本上限超出范围 | 3.8 |
 | 1000011039 | 跳过仅由 AI 执行产生 | 3.9 |
 | 1000011040 | 环境不存在 | 3.2/3.4/3.5 |
-| 1000011041 | 条目被预置动作引用，不能删除 | 4.4 / 5.1 |
+| 1000011041 | 历史保留：入口/账号收敛为单条后不再产生 | — |
 | 1000011042 | 无可用执行端 | 3.7 / 4.1 |
 | 1000011043 | 同计划已有进行中批次，禁止重复发起 | 3.7、3.8 |
 | 1000011044 | 所选模型不可用 | 3.8 |
 | 1000011045 | 执行端忙，请稍后重试 | 3.7 / 4.1 |
-| 1000011046 | 入口名称或账号别名重复 | 3.3 / 3.4 |
-| 1000011047 | 预置动作引用条目不存在 | 3.6 / 4.4 |
+| 1000011046 | 历史保留：入口/账号收敛为单条后不再产生 | — |
+| 1000011047 | 历史保留：预置动作不再引用入口/账号 | — |
 | 1000011048 | 快照版本 `snapshotRevision` 缺失或不匹配（计划内容已变更，请刷新后重试） | 3.8 |
 | 1000011049 | 发起范围 `scope` 不合法（非 `all` / `selected`，或 `all` 同时携带 `caseIds`） | 3.8 |
 | 1000011050 | 无可发起用例（计划无用例，或 `scope=selected` 时 `caseIds` 缺失或为空） | 3.7 / 3.8 |
@@ -698,9 +663,9 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 
 ```json
 [
-  { "action": "navigate", "params": { "entryName": "Web端" } },
+  { "action": "navigate", "params": {} },
   { "action": "fill", "params": { "hint": "placeholder=用户名", "text": "admin" } },
-  { "action": "fill", "params": { "hint": "placeholder=密码", "credentialAlias": "admin" } },
+  { "action": "fill", "params": { "hint": "placeholder=密码", "mode": "account" } },
   { "action": "press", "params": { "key": "Enter" } },
   { "action": "wait", "params": { "seconds": 3 } }
 ]
@@ -708,10 +673,9 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 
 - **允许原语子集**：`navigate / click / fill / press / select / wait / find_text`（禁 `evaluate` 与其余原语，违反 → 1000011033）。
 - **下拉选择**：`select.params.hint` 为必填定位文本，`select.params.value` 为必填字符串，不能只含空白；按原值匹配选项，不裁剪、不以标签或首项代替。项目级和环境级保存都校验（不符 → 1000011033）。历史缺值配置可读取并补填；若被选为有效预置序列，执行前终止批次为 `preset_failed`，提示「第 N 步：预置参数不完整」，不下发任何预置步骤，不生成用例判定。
-- **引用式参数**（解决"3 个环境配 3 遍"与环境切换，已裁决）：`entryName` 引用本环境入口条目名、`credentialAlias` 引用本环境账号别名（明文不入库不入编辑器）；**保存时**校验引用可解析——环境级作用于本环境，项目级须在项目内至少一个环境可解析（否则 1000011047）；**执行时**由服务端按当前环境解析，解析失败 → 批次终止（`aborted`，`abort_meta.reason=preset_unresolved`）并写明步骤。
+- **环境绑定参数**：`navigate` 不写地址，执行时使用当前环境唯一入口；`fill` 的 `mode=account` 使用当前环境唯一账号（明文不入库不入编辑器）。环境级保存时校验账号模式所需账号已配置；项目级只校验结构，执行时按当前环境解析，入口或账号缺失 → 批次终止（`aborted`，`abort_meta.reason=preset_unresolved`）并写明步骤。历史数据中的 `entryName` / `credentialAlias` 忽略，不再参与解析。
 - **三态生效**：`preset_mode=override` 使用本环境序列；`disabled` 不下发；`inherit` 使用项目级序列；项目级为空时不下发，由 AI 自主完成前置。
 - **规模校验**：步数 ≤20（超出 1000011033）。
-- **删除 / 重命名联动**：删除或重命名入口条目 / 账号前检查预置动作引用，被引用则拒绝（1000011041「条目被预置动作引用，请先修改」）；环境级检查作用于本环境 `initial_actions`，项目级检查作用于项目级 `steps`。
 
 ### 4.5 提示词场景与模型
 
@@ -777,29 +741,28 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 
 | 操作 | 行为 |
 | ---- | --- |
-| 卡片信息 | 名称、默认 chip、流程模式 chip、描述、入口数、账号数、更新时间、只读标识；无入口时显示告警并禁用 [测试连接] |
-| 卡片操作 | 编辑 / 复制 / 测试连接 / 设为默认 / 删除；搜索按名称与描述前端过滤 |
+| 卡片信息 | 名称、默认 chip、流程模式 chip、描述、入口 / 账号是否已配置、更新时间、只读标识；无入口时显示告警 |
+| 卡片操作 | 编辑 / 复制 / 设为默认 / 删除；搜索按名称与描述前端过滤 |
 | 新建 / 复制 | 进入 3 步向导（基本信息 → 入口与账号 → 初始化流程与执行参数）；复制时名称清空、默认关闭、入口 / 账号 / 流程 / 执行参数带入、密码全部留空、id 类字段不带；保存走既有创建接口 |
 | 详情编辑 | 分区：基本信息 / 入口与账号 / 初始化流程 / 执行参数；右侧配置概览；统一 [保存环境]；脏检查覆盖返回、切换形态与关闭页面 |
-| 保存 | 前端校验名称、入口 URL、新账号密码、预置动作结构与引用；服务端错误按 1000011031 / 1000011032 / 1000011033 / 1000011034 映射并定位分区；失败保留输入 |
-| **连通性测试** | 保存后提供 [测试连接]（`POST /api/project/ft-environments/:id/test-connection`）：按已保存的全部入口 URL 只读探测，全部 2xx / 3xx 为成功；结果以 Toast 汇总（部分失败列出首个失败入口），不阻断保存、不修改配置；新建 / 未保存 / 未配置入口时置灰 |
-| 删除 | 二次确认；执行中批次不受影响；入口 / 账号被预置动作引用时由服务端 1000011041 拦截 |
+| 保存 | 前端校验名称、入口 URL、新账号密码、预置动作结构；服务端错误按 1000011031 / 1000011032 / 1000011033 / 1000011034 映射并定位分区；失败保留输入 |
+| 删除 | 二次确认；执行中批次不受影响 |
 | 空态/加载/错误 | 总览卡片骨架屏；空态「还没有测试环境」+ [新建第一个环境]；列表错误条 + [重新加载]；项目默认流程失败仅横幅 [重试]，不阻塞卡片与详情 |
 | 成员口径 | 按当前用户是否为当前项目成员开放维护，非成员只读；不按权限码显隐、不校验项目角色 |
 
 ### 5.2 预置动作编辑器（引导式步骤编辑器）
 
-- **术语**：页面文案为「初始化流程」，底层仍使用 `presetMode` + `initialActions` 与 `ft_preset_actions`，接口与表结构不变。
+- **术语**：页面文案为「初始化流程」，底层仍使用 `presetMode` + `initialActions` 与 `ft_preset_actions`；环境表字段见 2.1.1，接口路径不变。
 - **两级编辑入口**：
   - 项目默认：总览横幅 [编辑默认流程] → `?view=project-preset` 全页，保存 `PUT /api/project/ft-preset-actions`；
   - 环境级：环境详情「初始化流程」分区，随环境保存提交；两个入口共用同一套步骤编辑器，保存模型相互独立。
-- **三态卡片**：`inherit` / `override` / `disabled` 数据值不变；选「使用本环境自己的流程」且步骤为空时自动从项目默认复制，提供 [从项目默认复制] 与 [清空]，清空后不回填；`inherit` 缺引用时在卡片内提示缺失的入口 / 账号。
+- **三态卡片**：`inherit` / `override` / `disabled` 数据值不变；选「使用本环境自己的流程」且步骤为空时自动从项目默认复制，提供 [从项目默认复制] 与 [清空]，清空后不回填。
 - **引导式步骤**：展示名称与原语映射为 `navigate`（打开页面）/ `fill`（输入内容）/ `click`（点击元素）/ `press`（按下按键）/ `select`（选择选项）/ `wait`（等待）/ `find_text`（确认文本出现）；禁止 `evaluate` 与其他原语。
-- **定位方式**：编辑器只暴露「按占位符 / 按可见文本」，分别写入 `params.hint` 的 `placeholder=` / `text=` 前缀；`find_text` 使用原始文本作为 `hint`。读取兼容无前缀历史值（按可见文本处理）；失效的入口 / 账号引用保留原值并在下拉标记「（已失效）」。
+- **定位方式**：编辑器只暴露「按占位符 / 按可见文本」，分别写入 `params.hint` 的 `placeholder=` / `text=` 前缀；`find_text` 使用原始文本作为 `hint`。读取兼容无前缀历史值（按可见文本处理）。
 - **步骤卡**：折叠摘要 + 展开编辑；[↑][↓][复制][删除]；[+ 添加步骤] 按类型追加；底部执行预览按序号列出自然语言流程。
-- **校验（保存前前端即拦）**：步骤类型与参数齐全、入口 / 账号引用存在、`select` 选项值非空、`wait` 1–10 秒、步数 ≤20；错误定位到具体步骤并汇总「有 N 个步骤需要修正」，存在错误时不提交；服务端 3.6 同步双校验（1000011033）。
-- **数据来源**：项目默认编辑器汇总当前项目各环境的入口名称与账号别名并去重，按项目缓存、环境变更后失效；环境级编辑器直接使用当前表单的入口 / 账号子表，零额外请求。
-- **后端兼容**：`UiExecutionPresets` 解析同时接受结构化 `hintType` + `hintValue` 与旧 `hint` 字符串（`placeholder=` / `text=` / 纯文本），Runner 仍收到现有 `refHint` 语义；无接口路径、OpenAPI 结构与表结构变更。
+- **校验（保存前前端即拦）**：步骤类型与参数齐全、`select` 选项值非空、`wait` 1–10 秒、步数 ≤20；错误定位到具体步骤并汇总「有 N 个步骤需要修正」，存在错误时不提交；服务端 3.6 同步双校验（1000011033）。
+- **数据来源**：项目默认与环境级编辑器都不再选择入口 / 账号；`navigate` 自动使用当前环境唯一入口，`fill` 账号模式自动使用当前环境唯一账号，编辑器不发额外引用查询请求。
+- **后端兼容**：`UiExecutionPresets` 解析同时接受结构化 `hintType` + `hintValue` 与旧 `hint` 字符串（`placeholder=` / `text=` / 纯文本），Runner 仍收到现有 `refHint` 语义；历史 `entryName` / `credentialAlias` 忽略。环境表由数组字段收敛为 `entry_url` / `account`，接口路径不变。
 
 ### 5.3 发起确认弹窗（计划详情页，双端一致）
 
@@ -918,3 +881,5 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 | V1.0 | 2026-12-06 | 判定复核落地：新增 `ui_verdict_review` 表与 3.10.1 查询 / 提交接口，批次终态按 ≥10%（至少 1 条）等距抽样，复核结论不覆盖 AI 判定并计入 6.2 评测；补错误码 1000011053、执行详情复核区与迁移清单（2.1.6、3.10.1、3.11、4.3、5.4、6.2–6.3）。 |
 | V1.0 | 2026-12-08 | 截图上传改 presigned 直传（申请上传意向 → 直传 → 确认），`screenshot_ref` 仍为文件资源 UUID；换签复用文件域预览通道，孤儿截图按用途标签与引用关系回收（2.1.5、2.4、3.10、4.2） |
 | V1.0 | 2026-12-12 | 功能测试环境管理页改为同一路由四种全页形态（总览 / 详情 / 新建复制向导 / 项目默认流程），总览卡片化；预置动作编辑器改为三态卡片 + 引导式自然语言步骤与执行预览，定位方式二选一并兼容历史 `hint` 字符串；明确项目默认与环境保存分离及后端解析兼容，无接口 / 表结构变更（5.1、5.2） |
+| V1.0 | 2026-12-14 | 测试环境入口与账号收敛为单条（`entry_url` / `account`），取消入口名称与账号别名；预置动作改为自动使用当前环境唯一入口/账号，移除引用校验与历史 1000011041 / 1000011046 / 1000011047 的产生路径（2.1.1、3.1–3.6、4.4）。 |
+| V1.0 | 2026-12-14 | 移除测试环境连通性测试：删除 `test-connection` 接口、连接探测组件与页面 [测试连接] 入口（3.5.1、5.1）。 |
