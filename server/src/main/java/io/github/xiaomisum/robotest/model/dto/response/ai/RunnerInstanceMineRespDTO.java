@@ -1,5 +1,6 @@
 package io.github.xiaomisum.robotest.model.dto.response.ai;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import lombok.Data;
 
 import java.time.LocalDateTime;
@@ -20,6 +21,8 @@ public class RunnerInstanceMineRespDTO {
 
     private String protocolVersion;
 
+    // 读回值本身即 UTC 墙钟（框架 UTCLocalDateTimeHandler），按时间契约补 Z，前端才能正确计算心跳时长
+    @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss'Z'", timezone = "UTC")
     private LocalDateTime lastHeartbeatAt;
 
     /** 非空表示当前有批次占用 */
