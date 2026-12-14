@@ -96,7 +96,9 @@ public interface AiRunnerInstanceMapper extends BaseMapperX<AiRunnerInstance> {
     /** 原子抢占：条件 UPDATE 影响 1 行才占用成功。 */
     default boolean tryAcquire(String runnerId, String mode, UUID ownerId, UUID taskId,
                                LocalDateTime now, LocalDateTime expiresAt) {
-        LambdaUpdateWrapper<AiRunnerInstance> wrapper = new LambdaUpdateWrapperX<AiRunnerInstance>()
+        // migoo 1.4.0 的 LambdaUpdateWrapperX.and(Consumer) 误调用 super.or(consumer)，
+        // 租约条件会逃出 AND 分组并命中同 owner 的其它实例，导致影响行数不为 1 而抢占恒失败。
+        LambdaUpdateWrapper<AiRunnerInstance> wrapper = new LambdaUpdateWrapper<AiRunnerInstance>()
                 .eq(AiRunnerInstance::getRunnerId, runnerId)
                 .eq(AiRunnerInstance::getMode, mode)
                 .eq(AiRunnerInstance::getStatus, "online")
