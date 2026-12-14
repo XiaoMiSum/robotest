@@ -48,6 +48,7 @@ public class RunnerBatchSessions {
                          Map<String, Object> frozen, Instant deadline) {
         String runnerId = dispatch.runnerId();
         String connectionId = dispatch.connectionId();
+        long beganAt = System.nanoTime();
         WebSocketSession socket = connections.currentSession(runnerId)
                 .filter(candidate -> candidate.getId().equals(connectionId)).orElse(null);
         if (socket == null || !connections.isCurrentBatchConnection(runnerId, connectionId)) {
@@ -95,7 +96,7 @@ public class RunnerBatchSessions {
             Thread.currentThread().interrupt();
             return false;
         } catch (ExecutionException e) {
-            reason = "reply_failed[" + causeType(e) + "]";
+            reason = "reply_failed[" + causeReason(e) + "]";
             return false;
         } catch (IOException e) {
             reason = "send_failed";
@@ -106,16 +107,23 @@ public class RunnerBatchSessions {
         } finally {
             if (!ready) {
                 // 只记录固定原因码与自建异常文案（无帧内容、令牌或凭据），否则失败原因不可定位
-                log.warn("[RunnerBatch][会话未就绪][runnerId={}, taskId={}, sent={}, reason={}]",
-                        runnerId, taskId, sent, reason);
+                log.warn("[RunnerBatch][会话未就绪][runnerId={}, taskId={}, sent={}, costMs={}, reason={}]",
+                        runnerId, taskId, sent, (System.nanoTime() - beganAt) / 1_000_000, reason);
                 end(session, sent ? "timeout" : null);
             }
         }
     }
 
-    private static String causeType(ExecutionException e) {
+    private static String causeReason(ExecutionException e) {
         Throwable cause = e.getCause();
-        return cause == null ? e.getClass().getSimpleName() : cause.getClass().getSimpleName();
+        if (cause == null) {
+            return e.getClass().getSimpleName();
+        }
+        // 自建异常文案是固定原因串；未知异常只留类型，避免把外部载荷写进日志
+        if (cause instanceof IllegalStateException && cause.getMessage() != null && cause.getMessage().length() <= 80) {
+            return cause.getClass().getSimpleName() + ": " + cause.getMessage();
+        }
+        return cause.getClass().getSimpleName();
     }
 
     /** 仅自建异常保留文案：其消息为固定原因串；其余运行时异常只留类型，避免把载荷带进日志。 */
