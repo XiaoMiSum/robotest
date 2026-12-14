@@ -17,6 +17,7 @@ export function classifyNavigation(rawUrl, { appOrigin, localOrigins = [] }) {
 }
 
 export function safeDownloadFilename(name) {
-  const base = path.basename(String(name)).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim();
+  // 统一按 POSIX 基名处理后把反斜杠当危险字符替换，避免 Windows 将 `a\b` 拆成两级路径。
+  const base = path.posix.basename(String(name)).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim();
   return base.slice(0, 120) || 'download';
 }

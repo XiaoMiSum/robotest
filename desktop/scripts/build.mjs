@@ -47,7 +47,7 @@ if (!existsSync(path.join(ROOT, 'src/preload/generated.cjs'))) {
 
 for (const file of sourceFiles) {
   const source = readFileSync(file, 'utf8');
-  const rel = path.relative(ROOT, file);
+  const rel = path.relative(ROOT, file).split(path.sep).join('/');
   for (const match of source.matchAll(/(?:from\s+|import\s*\(|require\s*\()(['"])([^'"]+)\1/g)) {
     const specifier = match[2];
     if (ELECTRON_SPECIFIERS.has(specifier)) {
