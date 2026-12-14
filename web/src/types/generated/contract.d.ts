@@ -1476,22 +1476,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/project/ft-environments/{id}/test-connection": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["testConnection_1"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/project/environments": {
         parameters: {
             query?: never;
@@ -3895,15 +3879,10 @@ export interface components {
             steps?: components["schemas"]["FtPresetActionDTO"][];
         };
         AccountReqDTO: {
-            username?: string;
-            alias: string;
+            username: string;
             password?: string;
             role?: string;
             note?: string;
-        };
-        EntryUrlReqDTO: {
-            name: string;
-            url: string;
         };
         ExecParamsReqDTO: {
             viewport?: components["schemas"]["ViewportReqDTO"];
@@ -3916,13 +3895,13 @@ export interface components {
             name: string;
             description?: string;
             isDefault?: boolean;
-            entryUrls?: components["schemas"]["EntryUrlReqDTO"][];
-            accounts?: components["schemas"]["AccountReqDTO"][];
+            entryUrl?: string;
             dataState?: string;
             tips?: string;
             presetMode?: string;
             initialActions?: components["schemas"]["FtPresetActionDTO"][];
             execParams?: components["schemas"]["ExecParamsReqDTO"];
+            account?: components["schemas"]["AccountReqDTO"];
         };
         ViewportReqDTO: {
             /** Format: int32 */
@@ -3932,14 +3911,9 @@ export interface components {
         };
         AccountInfo: {
             username?: string;
-            alias?: string;
             role?: string;
             note?: string;
             passwordSet?: boolean;
-        };
-        EntryUrl: {
-            name?: string;
-            url?: string;
         };
         ExecParams: {
             viewport?: components["schemas"]["Viewport"];
@@ -3954,8 +3928,8 @@ export interface components {
             name?: string;
             description?: string;
             isDefault?: boolean;
-            entryUrls?: components["schemas"]["EntryUrl"][];
-            accounts?: components["schemas"]["AccountInfo"][];
+            entryUrl?: string;
+            account?: components["schemas"]["AccountInfo"];
             dataState?: string;
             tips?: string;
             presetMode?: string;
@@ -4924,32 +4898,6 @@ export interface components {
             /** Format: int32 */
             code?: number;
             data?: components["schemas"]["ApiCustomFunctionIdRespDTO"];
-            msg?: string;
-        };
-        FtEnvironmentConnectionTestRespDTO: {
-            success?: boolean;
-            /** Format: int32 */
-            total?: number;
-            /** Format: int32 */
-            reachable?: number;
-            /** Format: int64 */
-            durationMs?: number;
-            items?: components["schemas"]["Item"][];
-        };
-        Item: {
-            name?: string;
-            url?: string;
-            success?: boolean;
-            /** Format: int32 */
-            statusCode?: number;
-            /** Format: int64 */
-            durationMs?: number;
-            message?: string;
-        };
-        ResultFtEnvironmentConnectionTestRespDTO: {
-            /** Format: int32 */
-            code?: number;
-            data?: components["schemas"]["FtEnvironmentConnectionTestRespDTO"];
             msg?: string;
         };
         ApiEnvironmentIdRespDTO: {
@@ -6705,10 +6653,8 @@ export interface components {
             name?: string;
             isDefault?: boolean;
             description?: string;
-            /** Format: int32 */
-            entryCount?: number;
-            /** Format: int32 */
-            accountCount?: number;
+            hasEntry?: boolean;
+            hasAccount?: boolean;
             presetMode?: string;
             /** Format: date-time */
             updatedAt?: string;
@@ -11406,28 +11352,6 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ResultFtEnvironmentDetailRespDTO"];
-                };
-            };
-        };
-    };
-    testConnection_1: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": components["schemas"]["ResultFtEnvironmentConnectionTestRespDTO"];
                 };
             };
         };
