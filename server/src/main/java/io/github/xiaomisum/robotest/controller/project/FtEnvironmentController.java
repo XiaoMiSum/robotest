@@ -2,7 +2,6 @@ package io.github.xiaomisum.robotest.controller.project;
 
 import io.github.xiaomisum.robotest.framework.security.LoginUser;
 import io.github.xiaomisum.robotest.model.dto.request.plan.FtEnvironmentSaveReqDTO;
-import io.github.xiaomisum.robotest.model.dto.response.plan.FtEnvironmentConnectionTestRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.plan.FtEnvironmentDetailRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.plan.FtEnvironmentListItemRespDTO;
 import io.github.xiaomisum.robotest.service.project.FtEnvironmentService;
@@ -69,12 +68,5 @@ public class FtEnvironmentController {
             @AuthenticationPrincipal LoginUser loginUser, @PathVariable UUID id) {
         environmentService.setDefault(loginUser.getActiveProjectId(), loginUser.getId(), id);
         return Result.ok(true);
-    }
-
-    @PostMapping("/{id}/test-connection")
-    public Result<FtEnvironmentConnectionTestRespDTO> testConnection(
-            @AuthenticationPrincipal LoginUser loginUser, @PathVariable UUID id) {
-        return Result.ok(environmentService.testConnection(
-                loginUser.getActiveProjectId(), loginUser.getId(), id));
     }
 }

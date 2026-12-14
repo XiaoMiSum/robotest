@@ -1,12 +1,17 @@
 package io.github.xiaomisum.robotest.service.project;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import io.github.xiaomisum.robotest.framework.security.ProjectAccessGuard;
 import io.github.xiaomisum.robotest.framework.util.SecretCryptoUtil;
 import io.github.xiaomisum.robotest.model.dto.request.plan.FtEnvironmentSaveReqDTO;
 import io.github.xiaomisum.robotest.model.dto.response.plan.FtEnvironmentDetailRespDTO;
+import io.github.xiaomisum.robotest.model.dto.response.plan.FtEnvironmentListItemRespDTO;
 import io.github.xiaomisum.robotest.model.entity.plan.FtEnvironment;
 import io.github.xiaomisum.robotest.repository.plan.FtEnvironmentMapper;
 import io.github.xiaomisum.robotest.repository.plan.FtPresetActionsMapper;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -17,6 +22,7 @@ import org.mockito.InOrder;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 import xyz.migoo.framework.common.exception.ServiceException;
+import xyz.migoo.framework.mybatis.core.handler.UUIDTypeHandler;
 
 import java.lang.reflect.Field;
 import java.util.Base64;
@@ -46,6 +52,14 @@ class FtEnvironmentServiceImplTest {
     private UUID projectId;
     private UUID envId;
 
+    @BeforeAll
+    static void initTableInfo() {
+        MybatisConfiguration configuration = new MybatisConfiguration();
+        configuration.getTypeHandlerRegistry().register(UUID.class, UUIDTypeHandler.class);
+        TableInfoHelper.initTableInfo(
+                new MapperBuilderAssistant(configuration, FtEnvironment.class.getName()), FtEnvironment.class);
+    }
+
     @BeforeEach
     void setUp() {
         projectId = UUID.randomUUID();
@@ -57,17 +71,18 @@ class FtEnvironmentServiceImplTest {
 
     @Test
     void create_encryptsPasswordAndNeverExposesIt() throws Exception {
-        FtEnvironmentSaveReqDTO reqDTO = environmentRequest("staging", "admin", "plain-secret");
+        FtEnvironmentSaveReqDTO reqDTO = environmentRequest("staging", "plain-secret");
         FtEnvironmentDetailRespDTO result = service.create(projectId, UUID.randomUUID(), reqDTO);
 
         ArgumentCaptor<FtEnvironment> captor = ArgumentCaptor.forClass(FtEnvironment.class);
         verify(environmentMapper).insert(captor.capture());
         FtEnvironment stored = captor.getValue();
-        assertNotEquals("plain-secret", stored.getAccounts().get(0).getPassword());
-        assertNotNull(SecretCryptoUtil.decrypt(new byte[32], stored.getAccounts().get(0).getPassword()));
+        assertEquals("https://staging.example.com", stored.getEntryUrl());
+        assertNotEquals("plain-secret", stored.getAccount().getPassword());
+        assertNotNull(SecretCryptoUtil.decrypt(new byte[32], stored.getAccount().getPassword()));
 
-        assertEquals(1, result.getAccounts().size());
-        assertTrue(result.getAccounts().get(0).getPasswordSet());
+        assertEquals("admin", result.getAccount().getUsername());
+        assertTrue(result.getAccount().getPasswordSet());
         for (Field field : FtEnvironmentDetailRespDTO.AccountInfo.class.getDeclaredFields()) {
             assertFalse("password".equals(field.getName()), "响应 DTO 不得包含 password 字段");
         }
@@ -79,14 +94,35 @@ class FtEnvironmentServiceImplTest {
     void create_duplicateNameRejected() {
         when(environmentMapper.existsByProjectIdAndNameIgnoreCase(projectId, "staging", null)).thenReturn(true);
         assertThrows(ServiceException.class,
-                () -> service.create(projectId, UUID.randomUUID(), environmentRequest("staging", "admin", "secret")));
+                () -> service.create(projectId, UUID.randomUUID(), environmentRequest("staging", "secret")));
         verify(environmentMapper, never()).insert(any(FtEnvironment.class));
     }
 
     @Test
     void create_missingPasswordRejected() {
         assertThrows(ServiceException.class,
-                () -> service.create(projectId, UUID.randomUUID(), environmentRequest("staging", "admin", null)));
+                () -> service.create(projectId, UUID.randomUUID(), environmentRequest("staging", null)));
+    }
+
+    @Test
+    void create_invalidEntryUrlRejected() {
+        FtEnvironmentSaveReqDTO reqDTO = environmentRequest("staging", "secret");
+        reqDTO.setEntryUrl("ftp://staging.example.com");
+        assertThrows(ServiceException.class,
+                () -> service.create(projectId, UUID.randomUUID(), reqDTO));
+        verify(environmentMapper, never()).insert(any(FtEnvironment.class));
+    }
+
+    @Test
+    void create_withoutEntryAndAccountAllowed() {
+        FtEnvironmentSaveReqDTO reqDTO = new FtEnvironmentSaveReqDTO();
+        reqDTO.setName("empty");
+        service.create(projectId, UUID.randomUUID(), reqDTO);
+
+        ArgumentCaptor<FtEnvironment> captor = ArgumentCaptor.forClass(FtEnvironment.class);
+        verify(environmentMapper).insert(captor.capture());
+        assertNull(captor.getValue().getEntryUrl());
+        assertNull(captor.getValue().getAccount());
     }
 
     @Test
@@ -102,9 +138,10 @@ class FtEnvironmentServiceImplTest {
         verify(environmentMapper).updateById(captor.capture());
         FtEnvironment update = captor.getValue();
         assertEquals("新描述", update.getDescription());
-        assertNull(update.getEntryUrls());
-        assertNull(update.getAccounts());
+        assertNull(update.getEntryUrl());
+        assertNull(update.getAccount());
         assertNull(update.getIsDefault());
+        verify(environmentMapper, never()).update(isNull(), any());
     }
 
     @Test
@@ -112,17 +149,76 @@ class FtEnvironmentServiceImplTest {
         when(environmentMapper.findByProjectIdAndId(projectId, envId)).thenReturn(existing("staging", "old-cipher"));
         FtEnvironmentSaveReqDTO blank = new FtEnvironmentSaveReqDTO();
         blank.setName("staging");
-        blank.setAccounts(List.of(account("admin", "")));
+        blank.setAccount(account(""));
         assertThrows(ServiceException.class, () -> service.update(projectId, UUID.randomUUID(), envId, blank));
 
         FtEnvironmentSaveReqDTO omitted = new FtEnvironmentSaveReqDTO();
         omitted.setName("staging");
-        omitted.setAccounts(List.of(account("admin", null)));
+        omitted.setAccount(account(null));
         service.update(projectId, UUID.randomUUID(), envId, omitted);
 
         ArgumentCaptor<FtEnvironment> captor = ArgumentCaptor.forClass(FtEnvironment.class);
         verify(environmentMapper).updateById(captor.capture());
-        assertEquals("old-cipher", captor.getValue().getAccounts().get(0).getPassword());
+        assertEquals("old-cipher", captor.getValue().getAccount().getPassword());
+    }
+
+    @Test
+    void update_blankEntryUrlClearsColumnWithWrapper() {
+        when(environmentMapper.findByProjectIdAndId(projectId, envId)).thenReturn(existing("staging", "cipher"));
+        FtEnvironmentSaveReqDTO reqDTO = new FtEnvironmentSaveReqDTO();
+        reqDTO.setName("staging");
+        reqDTO.setEntryUrl("  ");
+
+        FtEnvironmentDetailRespDTO result = service.update(projectId, UUID.randomUUID(), envId, reqDTO);
+
+        assertNull(result.getEntryUrl());
+        verify(environmentMapper).update(isNull(), any());
+    }
+
+    @Test
+    void update_nullAccountClearsColumnWithWrapper() {
+        when(environmentMapper.findByProjectIdAndId(projectId, envId)).thenReturn(existing("staging", "cipher"));
+        FtEnvironmentSaveReqDTO reqDTO = new FtEnvironmentSaveReqDTO();
+        reqDTO.setName("staging");
+        reqDTO.setAccount(null);
+
+        FtEnvironmentDetailRespDTO result = service.update(projectId, UUID.randomUUID(), envId, reqDTO);
+
+        assertNull(result.getAccount());
+        verify(environmentMapper).update(isNull(), any());
+    }
+
+    @Test
+    void update_changedAccountReencryptsPassword() {
+        when(environmentMapper.findByProjectIdAndId(projectId, envId)).thenReturn(existing("staging", "cipher"));
+        FtEnvironmentSaveReqDTO reqDTO = new FtEnvironmentSaveReqDTO();
+        reqDTO.setName("staging");
+        reqDTO.setAccount(account("new-secret"));
+
+        service.update(projectId, UUID.randomUUID(), envId, reqDTO);
+
+        ArgumentCaptor<FtEnvironment> captor = ArgumentCaptor.forClass(FtEnvironment.class);
+        verify(environmentMapper).updateById(captor.capture());
+        assertNotEquals("new-secret", captor.getValue().getAccount().getPassword());
+        assertNotEquals("cipher", captor.getValue().getAccount().getPassword());
+    }
+
+    @Test
+    void list_reportsEntryAndAccountPresence() {
+        FtEnvironment withBoth = existing("staging", "cipher");
+        FtEnvironment empty = new FtEnvironment();
+        empty.setId(UUID.randomUUID());
+        empty.setName("empty");
+        empty.setIsDefault(false);
+        empty.setPresetMode("inherit");
+        when(environmentMapper.listByProject(projectId)).thenReturn(List.of(withBoth, empty));
+
+        List<FtEnvironmentListItemRespDTO> result = service.list(projectId, UUID.randomUUID());
+
+        assertTrue(result.get(0).getHasEntry());
+        assertTrue(result.get(0).getHasAccount());
+        assertFalse(result.get(1).getHasEntry());
+        assertFalse(result.get(1).getHasAccount());
     }
 
     @Test
@@ -144,66 +240,18 @@ class FtEnvironmentServiceImplTest {
         verify(environmentMapper, never()).deleteById(any());
     }
 
-    @Test
-    void testConnection_probesEveryEntryAndAggregatesResult() {
-        FtEnvironment env = existing("staging", "cipher");
-        FtEnvironment.EntryUrl web = entry("Web端", "https://ok.example.com");
-        FtEnvironment.EntryUrl admin = entry("管理后台", "https://bad.example.com");
-        env.setEntryUrls(List.of(web, admin));
-        when(environmentMapper.findByProjectIdAndId(projectId, envId)).thenReturn(env);
-        ReflectionTestUtils.setField(service, "connectionProbe",
-                (FtEnvironmentConnectionTester.HttpProbe) url -> {
-                    if (url.contains("bad")) {
-                        throw new java.net.ConnectException("Connection refused");
-                    }
-                    return 200;
-                });
-
-        var result = service.testConnection(projectId, UUID.randomUUID(), envId);
-
-        assertFalse(result.getSuccess());
-        assertEquals(2, result.getTotal());
-        assertEquals(1, result.getReachable());
-        assertEquals("连接成功", result.getItems().get(0).getMessage());
-        assertEquals(200, result.getItems().get(0).getStatusCode());
-        assertFalse(result.getItems().get(1).getSuccess());
-        assertNull(result.getItems().get(1).getStatusCode());
-        assertTrue(result.getItems().get(1).getMessage().contains("Connection refused"));
-        verify(projectAccessGuard).requireProjectMember(eq(projectId), any());
-    }
-
-    @Test
-    void testConnection_withoutEntriesReturnsEmptyResult() {
-        when(environmentMapper.findByProjectIdAndId(projectId, envId))
-                .thenReturn(existing("staging", "cipher"));
-
-        var result = service.testConnection(projectId, UUID.randomUUID(), envId);
-
-        assertFalse(result.getSuccess());
-        assertEquals(0, result.getTotal());
-        assertEquals(0, result.getReachable());
-        assertTrue(result.getItems().isEmpty());
-    }
-
-    private FtEnvironment.EntryUrl entry(String name, String url) {
-        FtEnvironment.EntryUrl entry = new FtEnvironment.EntryUrl();
-        entry.setName(name);
-        entry.setUrl(url);
-        return entry;
-    }
-
-    private FtEnvironmentSaveReqDTO environmentRequest(String name, String alias, String password) {
+    private FtEnvironmentSaveReqDTO environmentRequest(String name, String password) {
         FtEnvironmentSaveReqDTO reqDTO = new FtEnvironmentSaveReqDTO();
         reqDTO.setName(name);
-        FtEnvironmentSaveReqDTO.AccountReqDTO account = account(alias, password);
-        account.setUsername("admin");
-        reqDTO.setAccounts(List.of(account));
+        reqDTO.setEntryUrl("https://staging.example.com");
+        reqDTO.setAccount(account(password));
         return reqDTO;
     }
 
-    private FtEnvironmentSaveReqDTO.AccountReqDTO account(String alias, String password) {
+    private FtEnvironmentSaveReqDTO.AccountReqDTO account(String password) {
         FtEnvironmentSaveReqDTO.AccountReqDTO account = new FtEnvironmentSaveReqDTO.AccountReqDTO();
-        account.setAlias(alias);
+        account.setUsername("admin");
+        account.setRole("管理员");
         account.setPassword(password);
         return account;
     }
@@ -214,12 +262,11 @@ class FtEnvironmentServiceImplTest {
         env.setProjectId(projectId);
         env.setName(name);
         env.setPresetMode("inherit");
+        env.setEntryUrl("https://staging.example.com");
         FtEnvironment.Account account = new FtEnvironment.Account();
-        account.setAlias("admin");
         account.setUsername("admin");
         account.setPassword(cipher);
-        env.setAccounts(List.of(account));
-        env.setEntryUrls(List.of());
+        env.setAccount(account);
         return env;
     }
 }

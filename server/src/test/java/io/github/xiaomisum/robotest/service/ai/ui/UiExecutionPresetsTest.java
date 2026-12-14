@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -56,6 +57,50 @@ class UiExecutionPresetsTest {
 
         assertEquals(Map.of("failedStep", 1, "reason", "preset_failed", "message", "预置参数不完整"),
                 presets.freeze(environment));
+    }
+
+    @Test
+    void navigateUsesSingleEnvironmentEntryAndIgnoresLegacyEntryName() {
+        var environment = new FtEnvironment();
+        environment.setPresetMode("override");
+        environment.setEntryUrl("https://staging.example.com/login");
+        environment.setInitialActions(List.of(step("navigate", Map.of("entryName", "已废弃入口"))));
+
+        assertEquals(Map.of("source", "environment", "steps", List.of(
+                        Map.of("action", "navigate", "params", Map.of("url", "https://staging.example.com/login")))),
+                presets.freeze(environment));
+    }
+
+    @Test
+    void accountFillBindsSingleEnvironmentAccountAsInternalDefaultAlias() {
+        var account = new FtEnvironment.Account();
+        account.setUsername("admin");
+        account.setPassword("cipher");
+        var environment = new FtEnvironment();
+        environment.setPresetMode("override");
+        environment.setEntryUrl("https://staging.example.com");
+        environment.setAccount(account);
+        environment.setInitialActions(List.of(step("fill",
+                Map.of("hintType", "placeholder", "hintValue", "密码", "mode", "account",
+                        "credentialAlias", "已废弃别名"))));
+
+        assertEquals(Map.of("source", "environment", "steps", List.of(
+                        Map.of("action", "fill", "credentialAlias", "default", "params",
+                                Map.of("refHint", Map.of("placeholder", "密码"), "value", "{{default}}")))),
+                presets.freeze(environment));
+    }
+
+    @Test
+    void accountFillWithoutConfiguredAccountFails() {
+        var environment = new FtEnvironment();
+        environment.setPresetMode("override");
+        environment.setEntryUrl("https://staging.example.com");
+        environment.setInitialActions(List.of(step("fill",
+                Map.of("hintType", "placeholder", "hintValue", "密码", "mode", "account"))));
+
+        var result = presets.freeze(environment);
+        assertEquals("preset_unresolved", result.get("reason"));
+        assertTrue(String.valueOf(result.get("message")).contains("未配置测试账号"));
     }
 
     private FtEnvironment.PresetAction step(String action, Map<String, Object> params) {

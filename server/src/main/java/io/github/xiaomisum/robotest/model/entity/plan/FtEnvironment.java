@@ -22,10 +22,9 @@ public class FtEnvironment extends BaseUuidDO<FtEnvironment> {
     private String name;
     private String description;
     private Boolean isDefault;
+    private String entryUrl;
     @TableField(typeHandler = Jackson3TypeHandler.class)
-    private List<EntryUrl> entryUrls;
-    @TableField(typeHandler = Jackson3TypeHandler.class)
-    private List<Account> accounts;
+    private Account account;
     private String dataState;
     private String tips;
     private String presetMode;
@@ -35,15 +34,8 @@ public class FtEnvironment extends BaseUuidDO<FtEnvironment> {
     private ExecParams execParams;
 
     @Data
-    public static class EntryUrl {
-        private String name;
-        private String url;
-    }
-
-    @Data
     public static class Account {
         private String username;
-        private String alias;
         /** AES-256-GCM 密文，接口永不回显 */
         private String password;
         private String role;

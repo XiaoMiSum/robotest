@@ -65,11 +65,9 @@ class UiExecutionSupportTest {
         node.setId(CASE_ID);
         when(nodeSnapshotMapper.listCaseSnapshotsByPlanId(PLAN_ID)).thenReturn(List.of(node));
 
-        FtEnvironment.EntryUrl entryUrl = new FtEnvironment.EntryUrl();
-        entryUrl.setUrl("https://example.test/login");
         FtEnvironment environment = new FtEnvironment();
         environment.setId(ENV_ID);
-        environment.setEntryUrls(List.of(entryUrl));
+        environment.setEntryUrl("https://example.test/login");
         when(environmentMapper.findByProjectIdAndId(PROJECT_ID, ENV_ID)).thenReturn(environment);
     }
 
@@ -99,19 +97,15 @@ class UiExecutionSupportTest {
 
     @Test
     void freezeCarriesEnvironmentPriorWithoutCredentials() {
-        FtEnvironment.EntryUrl entryUrl = new FtEnvironment.EntryUrl();
-        entryUrl.setName("Web端");
-        entryUrl.setUrl("https://example.test/login");
         FtEnvironment.Account account = new FtEnvironment.Account();
-        account.setAlias("admin");
         account.setRole("管理员");
         account.setUsername("root");
         account.setPassword("cipher");
         FtEnvironment environment = new FtEnvironment();
         environment.setId(ENV_ID);
         environment.setName("staging");
-        environment.setEntryUrls(List.of(entryUrl));
-        environment.setAccounts(List.of(account));
+        environment.setEntryUrl("https://example.test/login");
+        environment.setAccount(account);
         environment.setDataState("已初始化基础数据");
         environment.setTips("不要在正式环境执行");
         when(environmentMapper.findByProjectIdAndId(PROJECT_ID, ENV_ID)).thenReturn(environment);
@@ -125,10 +119,10 @@ class UiExecutionSupportTest {
         @SuppressWarnings("unchecked")
         Map<String, Object> env = (Map<String, Object>) frozen.get("environment");
         assertEquals("staging", env.get("name"));
-        assertEquals(List.of(Map.of("name", "Web端", "url", "https://example.test/login")), env.get("entryUrls"));
+        assertEquals(List.of(Map.of("name", "默认入口", "url", "https://example.test/login")), env.get("entryUrls"));
         assertEquals("已初始化基础数据", env.get("dataState"));
         assertEquals("不要在正式环境执行", env.get("tips"));
-        assertEquals(List.of(Map.of("alias", "admin", "role", "管理员")), env.get("accounts"));
+        assertEquals(List.of(Map.of("alias", "default", "role", "管理员")), env.get("accounts"));
         assertEquals(false, env.toString().contains("cipher"));
         assertEquals(false, env.toString().contains("root"));
     }

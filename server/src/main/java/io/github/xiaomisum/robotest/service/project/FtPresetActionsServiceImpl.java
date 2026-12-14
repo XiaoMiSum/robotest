@@ -36,7 +36,7 @@ public class FtPresetActionsServiceImpl implements FtPresetActionsService {
     @Transactional(rollbackFor = Exception.class)
     public void save(UUID projectId, UUID userId, FtPresetActionsSaveReqDTO reqDTO) {
         projectAccessGuard.requireProjectMember(projectId, userId);
-        var steps = presetActionValidator.validate(reqDTO.getSteps(), projectId, true, null, null);
+        var steps = presetActionValidator.validate(reqDTO.getSteps());
         FtPresetActions existing = presetActionsMapper.findByProjectId(projectId);
         if (existing == null) {
             FtPresetActions entity = new FtPresetActions();

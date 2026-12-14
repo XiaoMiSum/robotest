@@ -51,19 +51,21 @@ class UiExecutionPresets {
         var params = action.getParams();
         if ("fill".equals(action.getAction())
                 && (params.containsKey("credentialAlias") || "account".equals(params.get("mode")))) {
-            String alias = required(params, "credentialAlias");
-            if (!FtPresetActionValidator.aliases(environment.getAccounts()).contains(alias)) {
-                throw new Unresolved("预置账号引用不存在");
+            var account = environment.getAccount();
+            if (account == null || account.getPassword() == null || account.getPassword().isBlank()) {
+                throw new Unresolved("预置环境未配置测试账号");
             }
-            return Map.of("action", "fill", "credentialAlias", alias, "params",
-                    Map.of("refHint", hint(locatorHint(params)), "value", "{{" + alias + "}}"));
+            // 环境只保留唯一账号，冻结时统一使用内部别名 default 以兼容执行端凭据映射
+            return Map.of("action", "fill", "credentialAlias", "default", "params",
+                    Map.of("refHint", hint(locatorHint(params)), "value", "{{default}}"));
         }
         var wire = switch (action.getAction()) {
             case "navigate" -> {
-                String name = required(params, "entryName");
-                var entry = environment.getEntryUrls().stream().filter(item -> name.equals(item.getName())).findFirst()
-                        .orElseThrow(() -> new Unresolved("入口引用不存在"));
-                yield Map.of("url", entry.getUrl());
+                String url = environment.getEntryUrl();
+                if (url == null || url.isBlank()) {
+                    throw new Unresolved("预置环境未配置入口");
+                }
+                yield Map.of("url", url);
             }
             case "click" -> Map.of("refHint", hint(locatorHint(params)));
             case "select" -> {

@@ -51,7 +51,7 @@ class FtPresetActionsServiceImplTest {
     @Test
     void save_insertsWhenProjectHasNoRow() {
         FtPresetActionDTO step = step("navigate");
-        when(presetActionValidator.validate(any(), eq(projectId), eq(true), isNull(), isNull()))
+        when(presetActionValidator.validate(any()))
                 .thenReturn(List.of(ftStep("navigate")));
 
         service.save(projectId, userId, request(step));
@@ -69,7 +69,7 @@ class FtPresetActionsServiceImplTest {
         existing.setId(rowId);
         existing.setProjectId(projectId);
         when(presetActionsMapper.findByProjectId(projectId)).thenReturn(existing);
-        when(presetActionValidator.validate(any(), eq(projectId), eq(true), isNull(), isNull()))
+        when(presetActionValidator.validate(any()))
                 .thenReturn(List.of(ftStep("click")));
 
         service.save(projectId, userId, request(step("click")));

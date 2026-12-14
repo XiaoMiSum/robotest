@@ -5,25 +5,19 @@ import io.github.xiaomisum.robotest.framework.security.ProjectAccessGuard;
 import io.github.xiaomisum.robotest.framework.util.SecretCryptoUtil;
 import io.github.xiaomisum.robotest.model.dto.request.plan.FtPresetActionDTO;
 import io.github.xiaomisum.robotest.model.dto.request.plan.FtEnvironmentSaveReqDTO;
-import io.github.xiaomisum.robotest.model.dto.response.plan.FtEnvironmentConnectionTestRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.plan.FtEnvironmentDetailRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.plan.FtEnvironmentListItemRespDTO;
 import io.github.xiaomisum.robotest.model.entity.plan.FtEnvironment;
-import io.github.xiaomisum.robotest.model.entity.plan.FtPresetActions;
 import io.github.xiaomisum.robotest.repository.plan.FtEnvironmentMapper;
-import io.github.xiaomisum.robotest.repository.plan.FtPresetActionsMapper;
 import jakarta.annotation.Resource;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import xyz.migoo.framework.common.exception.ServiceExceptionUtil;
+import xyz.migoo.framework.mybatis.core.LambdaUpdateWrapperX;
 
 import java.net.URI;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -34,11 +28,8 @@ public class FtEnvironmentServiceImpl implements FtEnvironmentService {
 
     @Value("${robotest.env.secret-key:}")
     private String base64SecretKey;
-    private FtEnvironmentConnectionTester.HttpProbe connectionProbe = FtEnvironmentConnectionTester::httpGet;
     @Resource
     private FtEnvironmentMapper environmentMapper;
-    @Resource
-    private FtPresetActionsMapper presetActionsMapper;
     @Resource
     private FtPresetActionValidator presetActionValidator;
     @Resource
@@ -53,8 +44,8 @@ public class FtEnvironmentServiceImpl implements FtEnvironmentService {
             dto.setName(env.getName());
             dto.setIsDefault(env.getIsDefault());
             dto.setDescription(env.getDescription());
-            dto.setEntryCount(env.getEntryUrls() == null ? 0 : env.getEntryUrls().size());
-            dto.setAccountCount(env.getAccounts() == null ? 0 : env.getAccounts().size());
+            dto.setHasEntry(env.getEntryUrl() != null && !env.getEntryUrl().isBlank());
+            dto.setHasAccount(env.getAccount() != null);
             dto.setPresetMode(env.getPresetMode());
             dto.setUpdatedAt(env.getUpdatedAt());
             return dto;
@@ -73,12 +64,10 @@ public class FtEnvironmentServiceImpl implements FtEnvironmentService {
         projectAccessGuard.requireProjectMember(projectId, userId);
         assertNameUnique(projectId, reqDTO.getName(), null);
         String presetMode = normalizeMode(reqDTO.getPresetMode());
-        List<FtEnvironment.EntryUrl> entryUrls = validateEntryUrls(reqDTO.getEntryUrls());
-        List<FtEnvironment.Account> accounts = buildAccountsOnCreate(reqDTO.getAccounts());
-        Set<String> entryNames = FtPresetActionValidator.entryNames(entryUrls);
-        Set<String> aliases = FtPresetActionValidator.aliases(accounts);
+        String entryUrl = normalizeEntryUrl(reqDTO.getEntryUrl());
+        FtEnvironment.Account account = buildAccount(reqDTO.getAccount(), null);
         List<FtEnvironment.PresetAction> actions = "override".equals(presetMode)
-                ? presetActionValidator.validate(reqDTO.getInitialActions(), projectId, false, entryNames, aliases)
+                ? presetActionValidator.validate(reqDTO.getInitialActions())
                 : List.of();
         if ("override".equals(presetMode) && actions.isEmpty()) {
             throw ServiceExceptionUtil.get(ErrorCodeConstants.FT_PRESET_ACTION_INVALID);
@@ -90,8 +79,8 @@ public class FtEnvironmentServiceImpl implements FtEnvironmentService {
         env.setName(reqDTO.getName());
         env.setDescription(reqDTO.getDescription());
         env.setIsDefault(Boolean.TRUE.equals(reqDTO.getIsDefault()));
-        env.setEntryUrls(entryUrls);
-        env.setAccounts(accounts);
+        env.setEntryUrl(entryUrl);
+        env.setAccount(account);
         env.setDataState(reqDTO.getDataState());
         env.setTips(reqDTO.getTips());
         env.setPresetMode(presetMode);
@@ -111,12 +100,13 @@ public class FtEnvironmentServiceImpl implements FtEnvironmentService {
         FtEnvironment existing = requireEnv(projectId, id);
         assertNameUnique(projectId, reqDTO.getName(), id);
 
-        List<FtEnvironment.EntryUrl> entryUrls = reqDTO.getEntryUrls() == null
-                ? existing.getEntryUrls() : validateEntryUrls(reqDTO.getEntryUrls());
-        List<FtEnvironment.Account> accounts = reqDTO.getAccounts() == null
-                ? existing.getAccounts() : buildAccountsOnUpdate(reqDTO.getAccounts(), existing.getAccounts());
-        Set<String> entryNames = FtPresetActionValidator.entryNames(entryUrls);
-        Set<String> aliases = FtPresetActionValidator.aliases(accounts);
+        boolean entryUrlChanged = reqDTO.getEntryUrl() != null;
+        String entryUrl = entryUrlChanged ? normalizeEntryUrl(reqDTO.getEntryUrl()) : existing.getEntryUrl();
+        boolean accountChanged = Boolean.TRUE.equals(reqDTO.getAccountPresent());
+        FtEnvironment.Account account = accountChanged
+                ? buildAccount(reqDTO.getAccount(), existing.getAccount())
+                : existing.getAccount();
+
         String presetMode = reqDTO.getPresetMode() == null
                 ? normalizeMode(existing.getPresetMode()) : normalizeMode(reqDTO.getPresetMode());
         List<FtEnvironment.PresetAction> actions = existing.getInitialActions() == null
@@ -124,12 +114,11 @@ public class FtEnvironmentServiceImpl implements FtEnvironmentService {
         if ("override".equals(presetMode)) {
             List<FtPresetActionDTO> source = reqDTO.getInitialActions() == null
                     ? toActionDTOs(actions) : reqDTO.getInitialActions();
-            actions = presetActionValidator.validate(source, projectId, false, entryNames, aliases);
+            actions = presetActionValidator.validate(source);
             if (actions.isEmpty()) {
                 throw ServiceExceptionUtil.get(ErrorCodeConstants.FT_PRESET_ACTION_INVALID);
             }
         }
-        assertReferencesSurvive(projectId, existing, actions, entryNames, aliases);
 
         FtEnvironment update = new FtEnvironment();
         update.setId(id);
@@ -145,11 +134,11 @@ public class FtEnvironmentServiceImpl implements FtEnvironmentService {
                 environmentMapper.clearDefaultByProjectId(projectId);
             }
         }
-        if (reqDTO.getEntryUrls() != null) {
-            update.setEntryUrls(entryUrls);
+        if (entryUrlChanged && entryUrl != null) {
+            update.setEntryUrl(entryUrl);
         }
-        if (reqDTO.getAccounts() != null) {
-            update.setAccounts(accounts);
+        if (accountChanged && account != null) {
+            update.setAccount(account);
         }
         if (reqDTO.getDataState() != null) {
             update.setDataState(reqDTO.getDataState());
@@ -167,7 +156,22 @@ public class FtEnvironmentServiceImpl implements FtEnvironmentService {
             update.setExecParams(normalizeExecParams(reqDTO.getExecParams()));
         }
         environmentMapper.updateById(update);
-        return toDetail(mergeForResponse(existing, update));
+        // updateById 会忽略 null，清除入口 / 账号必须走 wrapper 显式置空（C11）
+        if (entryUrlChanged && entryUrl == null) {
+            clearColumn(id, FtEnvironment::getEntryUrl);
+        }
+        if (accountChanged && account == null) {
+            clearColumn(id, FtEnvironment::getAccount);
+        }
+
+        FtEnvironment merged = mergeForResponse(existing, update);
+        if (entryUrlChanged) {
+            merged.setEntryUrl(entryUrl);
+        }
+        if (accountChanged) {
+            merged.setAccount(account);
+        }
+        return toDetail(merged);
     }
 
     @Override
@@ -190,11 +194,10 @@ public class FtEnvironmentServiceImpl implements FtEnvironmentService {
         environmentMapper.updateById(update);
     }
 
-    @Override
-    public FtEnvironmentConnectionTestRespDTO testConnection(UUID projectId, UUID userId, UUID id) {
-        projectAccessGuard.requireProjectMember(projectId, userId);
-        FtEnvironment env = requireEnv(projectId, id);
-        return FtEnvironmentConnectionTester.test(env.getEntryUrls(), connectionProbe);
+    private void clearColumn(UUID id, com.baomidou.mybatisplus.core.toolkit.support.SFunction<FtEnvironment, ?> column) {
+        environmentMapper.update(null, new LambdaUpdateWrapperX<FtEnvironment>()
+                .eq(FtEnvironment::getId, id)
+                .set(column, null));
     }
 
     private FtEnvironment requireEnv(UUID projectId, UUID id) {
@@ -211,103 +214,54 @@ public class FtEnvironmentServiceImpl implements FtEnvironmentService {
         }
     }
 
-    private void assertReferencesSurvive(UUID projectId, FtEnvironment existing,
-            List<FtEnvironment.PresetAction> actions, Set<String> entryNames, Set<String> aliases) {
-        Set<String> removedEntries = difference(FtPresetActionValidator.entryNames(existing.getEntryUrls()), entryNames);
-        Set<String> removedAliases = difference(FtPresetActionValidator.aliases(existing.getAccounts()), aliases);
-        if (removedEntries.isEmpty() && removedAliases.isEmpty()) {
-            return;
+    private String normalizeEntryUrl(String raw) {
+        if (raw == null) {
+            return null;
         }
-        presetActionValidator.assertNoBrokenReference(actions, removedEntries, removedAliases);
-        FtPresetActions projectActions = presetActionsMapper.findByProjectId(projectId);
-        if (projectActions != null) {
-            presetActionValidator.assertNoBrokenReference(projectActions.getSteps(), removedEntries, removedAliases);
+        String value = raw.trim();
+        if (value.isEmpty()) {
+            return null;
         }
-    }
-
-    private Set<String> difference(Set<String> from, Set<String> to) {
-        Set<String> result = new HashSet<>(from);
-        result.removeAll(to);
-        return result;
-    }
-
-    private List<FtEnvironment.EntryUrl> validateEntryUrls(List<FtEnvironmentSaveReqDTO.EntryUrlReqDTO> entries) {
-        if (entries == null) {
-            return List.of();
-        }
-        Set<String> names = new HashSet<>();
-        List<FtEnvironment.EntryUrl> result = new ArrayList<>(entries.size());
-        for (FtEnvironmentSaveReqDTO.EntryUrlReqDTO item : entries) {
-            if (item == null || item.getName() == null || item.getName().isBlank()
-                    || item.getUrl() == null || item.getUrl().isBlank()) {
-                throw ServiceExceptionUtil.get(ErrorCodeConstants.VALIDATION_FAILED);
-            }
-            if (!names.add(item.getName())) {
-                throw ServiceExceptionUtil.get(ErrorCodeConstants.FT_ENV_ENTRY_DUPLICATE);
-            }
-            try {
-                URI uri = URI.create(item.getUrl());
-                if (!("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
-                        || uri.getHost() == null) {
-                    throw ServiceExceptionUtil.get(ErrorCodeConstants.FT_ENV_URL_INVALID);
-                }
-            } catch (IllegalArgumentException e) {
+        try {
+            URI uri = URI.create(value);
+            if (!("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
+                    || uri.getHost() == null) {
                 throw ServiceExceptionUtil.get(ErrorCodeConstants.FT_ENV_URL_INVALID);
             }
-            FtEnvironment.EntryUrl entry = new FtEnvironment.EntryUrl();
-            entry.setName(item.getName());
-            entry.setUrl(item.getUrl());
-            result.add(entry);
+        } catch (IllegalArgumentException e) {
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.FT_ENV_URL_INVALID);
         }
-        return result;
+        return value;
     }
 
-    private List<FtEnvironment.Account> buildAccountsOnCreate(List<FtEnvironmentSaveReqDTO.AccountReqDTO> accounts) {
-        return mergeAccounts(accounts, List.of());
-    }
-
-    private List<FtEnvironment.Account> buildAccountsOnUpdate(List<FtEnvironmentSaveReqDTO.AccountReqDTO> accounts,
-            List<FtEnvironment.Account> existing) {
-        return mergeAccounts(accounts, existing == null ? List.of() : existing);
-    }
-
-    private List<FtEnvironment.Account> mergeAccounts(List<FtEnvironmentSaveReqDTO.AccountReqDTO> accounts,
-            List<FtEnvironment.Account> existing) {
-        if (accounts == null) {
-            return List.of();
+    /**
+     * @param existing 更新时的既有账号，用于保留未修改的密码密文；创建时传 null
+     */
+    private FtEnvironment.Account buildAccount(FtEnvironmentSaveReqDTO.AccountReqDTO item,
+            FtEnvironment.Account existing) {
+        if (item == null) {
+            return null;
         }
-        Map<String, FtEnvironment.Account> byAlias = new HashMap<>();
-        existing.forEach(account -> byAlias.put(account.getAlias(), account));
-        Set<String> aliases = new HashSet<>();
-        List<FtEnvironment.Account> result = new ArrayList<>(accounts.size());
-        for (FtEnvironmentSaveReqDTO.AccountReqDTO item : accounts) {
-            if (item == null || item.getAlias() == null || item.getAlias().isBlank()) {
-                throw ServiceExceptionUtil.get(ErrorCodeConstants.VALIDATION_FAILED);
-            }
-            if (!aliases.add(item.getAlias())) {
-                throw ServiceExceptionUtil.get(ErrorCodeConstants.FT_ENV_ENTRY_DUPLICATE);
-            }
-            String cipher;
-            if (item.getPassword() == null) {
-                FtEnvironment.Account old = byAlias.get(item.getAlias());
-                if (old == null || old.getPassword() == null || old.getPassword().isBlank()) {
-                    throw ServiceExceptionUtil.get(ErrorCodeConstants.FT_ACCOUNT_PASSWORD_REQUIRED);
-                }
-                cipher = old.getPassword();
-            } else if (item.getPassword().isBlank()) {
+        if (item.getUsername() == null || item.getUsername().isBlank()) {
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.VALIDATION_FAILED);
+        }
+        String cipher;
+        if (item.getPassword() == null) {
+            if (existing == null || existing.getPassword() == null || existing.getPassword().isBlank()) {
                 throw ServiceExceptionUtil.get(ErrorCodeConstants.FT_ACCOUNT_PASSWORD_REQUIRED);
-            } else {
-                cipher = encrypt(item.getPassword());
             }
-            FtEnvironment.Account account = new FtEnvironment.Account();
-            account.setUsername(item.getUsername());
-            account.setAlias(item.getAlias());
-            account.setPassword(cipher);
-            account.setRole(item.getRole());
-            account.setNote(item.getNote());
-            result.add(account);
+            cipher = existing.getPassword();
+        } else if (item.getPassword().isBlank()) {
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.FT_ACCOUNT_PASSWORD_REQUIRED);
+        } else {
+            cipher = encrypt(item.getPassword());
         }
-        return result;
+        FtEnvironment.Account account = new FtEnvironment.Account();
+        account.setUsername(item.getUsername().trim());
+        account.setPassword(cipher);
+        account.setRole(item.getRole());
+        account.setNote(item.getNote());
+        return account;
     }
 
     private String encrypt(String plain) {
@@ -379,8 +333,8 @@ public class FtEnvironmentServiceImpl implements FtEnvironmentService {
         merged.setName(update.getName() != null ? update.getName() : existing.getName());
         merged.setDescription(update.getDescription() != null ? update.getDescription() : existing.getDescription());
         merged.setIsDefault(update.getIsDefault() != null ? update.getIsDefault() : existing.getIsDefault());
-        merged.setEntryUrls(update.getEntryUrls() != null ? update.getEntryUrls() : existing.getEntryUrls());
-        merged.setAccounts(update.getAccounts() != null ? update.getAccounts() : existing.getAccounts());
+        merged.setEntryUrl(update.getEntryUrl() != null ? update.getEntryUrl() : existing.getEntryUrl());
+        merged.setAccount(update.getAccount() != null ? update.getAccount() : existing.getAccount());
         merged.setDataState(update.getDataState() != null ? update.getDataState() : existing.getDataState());
         merged.setTips(update.getTips() != null ? update.getTips() : existing.getTips());
         merged.setPresetMode(update.getPresetMode() != null ? update.getPresetMode() : existing.getPresetMode());
@@ -398,16 +352,15 @@ public class FtEnvironmentServiceImpl implements FtEnvironmentService {
         dto.setName(env.getName());
         dto.setDescription(env.getDescription());
         dto.setIsDefault(env.getIsDefault());
-        dto.setEntryUrls(env.getEntryUrls());
-        dto.setAccounts(env.getAccounts() == null ? List.of() : env.getAccounts().stream().map(account -> {
+        dto.setEntryUrl(env.getEntryUrl());
+        if (env.getAccount() != null) {
             FtEnvironmentDetailRespDTO.AccountInfo info = new FtEnvironmentDetailRespDTO.AccountInfo();
-            info.setUsername(account.getUsername());
-            info.setAlias(account.getAlias());
-            info.setRole(account.getRole());
-            info.setNote(account.getNote());
-            info.setPasswordSet(account.getPassword() != null && !account.getPassword().isBlank());
-            return info;
-        }).toList());
+            info.setUsername(env.getAccount().getUsername());
+            info.setRole(env.getAccount().getRole());
+            info.setNote(env.getAccount().getNote());
+            info.setPasswordSet(env.getAccount().getPassword() != null && !env.getAccount().getPassword().isBlank());
+            dto.setAccount(info);
+        }
         dto.setDataState(env.getDataState());
         dto.setTips(env.getTips());
         dto.setPresetMode(env.getPresetMode());

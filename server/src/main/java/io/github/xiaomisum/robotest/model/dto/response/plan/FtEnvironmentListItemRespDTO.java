@@ -12,8 +12,8 @@ public class FtEnvironmentListItemRespDTO {
     private String name;
     private Boolean isDefault;
     private String description;
-    private Integer entryCount;
-    private Integer accountCount;
+    private Boolean hasEntry;
+    private Boolean hasAccount;
     private String presetMode;
     private LocalDateTime updatedAt;
 }

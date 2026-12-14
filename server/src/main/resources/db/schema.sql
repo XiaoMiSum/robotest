@@ -2174,8 +2174,8 @@ CREATE TABLE ft_environment (
     name            varchar(100) NOT NULL,
     description     varchar(500) NULL,
     is_default      boolean NOT NULL DEFAULT FALSE,
-    entry_urls      jsonb NOT NULL DEFAULT '[]',
-    accounts        jsonb NOT NULL DEFAULT '[]',
+    entry_url       text NULL,
+    account         jsonb NULL,
     data_state      text NULL,
     tips            text NULL,
     preset_mode     varchar(20) NOT NULL DEFAULT 'inherit',
@@ -2189,7 +2189,8 @@ CREATE INDEX idx_ft_environment_project ON ft_environment (project_id);
 CREATE UNIQUE INDEX uk_ft_environment_project_name ON ft_environment (project_id, lower(name)) WHERE is_deleted = FALSE;
 CREATE UNIQUE INDEX uk_ft_environment_project_default ON ft_environment (project_id) WHERE is_default AND is_deleted = FALSE;
 COMMENT ON TABLE ft_environment IS '功能测试环境（AI 执行世界模型与安全配置载体）';
-COMMENT ON COLUMN ft_environment.accounts IS '账号列表，password 为密文，接口永不明文回显；alias 环境内唯一';
+COMMENT ON COLUMN ft_environment.entry_url IS '被测系统唯一入口 URL；执行导航起点';
+COMMENT ON COLUMN ft_environment.account IS '唯一测试账号，password 为密文，接口永不明文回显';
 COMMENT ON COLUMN ft_environment.preset_mode IS '预置动作三态：inherit 继承项目默认 / override 自定义覆盖 / disabled 禁用';
 COMMENT ON COLUMN ft_environment.initial_actions IS '环境级预置动作，仅 preset_mode=override 时生效';
 COMMENT ON COLUMN ft_environment.exec_params IS '执行参数；allowEvaluate 默认 false（环境级显式开启），readOnly 默认 false';

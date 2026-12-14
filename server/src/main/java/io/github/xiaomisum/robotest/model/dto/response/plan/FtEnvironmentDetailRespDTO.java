@@ -14,8 +14,8 @@ public class FtEnvironmentDetailRespDTO {
     private String name;
     private String description;
     private Boolean isDefault;
-    private List<FtEnvironment.EntryUrl> entryUrls;
-    private List<AccountInfo> accounts;
+    private String entryUrl;
+    private AccountInfo account;
     private String dataState;
     private String tips;
     private String presetMode;
@@ -27,7 +27,6 @@ public class FtEnvironmentDetailRespDTO {
     @Data
     public static class AccountInfo {
         private String username;
-        private String alias;
         private String role;
         private String note;
         /** 只回是否配置密码，永不回显密文或明文 */

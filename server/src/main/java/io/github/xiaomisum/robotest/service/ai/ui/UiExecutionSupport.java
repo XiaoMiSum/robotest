@@ -70,7 +70,7 @@ public class UiExecutionSupport {
         }
         List<TestPlanNodeSnapshot> cases = selectCases(input, allCases);
         FtEnvironment environment = environmentMapper.findByProjectIdAndId(projectId, input.environmentId());
-        if (environment == null || environment.getEntryUrls() == null || environment.getEntryUrls().isEmpty()) {
+        if (environment == null || environment.getEntryUrl() == null || environment.getEntryUrl().isBlank()) {
             throw ServiceExceptionUtil.get(ErrorCodeConstants.FT_ENV_NOT_IN_PROJECT);
         }
         AiModelConfig model = resolveModel(input);
@@ -102,17 +102,16 @@ public class UiExecutionSupport {
         Map<String, Object> env = new LinkedHashMap<>();
         env.put("id", environment.getId().toString());
         env.put("name", environment.getName());
-        env.put("entryUrls", environment.getEntryUrls() == null ? List.of()
-                : environment.getEntryUrls().stream().map(entry -> Map.of(
-                        "name", entry.getName() == null ? "" : entry.getName(),
-                        "url", entry.getUrl() == null ? "" : entry.getUrl())).toList());
+        // 执行端世界模型仍按多入口 / 多账号结构消费；单条环境以单元素数组 + 内部别名 default 下发，避免改动执行端
+        env.put("entryUrls", environment.getEntryUrl() == null || environment.getEntryUrl().isBlank() ? List.of()
+                : List.of(Map.of("name", "默认入口", "url", environment.getEntryUrl())));
         env.put("dataState", environment.getDataState());
         env.put("tips", environment.getTips());
         // 模型上下文只含别名与角色；用户名与密码密文一律不进入冻结结构。
-        env.put("accounts", environment.getAccounts() == null ? List.of()
-                : environment.getAccounts().stream().map(account -> Map.of(
-                        "alias", account.getAlias() == null ? "" : account.getAlias(),
-                        "role", account.getRole() == null ? "" : account.getRole())).toList());
+        env.put("accounts", environment.getAccount() == null ? List.of()
+                : List.of(Map.of(
+                        "alias", "default",
+                        "role", environment.getAccount().getRole() == null ? "" : environment.getAccount().getRole())));
         if (environment.getExecParams() != null) {
             Map<String, Object> params = new LinkedHashMap<>();
             var source = environment.getExecParams();

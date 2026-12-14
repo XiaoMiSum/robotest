@@ -24,7 +24,7 @@ class UiPresetCredentials {
 
     Map<String, Object> grant(UUID projectId, UUID environmentId, Set<String> aliases, Instant deadline) {
         var environment = environments.findByProjectIdAndId(projectId, environmentId);
-        if (environment == null || environment.getAccounts() == null) {
+        if (environment == null || environment.getAccount() == null) {
             throw new Unavailable();
         }
         byte[] key = SecretCryptoUtil.parseKey(secretKey);
@@ -32,14 +32,14 @@ class UiPresetCredentials {
             throw new Unavailable();
         }
         try {
+            var account = environment.getAccount();
+            String plain = SecretCryptoUtil.decrypt(key, account.getPassword());
+            if (plain == null || plain.isEmpty()) {
+                throw new Unavailable();
+            }
+            // 环境只保留唯一账号：按执行端请求的别名统一映射到该账号
             Map<String, String> secrets = new LinkedHashMap<>();
             for (String alias : aliases) {
-                var account = environment.getAccounts().stream().filter(item -> alias.equals(item.getAlias()))
-                        .findFirst().orElseThrow(Unavailable::new);
-                String plain = SecretCryptoUtil.decrypt(key, account.getPassword());
-                if (plain == null || plain.isEmpty()) {
-                    throw new Unavailable();
-                }
                 secrets.put(alias, plain);
             }
             Instant now = Instant.now();

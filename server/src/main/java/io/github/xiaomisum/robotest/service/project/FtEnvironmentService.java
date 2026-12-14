@@ -1,7 +1,6 @@
 package io.github.xiaomisum.robotest.service.project;
 
 import io.github.xiaomisum.robotest.model.dto.request.plan.FtEnvironmentSaveReqDTO;
-import io.github.xiaomisum.robotest.model.dto.response.plan.FtEnvironmentConnectionTestRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.plan.FtEnvironmentDetailRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.plan.FtEnvironmentListItemRespDTO;
 
@@ -21,6 +20,4 @@ public interface FtEnvironmentService {
     void delete(UUID projectId, UUID userId, UUID id);
 
     void setDefault(UUID projectId, UUID userId, UUID id);
-
-    FtEnvironmentConnectionTestRespDTO testConnection(UUID projectId, UUID userId, UUID id);
 }
