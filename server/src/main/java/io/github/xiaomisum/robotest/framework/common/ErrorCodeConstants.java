@@ -103,6 +103,7 @@ public class ErrorCodeConstants {
     public static final ErrorCode FT_MODEL_NO_VISION = ErrorCode.of(1000011051, "所选模型不支持图像输入");
     public static final ErrorCode UI_SCREENSHOT_REF_INVALID = ErrorCode.of(1000011052, "截图引用无效");
     public static final ErrorCode UI_VERDICT_REVIEW_INVALID = ErrorCode.of(1000011053, "判定复核记录无效或已完成复核");
+    public static final ErrorCode PLAN_SNAPSHOT_LOCK_TIMEOUT = ErrorCode.of(1000011054, "计划正在被其他操作修改，请稍后重试");
 
     // ========== 项目模块管理 1,000,017,051-1,000,017,059（文档简写 70XX） ==========
     public static final ErrorCode PROJECT_MODULE_NOT_FOUND = ErrorCode.of(1000017051, "模块不存在");

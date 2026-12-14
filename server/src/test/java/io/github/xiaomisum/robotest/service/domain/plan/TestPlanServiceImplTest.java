@@ -461,7 +461,7 @@ class TestPlanServiceImplTest {
                 assertEquals(Constants.ExecutionRecordSource.MANUAL, captor.getValue().getSource());
                 assertNull(captor.getValue().getExecutionId());
                 assertEquals(userId, captor.getValue().getExecutorId());
-                // 提交入口先锁后读计划，追加入口复用同一把锁（PG 咨询锁同事务可重入）
+                // 提交入口先锁后读计划，追加入口复用同一把锁（计划级分布式锁同事务可重入）
         verify(planSnapshotLock, org.mockito.Mockito.times(2)).lock(planId);
         }
 

@@ -36,7 +36,7 @@ public class PlanExecutionRecordAppender {
 
     /**
      * aiTaskCreatedAt 非空时启用「较新人工改判阻止 AI 回写」判定；人工入口传空。
-     * 锁序：计划级咨询锁 → 节点行；不获取任务 / 执行锁，避免与终态路径形成反向环。
+     * 锁序：计划级分布式锁 → 节点行；不获取任务 / 执行锁，避免与终态路径形成反向环。
      */
     @Transactional(rollbackFor = Exception.class)
     public AppendResult append(Command command) {

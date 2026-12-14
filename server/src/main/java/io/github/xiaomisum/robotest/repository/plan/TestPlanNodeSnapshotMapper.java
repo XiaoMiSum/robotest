@@ -100,7 +100,7 @@ public interface TestPlanNodeSnapshotMapper extends BaseMapperX<TestPlanNodeSnap
                 .orderByAsc(TestPlanNodeSnapshot::getId));
     }
 
-    /** 追加执行记录前锁定节点行；与计划级咨询锁同用，防止并发改判交叉写入 */
+    /** 追加执行记录前锁定节点行；与计划级分布式锁同用，防止并发改判交叉写入 */
     default TestPlanNodeSnapshot selectByIdForUpdate(UUID id) {
         return selectOne(new LambdaQueryWrapperX<TestPlanNodeSnapshot>()
                 .eq(TestPlanNodeSnapshot::getId, id)
