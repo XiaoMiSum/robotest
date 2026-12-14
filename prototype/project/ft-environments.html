@@ -85,12 +85,9 @@
     .textarea { min-height:72px; resize:vertical; font-family:inherit; }
     .input:focus, .select:focus, .textarea:focus { outline:none; border-color:var(--brand-400,#60a5fa); box-shadow:0 0 0 3px rgba(59,130,246,.08); }
 
-    .entry-list, .account-list { display:flex; flex-direction:column; gap:10px; }
-    .entry-row, .account-card { border:1px solid var(--n-100); border-radius:var(--radius-lg); padding:12px; background:var(--n-25,#fcfcfd); }
-    .entry-row { display:grid; grid-template-columns:160px minmax(0,1fr) auto; gap:10px; align-items:start; }
+    .account-card { border:1px solid var(--n-100); border-radius:var(--radius-lg); padding:12px; background:var(--n-25,#fcfcfd); }
     .account-card__grid { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:10px 12px; }
-    .account-card__head { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px; }
-    .account-card__title { font-size:13px; color:var(--n-800); font-weight:600; }
+    .state-inline { display:flex; align-items:center; gap:10px; padding:12px; border:1px dashed var(--n-200); border-radius:var(--radius-lg); }
     .mini-label { display:block; font-size:12px; color:var(--n-500); margin-bottom:4px; }
     .inline-row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
 
@@ -161,7 +158,6 @@
         <label><input type="radio" name="demo" value="list-error"> 列表加载失败</label>
         <label><input type="radio" name="demo" value="preset-error"> 项目默认流程加载失败</label>
         <label><input type="radio" name="demo" value="save-error"> 保存失败</label>
-        <label><input type="radio" name="demo" value="test-connect-error"> 测试连接失败</label>
       </div>
 
       <!-- LIST VIEW -->
@@ -234,7 +230,6 @@
           </div>
           <div class="page-head__actions">
             <span class="chip chip--warn hidden" id="dirty-badge">未保存</span>
-            <button class="btn btn--default btn--sm" type="button" id="btn-test-conn">测试连接</button>
             <button class="btn btn--default btn--sm btn-danger-text" type="button" id="btn-delete-env">删除</button>
             <button class="btn btn--primary btn--sm" type="button" id="btn-save-env">保存环境</button>
           </div>
@@ -275,7 +270,7 @@
               <div class="panel__head">
                 <div>
                   <h2 class="panel__title">入口与账号</h2>
-                  <p class="panel__desc">入口用于打开系统；账号用于初始化流程或 AI 自主登录。密码只在保存时提交，不会回显明文。</p>
+                  <p class="panel__desc">每个环境配置一个入口 URL 和一个可选测试账号。初始化流程或 AI 自主登录都会使用这里配置的唯一账号。</p>
                 </div>
               </div>
 
@@ -283,11 +278,10 @@
                 <div class="panel__head" style="margin-bottom:10px">
                   <div>
                     <h3 class="panel__title" style="font-size:14px">入口 URL</h3>
-                    <p class="panel__desc">名称会被初始化流程引用，例如“打开 Web端”。</p>
+                    <p class="panel__desc">AI 执行从这里打开系统；初始化流程的“打开页面”自动使用该地址。</p>
                   </div>
-                  <button class="btn btn--default btn--sm" type="button" id="btn-add-entry">＋ 添加入口</button>
                 </div>
-                <div class="entry-list" id="entry-list"></div>
+                <input class="input" id="f-entry-url" placeholder="https://staging.example.com/login">
                 <div class="field-error" id="err-entries"></div>
               </div>
 
@@ -295,12 +289,23 @@
                 <div class="panel__head" style="margin-bottom:10px">
                   <div>
                     <h3 class="panel__title" style="font-size:14px">测试账号</h3>
-                    <p class="panel__desc">建议使用只读账号或隔离副本，避免 AI 执行污染真实业务数据。</p>
+                    <p class="panel__desc">可选，每个环境最多一个。建议使用只读账号或隔离副本，避免 AI 执行污染真实业务数据。</p>
                   </div>
-                  <button class="btn btn--default btn--sm" type="button" id="btn-add-account">＋ 添加账号</button>
+                  <button class="btn btn--default btn--sm hidden" type="button" id="btn-remove-account">清除账号</button>
                 </div>
-                <div class="account-list" id="account-list"></div>
-                <div class="field-error" id="err-accounts"></div>
+                <div class="state-inline" id="account-empty">
+                  <span class="muted">未配置测试账号。无需登录的环境可以保持为空。</span>
+                  <button class="btn btn--link btn--sm" type="button" id="btn-add-account">配置账号</button>
+                </div>
+                <div class="account-card hidden" id="account-card">
+                  <div class="account-card__grid">
+                    <div><span class="mini-label">用户名</span><input class="input" id="f-account-username"></div>
+                    <div><span class="mini-label">角色</span><input class="input" id="f-account-role"></div>
+                    <div><span class="mini-label">备注</span><input class="input" id="f-account-note"></div>
+                    <div><span class="mini-label">密码</span><input class="input" type="password" id="f-account-password" placeholder="新账号必填，已设置留空不修改"><div class="field-hint" id="account-password-hint">仅保存时提交一次，不会回显</div></div>
+                  </div>
+                  <div class="field-error" id="err-accounts"></div>
+                </div>
               </div>
             </section>
 
@@ -423,12 +428,10 @@
             <h3 class="side-card__title">配置概览</h3>
             <div class="side-card__item"><span>环境状态</span><span id="side-status">未保存</span></div>
             <div class="side-card__item"><span>入口</span><span id="side-entries">0</span></div>
-            <div class="side-card__item"><span>账号</span><span id="side-accounts">0</span></div>
+            <div class="side-card__item"><span>账号</span><span id="side-accounts">未配置</span></div>
             <div class="side-card__item"><span>初始化流程</span><span id="side-flow">项目默认</span></div>
-            <div class="side-card__item"><span>测试连接</span><span id="side-conn">保存后可测试</span></div>
             <div class="side-card__actions">
               <button class="btn btn--default btn--sm" type="button" id="btn-side-copy">复制为新环境</button>
-              <button class="btn btn--default btn--sm" type="button" id="btn-side-test">测试连接</button>
             </div>
             <p class="field-hint" style="margin-top:12px">删除不会影响执行中的批次；已被计划引用的环境删除后，计划页显示“已删除环境”。</p>
           </aside>
@@ -453,7 +456,7 @@
               <div class="panel__head">
                 <div>
                   <h2 class="panel__title">流程步骤</h2>
-                  <p class="panel__desc">用自然语言配置步骤。保存时会校验引用的入口/账号是否存在。</p>
+                  <p class="panel__desc">用自然语言配置步骤。保存时只校验步骤结构，执行时自动使用当前环境的入口与账号。</p>
                 </div>
                 <div class="inline-row">
                   <select class="select" id="preset-add-step-type" style="width:180px">
@@ -480,10 +483,8 @@
           <aside class="side-card">
             <h3 class="side-card__title">说明</h3>
             <div class="side-card__item"><span>被环境使用</span><span id="project-preset-usage">0 个环境</span></div>
-            <div class="side-card__item"><span>可用入口</span><span id="project-preset-entries">-</span></div>
-            <div class="side-card__item"><span>可用账号</span><span id="project-preset-accounts">-</span></div>
-            <p class="field-hint" style="margin-top:12px">项目默认流程不直接绑定某一个环境；它引用入口名和账号别名。执行时会在所选环境里解析这些引用。</p>
-            <p class="field-hint">如果某个环境缺少被引用的入口或账号，执行前会明确失败并指出步骤。</p>
+            <p class="field-hint" style="margin-top:12px">项目默认流程不绑定某个环境；“打开页面”执行时使用环境唯一入口，“输入内容”的账号模式使用环境唯一账号。</p>
+            <p class="field-hint">如果某个环境缺少所需入口或账号，执行前会明确失败并指出步骤。</p>
           </aside>
         </div>
       </section>
@@ -502,13 +503,13 @@
     const uid = () => 'id_' + Math.random().toString(36).slice(2, 9);
     const nowText = () => '2026-12-12 16:20';
 
-    const PROJECT_PRESET_KEY = 'ft_project_preset_steps_v2';
-    const ENV_KEY = 'ft_envs_v2';
+    const PROJECT_PRESET_KEY = 'ft_project_preset_steps_v3';
+    const ENV_KEY = 'ft_envs_v3';
 
     const defaultProjectSteps = [
-      { action:'navigate', params:{ entryName:'Web端' } },
+      { action:'navigate', params:{} },
       { action:'fill', params:{ hint:'placeholder=用户名', mode:'text', text:'admin' } },
-      { action:'fill', params:{ hint:'placeholder=密码', mode:'account', credentialAlias:'管理员' } },
+      { action:'fill', params:{ hint:'placeholder=密码', mode:'account' } },
       { action:'click', params:{ hint:'text=登录' } },
       { action:'wait', params:{ seconds:3 } },
     ];
@@ -516,20 +517,20 @@
     const defaultEnvs = [
       {
         id:'env_staging', name:'staging', description:'预发环境，供回归与 AI 执行使用', isDefault:true,
-        entryUrls:[{name:'Web端', url:'https://staging.example.com/login'}, {name:'管理端', url:'https://staging-admin.example.com'}],
-        accounts:[{username:'admin', alias:'管理员', role:'管理员', note:'主账号', passwordSet:true}, {username:'tester', alias:'测试员', role:'测试', note:'只读', passwordSet:true}],
+        entryUrl:'https://staging.example.com/login',
+        account:{username:'admin', role:'管理员', note:'主账号', passwordSet:true},
         dataState:'订单表已清空，演示数据已准备', tips:'验证码固定 0000；新建按钮在右上角',
         presetMode:'inherit', initialActions:[], execParams:{ viewport:{width:1440,height:900}, actionTimeoutMs:10000, allowEvaluate:false, readOnly:false },
         updatedAt:'2026-12-11 10:20'
       },
       {
         id:'env_dev', name:'dev', description:'开发联调环境', isDefault:false,
-        entryUrls:[{name:'Web端', url:'https://dev.example.com'}],
-        accounts:[{username:'dev', alias:'开发管理员', role:'开发', note:'', passwordSet:true}],
+        entryUrl:'https://dev.example.com',
+        account:{username:'dev', role:'开发', note:'', passwordSet:true},
         dataState:'', tips:'登录后会弹公告，先关闭',
         presetMode:'override', initialActions:[
-          { action:'navigate', params:{ entryName:'Web端' } },
-          { action:'fill', params:{ hint:'placeholder=用户名', mode:'account', credentialAlias:'开发管理员' } },
+          { action:'navigate', params:{} },
+          { action:'fill', params:{ hint:'placeholder=用户名', mode:'account' } },
           { action:'fill', params:{ hint:'placeholder=密码', mode:'text', text:'dev123456' } },
           { action:'click', params:{ hint:'text=登录' } },
         ],
@@ -538,8 +539,8 @@
       },
       {
         id:'env_prod', name:'prod-readonly', description:'生产只读观察环境', isDefault:false,
-        entryUrls:[{name:'Web端', url:'https://app.example.com'}],
-        accounts:[{username:'readonly', alias:'访客', role:'只读', note:'生产观察账号', passwordSet:true}],
+        entryUrl:'https://app.example.com',
+        account:{username:'readonly', role:'只读', note:'生产观察账号', passwordSet:true},
         dataState:'只读数据', tips:'禁止任何写操作', presetMode:'disabled', initialActions:[],
         execParams:{ viewport:{width:1440,height:900}, actionTimeoutMs:10000, allowEvaluate:false, readOnly:true },
         updatedAt:'2026-12-08 18:00'
@@ -603,11 +604,6 @@
       state.view='list';
     }
 
-    function entryNames(env) { return (env.entryUrls||[]).map(e=>e.name.trim()).filter(Boolean); }
-    function aliasNames(env) { return (env.accounts||[]).map(a=>a.alias.trim()).filter(Boolean); }
-    function projectEntryNames() { const s=new Set(); state.envs.forEach(e=>entryNames(e).forEach(n=>s.add(n))); return Array.from(s); }
-    function projectAliasNames() { const s=new Set(); state.envs.forEach(e=>aliasNames(e).forEach(n=>s.add(n))); return Array.from(s); }
-
     function stepLabel(action) {
       return ({navigate:'打开页面', fill:'输入内容', click:'点击元素', press:'按下按键', select:'选择选项', wait:'等待', find_text:'确认文本出现'})[action] || '未配置步骤';
     }
@@ -630,8 +626,8 @@
     function stepSummary(step) {
       const p = step.params || {};
       switch (step.action) {
-        case 'navigate': return '打开入口「' + (p.entryName || '未选择入口') + '」';
-        case 'fill': return '在' + targetText(step) + (p.mode === 'account' ? '输入账号「' + (p.credentialAlias || '未选择账号') + '」' : '输入文本「' + (p.text || '未填写') + '」');
+        case 'navigate': return '打开当前环境的入口 URL';
+        case 'fill': return '在' + targetText(step) + (p.mode === 'account' ? '输入当前环境账号' : '输入文本「' + (p.text || '未填写') + '」');
         case 'click': return '点击' + targetText(step);
         case 'press': return '按下按键「' + (p.key || '未选择') + '」';
         case 'select': return '在' + targetText(step) + '选择「' + (p.value || '未填写选项') + '」';
@@ -652,7 +648,7 @@
 
     function blankStep(action='navigate') {
       const base = { action, params:{} };
-      if (action==='navigate') base.params.entryName='';
+      if (action==='navigate') base.params={};
       if (action==='fill') base.params={hintType:'placeholder', hintValue:'', mode:'text', text:''};
       if (action==='click') base.params={hintType:'text', hintValue:''};
       if (action==='press') base.params={key:'Enter'};
@@ -670,7 +666,8 @@
         if (s.action==='find_text') s.params.hint = buildHint(s.params.hintType, s.params.hintValue);
         else s.params.hint = buildHint(s.params.hintType, s.params.hintValue);
       }
-      if (s.action==='fill') { s.params.mode = s.params.mode === 'account' ? 'account' : 'text'; if (s.params.mode==='account') { delete s.params.text; } else { delete s.params.credentialAlias; } }
+      if (s.action==='navigate') s.params = {};
+      if (s.action==='fill') { s.params.mode = s.params.mode === 'account' ? 'account' : 'text'; if (s.params.mode==='account') { delete s.params.text; delete s.params.credentialAlias; } else { delete s.params.credentialAlias; } }
       return s;
     }
     function denormalizeStep(step) {
@@ -683,8 +680,9 @@
         const v = String(s.params.hintValue || '').trim();
         s.params = { hint: v }; // keep simple and compatible
       }
+      if (s.action==='navigate') s.params = {};
       if (s.action==='fill') {
-        if (s.params.mode === 'account') { delete s.params.text; s.params.mode='account'; }
+        if (s.params.mode === 'account') { delete s.params.text; delete s.params.credentialAlias; s.params.mode='account'; }
         else { delete s.params.credentialAlias; s.params.mode='text'; }
       }
       return s;
@@ -727,7 +725,6 @@
       qsa('[data-open-env]', grid).forEach(btn => btn.addEventListener('click', () => routeToEnv(btn.getAttribute('data-open-env'))));
       qsa('[data-copy-env]', grid).forEach(btn => btn.addEventListener('click', () => routeToNew(btn.getAttribute('data-copy-env'))));
       qsa('[data-default-env]', grid).forEach(btn => btn.addEventListener('click', () => setDefault(btn.getAttribute('data-default-env'))));
-      qsa('[data-test-env]', grid).forEach(btn => btn.addEventListener('click', () => testConnection(btn.getAttribute('data-test-env'))));
       qsa('[data-delete-env]', grid).forEach(btn => btn.addEventListener('click', () => deleteEnv(btn.getAttribute('data-delete-env'))));
     }
 
@@ -735,8 +732,8 @@
       const mode = env.presetMode || 'inherit';
       const modeText = mode === 'inherit' ? '项目默认流程' : mode === 'override' ? '自定义流程' : '不使用初始化流程';
       const modeChip = mode === 'inherit' ? 'chip--muted' : mode === 'override' ? 'chip--primary' : 'chip--warn';
-      const entries = env.entryUrls?.length || 0;
-      const accounts = env.accounts?.length || 0;
+      const hasEntry = Boolean(env.entryUrl);
+      const hasAccount = Boolean(env.account?.username);
       return `
         <article class="env-card">
           <div class="env-card__head">
@@ -744,13 +741,12 @@
             <span class="chip ${modeChip}">${modeText}</span>
           </div>
           <p class="env-card__desc">${env.description ? escapeHtml(env.description) : '<span style="color:var(--n-400)">暂无描述</span>'}</p>
-          <div class="env-card__meta"><span>入口 <b>${entries}</b></span><span>账号 <b>${accounts}</b></span><span>更新于 ${escapeHtml(env.updatedAt || '—')}</span></div>
-          ${entries ? '' : '<div class="env-card__warn">未配置入口 URL，AI 执行无法从这个环境开始。</div>'}
+          <div class="env-card__meta"><span>入口 ${hasEntry ? '已配置' : '未配置'}</span><span>账号 ${hasAccount ? '已配置' : '未配置'}</span><span>更新于 ${escapeHtml(env.updatedAt || '—')}</span></div>
+          ${hasEntry ? '' : '<div class="env-card__warn">未配置入口 URL，AI 执行无法从这个环境开始。</div>'}
           <div class="env-card__foot">
             <span class="env-card__time">${env.execParams?.readOnly ? '只读环境' : ''}</span>
             <div class="env-card__actions">
               <button class="btn btn--primary btn--sm" type="button" data-open-env="${env.id}">编辑</button>
-              <button class="btn btn--default btn--sm" type="button" data-test-env="${env.id}" ${entries ? '' : 'disabled title="请先配置入口"'}>测试连接</button>
               <button class="btn btn--default btn--sm" type="button" data-copy-env="${env.id}">复制</button>
               ${env.isDefault ? '' : `<button class="btn btn--default btn--sm" type="button" data-default-env="${env.id}">设为默认</button>`}
               <button class="btn btn--default btn--sm btn-danger-text" type="button" data-delete-env="${env.id}">删除</button>
@@ -780,7 +776,7 @@
       draft.name = '';
       draft.isDefault = false;
       draft.updatedAt = '';
-      draft.accounts = (draft.accounts || []).map(a => ({ ...a, password: '', passwordSet: false }));
+      draft.account = source?.account ? { ...source.account, password: '', passwordSet: false } : null;
       draft.initialActions = normalizeSteps(draft.initialActions || []);
       if (source?.presetMode === 'inherit') draft.initialActions = normalizeSteps(state.projectSteps);
       state.draft = draft;
@@ -800,7 +796,7 @@
     }
 
     function blankEnv() {
-      return { id:'', name:'', description:'', isDefault:false, entryUrls:[], accounts:[], dataState:'', tips:'',
+      return { id:'', name:'', description:'', isDefault:false, entryUrl:'', account:null, dataState:'', tips:'',
         presetMode:'inherit', initialActions:[], execParams:{ viewport:{width:1440,height:900}, actionTimeoutMs:10000, allowEvaluate:false, readOnly:false }, updatedAt:'' };
     }
 
@@ -842,10 +838,8 @@
         el.style.display = show ? '' : 'none';
       });
       $('wizard-foot').classList.toggle('hidden', !state.wizard);
-      $('btn-test-conn').style.display = state.wizard ? 'none' : '';
       $('btn-delete-env').style.display = state.wizard ? 'none' : '';
       $('btn-save-env').style.display = state.wizard ? 'none' : '';
-      $('btn-side-test').style.display = state.wizard ? 'none' : '';
       $('btn-side-copy').style.display = state.wizard ? 'none' : '';
       $('dirty-badge').classList.toggle('hidden', !state.dirty);
       $('btn-wizard-prev').style.display = state.wizardStep === 1 ? 'none' : '';
@@ -866,16 +860,11 @@
       $('f-tips').value = d.tips || '';
 
       $('side-status').textContent = state.wizard ? '新建中' : (state.dirty ? '有未保存修改' : '已保存');
-      $('side-entries').textContent = d.entryUrls.length;
-      $('side-accounts').textContent = d.accounts.length;
+      $('side-entries').textContent = d.entryUrl ? '已配置' : '未配置';
+      $('side-accounts').textContent = d.account?.username ? '已配置' : '未配置';
       $('side-flow').textContent = d.presetMode === 'inherit' ? '项目默认' : d.presetMode === 'override' ? '自定义流程' : '不使用';
-      const hasEntries = d.entryUrls.length > 0 && Boolean(state.currentId);
-      $('side-conn').textContent = !state.currentId ? '保存后可测试' : hasEntries ? '可测试' : '请先配置入口';
-      $('btn-test-conn').disabled = !hasEntries || state.dirty;
-      $('btn-side-test').disabled = !hasEntries || state.dirty;
 
-      renderEntries();
-      renderAccounts();
+      renderAccess();
       renderModeCards();
       renderEnvFlow();
       $('err-name').textContent = '';
@@ -894,8 +883,8 @@
       const items = [
         ['环境名称', d.name || '未填写'],
         ['默认环境', d.isDefault ? '是' : '否'],
-        ['入口', d.entryUrls.length ? d.entryUrls.map(e => e.name || '未命名').join('、') : '未配置'],
-        ['账号', d.accounts.length ? d.accounts.map(a => a.alias || a.username || '未命名').join('、') : '未配置'],
+        ['入口', d.entryUrl || '未配置'],
+        ['账号', d.account?.username ? d.account.username + (d.account.role ? ' · ' + d.account.role : '') : '未配置'],
         ['初始化流程', modeText + (stepCount ? ' · ' + stepCount + ' 步' : '')],
         ['执行参数', d.execParams.viewport.width + '×' + d.execParams.viewport.height + ' · 超时 ' + Math.round(d.execParams.actionTimeoutMs / 1000) + ' 秒' + (d.execParams.readOnly ? ' · 只读' : '')],
       ];
@@ -903,53 +892,27 @@
       if (host) host.innerHTML = items.map(([label, value]) => `<div class="summary-item"><div class="summary-item__label">${escapeHtml(label)}</div><div class="summary-item__value">${escapeHtml(value)}</div></div>`).join('');
     }
 
-    function renderEntries() {
+    function renderAccess() {
       const d = state.draft;
-      const host = $('entry-list');
-      host.innerHTML = d.entryUrls.length ? d.entryUrls.map((entry, i) => `
-        <div class="entry-row" data-entry="${i}">
-          <input class="input" data-entry-name="${i}" value="${escapeHtml(entry.name)}" placeholder="名称，如 Web端">
-          <input class="input" data-entry-url="${i}" value="${escapeHtml(entry.url)}" placeholder="https://...">
-          <button class="btn btn--link btn--sm btn-danger-text" type="button" data-remove-entry="${i}">删除</button>
-        </div>`).join('') : '<p class="muted" style="margin:0">暂无入口，点击“添加入口”开始配置。</p>';
-      qsa('[data-entry-name]').forEach(el => el.addEventListener('input', e => { d.entryUrls[Number(e.target.getAttribute('data-entry-name'))].name = e.target.value; markDirty(); }));
-      qsa('[data-entry-url]').forEach(el => el.addEventListener('input', e => { d.entryUrls[Number(e.target.getAttribute('data-entry-url'))].url = e.target.value; markDirty(); }));
-      qsa('[data-remove-entry]').forEach(el => el.addEventListener('click', e => { d.entryUrls.splice(Number(e.target.getAttribute('data-remove-entry')),1); markDirty(); renderDetail(); }));
-    }
-
-    function renderAccounts() {
-      const d = state.draft;
-      const host = $('account-list');
-      host.innerHTML = d.accounts.length ? d.accounts.map((a, i) => `
-        <div class="account-card" data-account="${i}">
-          <div class="account-card__head">
-            <span class="account-card__title">账号 ${i+1}${a.alias ? ' · ' + escapeHtml(a.alias) : ''}</span>
-            <button class="btn btn--link btn--sm btn-danger-text" type="button" data-remove-account="${i}">删除</button>
-          </div>
-          <div class="account-card__grid">
-            <div><span class="mini-label">用户名</span><input class="input" data-account-username="${i}" value="${escapeHtml(a.username)}"></div>
-            <div><span class="mini-label">别名（供流程引用）</span><input class="input" data-account-alias="${i}" value="${escapeHtml(a.alias)}"></div>
-            <div><span class="mini-label">角色</span><input class="input" data-account-role="${i}" value="${escapeHtml(a.role || '')}"></div>
-            <div><span class="mini-label">备注</span><input class="input" data-account-note="${i}" value="${escapeHtml(a.note || '')}"></div>
-            <div><span class="mini-label">密码</span><input class="input" type="password" data-account-password="${i}" placeholder="${a.passwordSet ? '已设置，留空不修改' : '新账号必填'}"><div class="field-hint">${a.passwordSet ? '●●●●● 已设置，留空表示不修改' : '仅保存时提交一次，不会回显'}</div></div>
-          </div>
-        </div>`).join('') : '<p class="muted" style="margin:0">暂无账号，点击“添加账号”开始配置。</p>';
-      qsa('[data-account-username]').forEach(el => el.addEventListener('input', e => { d.accounts[Number(e.target.getAttribute('data-account-username'))].username = e.target.value; markDirty(); }));
-      qsa('[data-account-alias]').forEach(el => el.addEventListener('input', e => { d.accounts[Number(e.target.getAttribute('data-account-alias'))].alias = e.target.value; markDirty(); }));
-      qsa('[data-account-role]').forEach(el => el.addEventListener('input', e => { d.accounts[Number(e.target.getAttribute('data-account-role'))].role = e.target.value; markDirty(); }));
-      qsa('[data-account-note]').forEach(el => el.addEventListener('input', e => { d.accounts[Number(e.target.getAttribute('data-account-note'))].note = e.target.value; markDirty(); }));
-      qsa('[data-account-password]').forEach(el => el.addEventListener('input', e => { d.accounts[Number(e.target.getAttribute('data-account-password'))].password = e.target.value; markDirty(); }));
-      qsa('[data-remove-account]').forEach(el => el.addEventListener('click', e => { d.accounts.splice(Number(e.target.getAttribute('data-remove-account')),1); markDirty(); renderDetail(); }));
+      $('f-entry-url').value = d.entryUrl || '';
+      const a = d.account || {};
+      const configured = Boolean(d.account);
+      $('account-empty').classList.toggle('hidden', configured);
+      $('account-card').classList.toggle('hidden', !configured);
+      $('btn-remove-account').classList.toggle('hidden', !configured);
+      $('f-account-username').value = a.username || '';
+      $('f-account-role').value = a.role || '';
+      $('f-account-note').value = a.note || '';
+      $('f-account-password').value = a.password || '';
+      $('f-account-password').placeholder = a.passwordSet ? '已设置，留空不修改' : '新账号必填';
+      $('account-password-hint').textContent = a.passwordSet ? '●●●●● 已设置，留空表示不修改' : '仅保存时提交一次，不会回显';
     }
 
     function missingRefsFor(steps, env) {
-      const entrySet = new Set(entryNames(env));
-      const aliasSet = new Set(aliasNames(env));
       const missing = [];
       (steps || []).forEach(step => {
-        const p = step.params || {};
-        if (step.action === 'navigate' && p.entryName && !entrySet.has(p.entryName)) missing.push('入口「' + p.entryName + '」');
-        if (step.action === 'fill' && p.mode === 'account' && p.credentialAlias && !aliasSet.has(p.credentialAlias)) missing.push('账号「' + p.credentialAlias + '」');
+        if (step.action === 'navigate' && !env.entryUrl) missing.push('入口 URL');
+        if (step.action === 'fill' && step.params?.mode === 'account' && !env.account?.username) missing.push('账号');
       });
       return Array.from(new Set(missing));
     }
@@ -978,7 +941,7 @@
       const d = state.draft;
       const host = $('env-flow-steps');
       if (d.presetMode !== 'override') { host.innerHTML=''; $('env-flow-preview').innerHTML=''; $('env-step-count').textContent=''; return; }
-      if (d.initialActions.some(s => s.__error)) validateEnvFlow(d.initialActions, entryNames(d), aliasNames(d));
+      if (d.initialActions.some(s => s.__error)) validateEnvFlow(d.initialActions, true);
       host.innerHTML = d.initialActions.length ? d.initialActions.map((s,i)=>stepCardHtml(s,i,'env')).join('') : '<p class="muted" style="margin:0">还没有步骤。可从项目默认复制，或手动添加。</p>';
       qsa('[data-step-toggle]', host).forEach(el => el.addEventListener('click', () => toggleStep('env', Number(el.getAttribute('data-step-toggle')))));
       qsa('[data-step-up]', host).forEach(el => el.addEventListener('click', () => moveStep('env', Number(el.getAttribute('data-step-up')), -1)));
@@ -995,17 +958,15 @@
       const expanded = Boolean(step.__expanded);
       const err = step.__error || '';
       const type = step.action;
-      const entryOptions = scope === 'env' ? entryNames(state.draft) : projectEntryNames();
-      const accountOptions = scope === 'env' ? aliasNames(state.draft) : projectAliasNames();
       let fields = '';
       if (type === 'navigate') {
-        fields = `<div class="step-fields"><label>入口</label><div><select class="select" data-step-field="entryName" data-step-index="${index}"><option value="">请选择入口</option>${entryOptions.map(n=>`<option value="${escapeHtml(n)}" ${n===step.params.entryName?'selected':''}>${escapeHtml(n)}</option>`).join('')}${step.params.entryName && !entryOptions.includes(step.params.entryName)?`<option value="${escapeHtml(step.params.entryName)}" selected>${escapeHtml(step.params.entryName)}（已失效）</option>`:''}</select></div></div>`;
+        fields = `<div class="step-fields"><label>目标</label><div class="field-hint">打开当前环境的入口 URL，执行时读取。</div></div>`;
       } else if (type === 'fill') {
         const mode = step.params.mode === 'account' ? 'account' : 'text';
         fields = `<div class="step-fields">
           <label>定位方式</label><div class="inline-row"><select class="select" data-step-field="hintType" data-step-index="${index}" style="width:150px"><option value="placeholder" ${step.params.hintType==='placeholder'?'selected':''}>按占位符</option><option value="text" ${step.params.hintType!=='placeholder'?'selected':''}>按可见文本</option></select><input class="input" data-step-field="hintValue" data-step-index="${index}" value="${escapeHtml(step.params.hintValue||'')}" placeholder="如：用户名 / 登录" style="flex:1"></div>
-          <label>内容</label><div class="inline-row"><label><input type="radio" name="fillmode_${scope}_${index}" value="text" ${mode==='text'?'checked':''} data-step-mode data-step-index="${index}"> 固定文本</label><label><input type="radio" name="fillmode_${scope}_${index}" value="account" ${mode==='account'?'checked':''} data-step-mode data-step-index="${index}"> 账号</label></div>
-          ${mode==='account' ? `<label>账号</label><div><select class="select" data-step-field="credentialAlias" data-step-index="${index}"><option value="">请选择账号</option>${accountOptions.map(n=>`<option value="${escapeHtml(n)}" ${n===step.params.credentialAlias?'selected':''}>${escapeHtml(n)}</option>`).join('')}${step.params.credentialAlias && !accountOptions.includes(step.params.credentialAlias)?`<option value="${escapeHtml(step.params.credentialAlias)}" selected>${escapeHtml(step.params.credentialAlias)}（已失效）</option>`:''}</select></div>` : `<label>文本</label><div><input class="input" data-step-field="text" data-step-index="${index}" value="${escapeHtml(step.params.text||'')}" placeholder="要输入的内容"></div>`}
+          <label>内容</label><div class="inline-row"><label><input type="radio" name="fillmode_${scope}_${index}" value="text" ${mode==='text'?'checked':''} data-step-mode data-step-index="${index}"> 固定文本</label><label><input type="radio" name="fillmode_${scope}_${index}" value="account" ${mode==='account'?'checked':''} data-step-mode data-step-index="${index}"> 当前环境账号</label></div>
+          ${mode==='account' ? `<label>账号</label><div class="field-hint">使用当前环境配置的唯一测试账号，执行时读取。</div>` : `<label>文本</label><div><input class="input" data-step-field="text" data-step-index="${index}" value="${escapeHtml(step.params.text||'')}" placeholder="要输入的内容"></div>`}
         </div>`;
       } else if (type === 'click' || type === 'select') {
         fields = `<div class="step-fields">
@@ -1068,7 +1029,8 @@
       const steps = scope === 'env' ? state.draft.initialActions : state.projectDraft;
       const step = steps[index];
       step.params.mode = mode;
-      if (mode === 'account') delete step.params.text; else delete step.params.credentialAlias;
+      delete step.params.credentialAlias;
+      if (mode === 'account') delete step.params.text;
       markDirty(scope); render();
     }
     function setStepField(scope, index, field, value) {
@@ -1088,7 +1050,7 @@
 
     function renderPreset() {
       const steps = state.projectDraft || [];
-      if (steps.some(s => s.__error)) validateProjectFlow(steps, projectEntryNames(), projectAliasNames());
+      if (steps.some(s => s.__error)) validateProjectFlow(steps);
       $('project-flow-steps').innerHTML = steps.length ? steps.map((s,i)=>stepCardHtml(s,i,'project')).join('') : '<p class="muted" style="margin:0">未配置项目默认流程，AI 将自主完成登录等前置。</p>';
       const host = $('project-flow-steps');
       qsa('[data-step-toggle]', host).forEach(el => el.addEventListener('click', () => toggleStep('project', Number(el.getAttribute('data-step-toggle')))));
@@ -1100,12 +1062,10 @@
       qsa('[data-step-mode]', host).forEach(el => el.addEventListener('change', e => setStepMode('project', Number(e.target.getAttribute('data-step-index')), e.target.value)));
       $('project-flow-preview').innerHTML = flowPreviewHtml(steps);
       $('project-preset-usage').textContent = state.envs.filter(e => (e.presetMode||'inherit') === 'inherit').length + ' 个环境';
-      $('project-preset-entries').textContent = projectEntryNames().length ? projectEntryNames().join('、') : '暂无';
-      $('project-preset-accounts').textContent = projectAliasNames().length ? projectAliasNames().join('、') : '暂无';
       $('preset-dirty-badge').classList.toggle('hidden', !state.projectDirty);
     }
 
-    function validateEnvFlow(steps, entries, aliases) {
+    function validateEnvFlow(steps, requireAccount) {
       const errs = {};
       if (steps.length > 20) errs.global = '步骤不能超过 20 步';
       steps.forEach((s,i) => {
@@ -1113,10 +1073,10 @@
         const p = s.params || {};
         let msg = '';
         if (!s.action) msg = '未选择步骤类型';
-        else if (s.action === 'navigate') { if (!p.entryName) msg = '未选择入口'; else if (!entries.includes(p.entryName)) msg = '入口「' + p.entryName + '」不存在'; }
+        else if (s.action === 'navigate') { /* 执行时自动使用当前环境入口 */ }
         else if (s.action === 'fill') {
           if (!String(p.hintValue||'').trim()) msg = '缺少定位内容';
-          else if (p.mode === 'account') { if (!p.credentialAlias) msg = '未选择账号'; else if (!aliases.includes(p.credentialAlias)) msg = '账号「' + p.credentialAlias + '」不存在'; }
+          else if (p.mode === 'account') { if (requireAccount && !state.draft.account?.username) msg = '本环境未配置测试账号'; }
           else if (!String(p.text||'').trim()) msg = '缺少输入文本';
         }
         else if (s.action === 'click' || s.action === 'select') { if (!String(p.hintValue||'').trim()) msg = '缺少定位内容'; else if (s.action==='select' && !String(p.value||'').trim()) msg = '缺少选项值'; }
@@ -1128,19 +1088,18 @@
       return errs;
     }
 
-    function validateProjectFlow(steps, entries, aliases) {
-      return validateEnvFlow(steps, entries, aliases);
+    function validateProjectFlow(steps) {
+      return validateEnvFlow(steps, false);
     }
 
     function saveEnv() {
       const d = state.draft;
-      const entries = entryNames(d), aliases = aliasNames(d);
       let ok = true;
       if (!d.name.trim()) { $('err-name').textContent = '环境名称必填'; ok = false; }
-      if (d.entryUrls.some(e => !e.name.trim() || !/^https?:\/\//.test(e.url.trim()))) { $('err-entries').textContent = '入口名称必填，URL 须以 http(s):// 开头'; ok = false; }
-      if (d.accounts.some(a => !a.alias.trim() || !a.username.trim() || (!a.passwordSet && !a.password))) { $('err-accounts').textContent = '用户名、别名必填；新账号密码必填'; ok = false; }
+      if (d.entryUrl.trim() && !/^https?:\/\//.test(d.entryUrl.trim())) { $('err-entries').textContent = '入口 URL 须以 http(s):// 开头'; ok = false; }
+      if (d.account && (!d.account.username.trim() || (!d.account.passwordSet && !d.account.password))) { $('err-accounts').textContent = '用户名必填；新账号密码必填'; ok = false; }
       if (d.presetMode === 'override') {
-        validateEnvFlow(d.initialActions, entries, aliases);
+        validateEnvFlow(d.initialActions, true);
         const bad = d.initialActions.filter(s => s.__error).length;
         if (bad) { $('err-flow').textContent = '有 ' + bad + ' 个步骤需要修正，请检查标红步骤。'; ok = false; }
         else $('err-flow').textContent = '';
@@ -1148,8 +1107,11 @@
       if (!ok) { toast('请先修正标红项'); render(); return; }
       if (state.demo === 'save-error') { toast('保存失败：1000011031 环境名称已存在（原型演示）'); return; }
       const clean = denormalizeSteps(d.initialActions).map(s => { const c=clone(s); delete c.__expanded; delete c.__error; return c; });
-      const final = { ...clone(d), initialActions: clean, updatedAt: nowText() };
-      delete final.accounts; final.accounts = (d.accounts||[]).map(a=>({ ...a, password: undefined }));
+      const account = d.account && d.account.username.trim()
+        ? { username: d.account.username.trim(), role: d.account.role || '', note: d.account.note || '', passwordSet: true }
+        : null;
+      d.account = account;
+      const final = { ...clone(d), account, initialActions: clean, updatedAt: nowText() };
       if (state.currentId) {
         const idx = state.envs.findIndex(e => e.id === state.currentId);
         final.id = state.currentId; state.envs[idx] = final;
@@ -1167,9 +1129,8 @@
     }
 
     function saveProjectPreset() {
-      const entries = projectEntryNames(), aliases = projectAliasNames();
       const steps = state.projectDraft || [];
-      validateProjectFlow(steps, entries, aliases);
+      validateProjectFlow(steps);
       if (steps.some(s=>s.__error)) { toast('请先修正标红步骤'); renderPreset(); return; }
       if (state.demo === 'save-error') { toast('保存失败：1000011033 预置动作结构不合法（原型演示）'); return; }
       state.projectSteps = denormalizeSteps(steps).map(s => { const c=clone(s); delete c.__expanded; delete c.__error; return c; });
@@ -1183,12 +1144,6 @@
       if (!confirmBox('确认将「' + env.name + '」设为默认？其他环境的默认标记将取消。')) return;
       state.envs.forEach(e => e.isDefault = e.id === id);
       persist(); toast('已设为默认'); renderList();
-    }
-    function testConnection(id) {
-      const env = state.envs.find(e => e.id === id); if (!env) return;
-      if (!env.entryUrls.length) { toast('请先配置入口 URL'); return; }
-      if (state.demo === 'test-connect-error') { toast('连接失败：' + env.entryUrls[0].url + ' 无法访问（原型演示）'); return; }
-      toast('连接成功：' + env.entryUrls.length + '/' + env.entryUrls.length + ' 个入口可访问（原型演示）');
     }
     function deleteEnv(id) {
       const env = state.envs.find(e => e.id === id); if (!env) return;
@@ -1209,12 +1164,9 @@
       $('btn-back-list-2').addEventListener('click', () => { if (state.projectDirty && !confirmBox('项目默认流程修改未保存，返回将丢弃。确认返回？')) return; routeToList(); });
       $('btn-save-env').addEventListener('click', saveEnv);
       $('btn-delete-env').addEventListener('click', () => deleteEnv(state.currentId));
-      $('btn-test-conn').addEventListener('click', () => testConnection(state.currentId));
-      $('btn-side-test').addEventListener('click', () => testConnection(state.currentId));
       $('btn-side-copy').addEventListener('click', () => routeToNew(state.currentId));
-      $('btn-add-entry').addEventListener('click', () => { state.draft.entryUrls.push({name:'',url:''}); markDirty(); renderDetail(); });
-      $('btn-add-account').addEventListener('click', () => { state.draft.accounts.push({username:'',alias:'',role:'',note:'',password:'',passwordSet:false}); markDirty(); renderDetail(); });
-      $('btn-test-conn').disabled = true;
+      $('btn-add-account').addEventListener('click', () => { state.draft.account = { username:'', role:'', note:'', password:'', passwordSet:false }; markDirty(); renderDetail(); });
+      $('btn-remove-account').addEventListener('click', () => { if (!confirmBox('清除当前环境的测试账号？')) return; state.draft.account = null; markDirty(); renderDetail(); });
       $('btn-add-env-step').addEventListener('click', () => {
         if (state.draft.initialActions.length >= 20) { toast('最多 20 步'); return; }
         const s = normalizeStep(blankStep($('env-add-step-type').value)); s.__expanded = true; state.draft.initialActions.push(s); markDirty(); renderDetail();
@@ -1247,6 +1199,10 @@
         $(id).addEventListener('input', e => { state.draft[key] = e.target.value; markDirty(); if (key==='name' && !state.wizard) $('detail-title').textContent = e.target.value || '环境详情'; });
       });
       $('f-default').addEventListener('change', e => { state.draft.isDefault = e.target.checked; markDirty(); $('default-hint').classList.toggle('hidden', !e.target.checked); });
+      $('f-entry-url').addEventListener('input', e => { state.draft.entryUrl = e.target.value; markDirty(); });
+      [['f-account-username','username'],['f-account-role','role'],['f-account-note','note'],['f-account-password','password']].forEach(([id,key]) => {
+        $(id).addEventListener('input', e => { if (!state.draft.account) return; state.draft.account[key] = e.target.value; markDirty(); });
+      });
       $('f-vw').addEventListener('input', e => { state.draft.execParams.viewport.width = Number(e.target.value)||1; markDirty(); });
       $('f-vh').addEventListener('input', e => { state.draft.execParams.viewport.height = Number(e.target.value)||1; markDirty(); });
       $('f-timeout').addEventListener('input', e => { state.draft.execParams.actionTimeoutMs = (Number(e.target.value)||1)*1000; markDirty(); });
