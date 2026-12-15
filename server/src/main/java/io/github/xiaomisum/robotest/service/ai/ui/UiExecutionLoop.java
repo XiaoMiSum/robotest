@@ -53,6 +53,10 @@ public class UiExecutionLoop {
     private static final int FAILED_SIGNATURES_KEPT = 8;
     /** 单次决策可用的观察字符预算；超出后停止列举元素，避免把弹窗关键控件切掉。 */
     private static final int OBSERVATION_BUDGET = 8000;
+    /** 永远保留的元素 role：可操作控件本身不带文本（图标按钮）时，role 是唯一线索。 */
+    private static final Set<String> ACTIONABLE_ROLES = Set.of("button", "link", "input", "textarea", "select",
+            "option", "checkbox", "radio", "switch", "tab", "menuitem", "combobox", "slider", "spinbutton",
+            "searchbox", "textbox", "file", "img", "dialog", "alertdialog");
     private static final int CONSECUTIVE_BLOCK_LIMIT = 3;
     private static final long MAX_BATCH_MILLIS = 4L * 60 * 60 * 1000;
     private static final Duration ACTION_WAIT = Duration.ofSeconds(30);
@@ -927,31 +931,56 @@ public class UiExecutionLoop {
             text.append("元素：无\n");
             return;
         }
-        List<String> interactive = new ArrayList<>();
-        List<String> textual = new ArrayList<>();
+        List<String> kept = new ArrayList<>();
+        int folded = 0;
+        // 目标由模型选，服务端只能给「候选目标 + 文本锚点」：没有文本、可访问名又不可操作的
+        // 结构包装（div / svg / path / header 等）永远不是可靠点击目标，只占上下文。
+        int dialogDepth = -1;
         for (Object element : elements) {
             if (!(element instanceof Map<?, ?> node)) {
                 continue;
+            }
+            int depth = intValue(node.get("depth"), 0);
+            String role = string(node, "role", "");
+            if ("dialog".equals(role) || "alertdialog".equals(role)) {
+                dialogDepth = depth;
+            } else if (dialogDepth >= 0 && depth <= dialogDepth) {
+                dialogDepth = -1;
             }
             String line = elementLine(node);
             if (line.isEmpty()) {
                 continue;
             }
-            if (Boolean.TRUE.equals(node.get("interactable"))) {
-                interactive.add(line);
+            // 弹窗内部一律保留：写操作高发区，且弹窗元素量有限，宁可多几行也不漏控件。
+            if (dialogDepth >= 0 || ACTIONABLE_ROLES.contains(role) || hasAccessibleName(node)) {
+                kept.add(line);
             } else {
-                textual.add(line);
+                folded++;
             }
         }
-        text.append("可交互元素（").append(interactive.size()).append("）：\n");
-        int written = appendLines(text, interactive, OBSERVATION_BUDGET);
-        int remainingInteractive = interactive.size() - written;
-        text.append("文本元素（").append(textual.size()).append("）：\n");
-        int writtenText = appendLines(text, textual, Math.max(OBSERVATION_BUDGET / 2, OBSERVATION_BUDGET - text.length()));
-        int remaining = remainingInteractive + (textual.size() - writtenText);
+        text.append("元素（共 ").append(elements.size()).append("，列出 ").append(kept.size())
+                .append("，折叠 ").append(folded).append(" 个无文本结构节点）：\n");
+        int written = appendLines(text, kept, OBSERVATION_BUDGET);
+        int remaining = kept.size() - written;
         if (remaining > 0) {
             // 截断必须显式告知模型，否则会把「没列出」当成「页面上没有」。
             text.append("…（还有 ").append(remaining).append(" 个元素未列出，改用 find_text 或更精确的 refHint 定位）\n");
+        }
+    }
+
+    private static boolean hasAccessibleName(Map<?, ?> node) {
+        return hasText(node.get("text")) || hasText(node.get("placeholder")) || hasText(node.get("name"));
+    }
+
+    private static boolean hasText(Object value) {
+        return value != null && !String.valueOf(value).isEmpty();
+    }
+
+    private static int intValue(Object value, int fallback) {
+        try {
+            return value == null ? fallback : Integer.parseInt(String.valueOf(value));
+        } catch (NumberFormatException e) {
+            return fallback;
         }
     }
 

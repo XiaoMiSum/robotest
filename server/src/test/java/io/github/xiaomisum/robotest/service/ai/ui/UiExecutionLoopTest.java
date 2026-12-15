@@ -313,12 +313,15 @@ class UiExecutionLoopTest {
     }
 
     @Test
-    void renderObservation_keepsDialogControlsAheadOfNoise() {
+    void renderObservation_keepsCandidatesAndFoldsStructuralNoise() {
         List<Map<String, Object>> elements = new ArrayList<>();
-        // 大量无语义布局节点排在前面：整段 JSON 按字符截断会把后面的弹窗控件切掉
+        // 大量无文本结构包装排在前面：整段 JSON 按字符截断会把后面的弹窗控件切掉
         for (int index = 0; index < 400; index++) {
             elements.add(Map.of("ref", "e" + index, "depth", 1, "role", "div", "text", ""));
         }
+        elements.add(Map.of("ref", "e800", "depth", 2, "role", "dialog", "text", "新建工作空间"));
+        // 弹窗内部即使没有文本也保留：写操作高发区，宁可多几行也不漏控件
+        elements.add(Map.of("ref", "e801", "depth", 3, "role", "div", "text", ""));
         elements.add(Map.of("ref", "e900", "depth", 2, "role", "input", "text", "",
                 "placeholder", "请输入工作空间名称", "interactable", true));
         elements.add(Map.of("ref", "e901", "depth", 2, "role", "button", "text", "确定", "interactable", true));
@@ -332,11 +335,12 @@ class UiExecutionLoopTest {
 
         String rendered = UiExecutionLoop.renderObservation(observation);
 
-        assertTrue(rendered.contains("标题=我的空间"), rendered);
-        assertTrue(rendered.contains("弹窗=新建工作空间 确定 取消"), rendered);
+        assertTrue(rendered.contains("元素（共 404，列出 4，折叠 400 个无文本结构节点）"), rendered);
         assertTrue(rendered.contains("placeholder=\"请输入工作空间名称\""), rendered);
         assertTrue(rendered.contains("e901 | button | depth=2 | text=\"确定\""), rendered);
-        assertTrue(rendered.length() < 9000, "观察文本需受预算约束：" + rendered.length());
+        assertTrue(rendered.contains("e801 | div | depth=3"), rendered);
+        assertFalse(rendered.contains("e399"), "无文本结构节点应被折叠");
+        assertTrue(rendered.length() < 2000, "观察文本需受预算约束：" + rendered.length());
         assertFalse(rendered.contains("evaluate 结果="));
         assertEquals("（无最新观察）", UiExecutionLoop.renderObservation(Map.of()));
     }
