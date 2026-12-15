@@ -1,5 +1,8 @@
 package io.github.xiaomisum.robotest.service.ai.config;
 
+import com.openai.errors.OpenAIIoException;
+import com.openai.errors.OpenAIRetryableException;
+import com.openai.errors.OpenAIServiceException;
 import io.github.xiaomisum.robotest.framework.common.ErrorCodeConstants;
 import io.github.xiaomisum.robotest.model.entity.ai.AiModelConfig;
 import io.github.xiaomisum.robotest.model.entity.ai.AiUsageLog;
@@ -30,13 +33,18 @@ import xyz.migoo.framework.common.exception.ServiceException;
 import xyz.migoo.framework.common.exception.ServiceExceptionUtil;
 import xyz.migoo.framework.common.util.JsonUtils;
 
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 
 /**
@@ -44,6 +52,8 @@ import java.util.function.Consumer;
  * 平台仅保留门面——按行配置解析、密钥解密、逐次用量记账与 1000018117 错误码映射。
  * 重试承接：客户端 maxRetries 取 task_max_retries（尝试总数 1 + N，与原自实现循环一致），
  * 429 / 5xx 指数退避、4xx 不重试；每次逻辑调用（成功与失败）记一条 ai_usage_log，延迟为端到端耗时。
+ * 框架重试只覆盖 HTTP 状态层，声明通道的流式订阅被护栏掐断 / 连接中断时由门面在逻辑调用层再重试一次，
+ * 用量仍按一次逻辑调用记账。
  * 模型服务不可用 / 超时 / 限流耗尽后抛 1000018117。
  */
 @Component
@@ -58,6 +68,12 @@ public class AiModelClient {
     private static final Duration IDLE_TIMEOUT = Duration.ofSeconds(30);
     /** 长流期间心跳刷新间隔：与 IDLE_TIMEOUT 对齐，防止心跳清扫误杀长流 */
     private static final Duration STREAM_HEARTBEAT_INTERVAL = Duration.ofSeconds(30);
+    /**
+     * 声明通道流式中断重试：框架重试只在 HTTP 状态层生效，订阅被护栏掐断或连接中断时不会重试，
+     * 单次抖动就会让整个批次按 1000018117 终止。delta 通道不重试——重放增量会污染助手正文。
+     */
+    private static final int DECLARATION_STREAM_ATTEMPTS = 2;
+    private static final Duration DECLARATION_STREAM_RETRY_BACKOFF = Duration.ofSeconds(1);
     /** 流式底层读取超时上限：远大于首 token 护栏，避免框架默认 60s 掐断长流；实际终止由 Reactor 护栏负责 */
     private static final Duration STREAM_UNDERLYING_TIMEOUT = Duration.ofHours(24);
     private static final int ERROR_MSG_MAX_LENGTH = 500;
@@ -156,7 +172,10 @@ public class AiModelClient {
         return chatWithToolDeclarations(request, declarations, priorTurns, true);
     }
 
-    /** 中性任务工具通道；仅 assistant=true 时将纯文本末跳归因 assistant_answer。 */
+    /**
+     * 中性任务工具通道；仅 assistant=true 时将纯文本末跳归因 assistant_answer。
+     * 流式中断（护栏超时 / 上游 5xx / 连接中断）重试一次：单次抖动不应让整批按 1000018117 终止。
+     */
     public AiChatReply chatWithToolDeclarations(AiChatRequest request, List<ToolDeclaration> declarations,
             List<Message> priorTurns, boolean assistant) {
         String apiKey = secretKey == null ? null
@@ -165,18 +184,30 @@ public class AiModelClient {
             throw ServiceExceptionUtil.get(ErrorCodeConstants.AI_MODEL_CALL_FAILED.code(), KEY_FAILURE_REASON);
         }
         long start = System.currentTimeMillis();
-        try {
-            ChatModel model = buildStreamChatModelWithDeclarations(request, apiKey, declarations);
-            AiChatReply reply = streamAndAggregate(model, buildPrompt(request, priorTurns), request.onTick());
-            writeUsage(request, System.currentTimeMillis() - start, true, reply.tokensIn(), reply.tokensOut(),
-                    null, assistant && reply.toolCalls().isEmpty() ? SCENE_ANSWER : request.promptScene());
-            return reply;
-        } catch (Exception e) {
-            logFailure(request.promptScene(), e);
-            int errorCode = ErrorCodeConstants.AI_MODEL_CALL_FAILED.code();
-            writeUsage(request, System.currentTimeMillis() - start, false, 0, 0, errorCode, request.promptScene());
-            throw toServiceException(e, errorCode);
+        Exception failure = null;
+        for (int attempt = 1; attempt <= DECLARATION_STREAM_ATTEMPTS; attempt++) {
+            try {
+                ChatModel model = buildStreamChatModelWithDeclarations(request, apiKey, declarations);
+                AiChatReply reply = streamAndAggregate(model, buildPrompt(request, priorTurns), request.onTick());
+                writeUsage(request, System.currentTimeMillis() - start, true, reply.tokensIn(), reply.tokensOut(),
+                        null, assistant && reply.toolCalls().isEmpty() ? SCENE_ANSWER : request.promptScene());
+                return reply;
+            } catch (Exception e) {
+                failure = e;
+                if (attempt >= DECLARATION_STREAM_ATTEMPTS || !isRetryableStreamFailure(e)) {
+                    break;
+                }
+                log.warn("[AI] 流式中断，重试一次 scene={} attempt={} type={} reason={}", request.promptScene(),
+                        attempt, e.getClass().getSimpleName(), AiFailureReason.of(e));
+                if (!awaitStreamRetryBackoff()) {
+                    break;
+                }
+            }
         }
+        logFailure(request.promptScene(), failure);
+        int errorCode = ErrorCodeConstants.AI_MODEL_CALL_FAILED.code();
+        writeUsage(request, System.currentTimeMillis() - start, false, 0, 0, errorCode, request.promptScene());
+        throw toServiceException(failure, errorCode);
     }
 
     /**
@@ -531,6 +562,37 @@ public class AiModelClient {
             return se;
         }
         return ServiceExceptionUtil.get(errorCode, AiFailureReason.of(e, ERROR_MSG_MAX_LENGTH));
+    }
+
+    /**
+     * 可重试的流式中断：护栏超时、连接中断与上游 5xx 属于瞬时抖动；
+     * 4xx / 密钥 / 解析错误重试只会重复失败，仍按一次调用直接终止。
+     */
+    static boolean isRetryableStreamFailure(Throwable error) {
+        Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Throwable cursor = error; cursor != null && visited.add(cursor); cursor = cursor.getCause()) {
+            if (cursor instanceof TimeoutException || cursor instanceof IOException) {
+                return true;
+            }
+            if (cursor instanceof OpenAIIoException || cursor instanceof OpenAIRetryableException) {
+                return true;
+            }
+            if (cursor instanceof OpenAIServiceException service && service.statusCode() >= 500) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 重试前短暂退避；线程被中断（任务取消 / 终止）时返回 false，不再发起第二次订阅 */
+    private static boolean awaitStreamRetryBackoff() {
+        try {
+            Thread.sleep(DECLARATION_STREAM_RETRY_BACKOFF.toMillis());
+            return true;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
     }
 
     /** 失败日志只记录异常类型与脱敏原因，不打印原始异常对象（详设总册 4.5） */

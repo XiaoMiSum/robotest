@@ -33,6 +33,7 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import xyz.migoo.framework.common.exception.ServiceException;
 
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -40,6 +41,8 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -52,6 +55,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -510,6 +514,70 @@ class AiModelClientTest {
         assertNotNull(reply.rawResponse());
         assertEquals("STOP", reply.rawResponse().finishReason());
         assertEquals("任务结果", reply.rawResponse().content());
+    }
+
+    @Test
+    void chatWithToolDeclarations_streamTimeout_retriesOnceAndWritesSingleSuccessUsage() {
+        AiModelClient spy = Mockito.spy(client);
+        doReturn(chatModel).when(spy).buildStreamChatModelWithDeclarations(any(), any(), any());
+        when(chatModel.stream(any(Prompt.class)))
+                .thenReturn(Flux.error(new TimeoutException("Did not observe any item")))
+                .thenReturn(Flux.just(chunk("重试成功")));
+
+        AiChatReply reply = spy.chatWithToolDeclarations(request(), List.of(), List.of(), false);
+
+        assertEquals("重试成功", reply.content());
+        // 一次逻辑调用两次订阅：用量仍只记一条成功明细
+        verify(chatModel, times(2)).stream(any(Prompt.class));
+        ArgumentCaptor<AiUsageLog> captor = ArgumentCaptor.forClass(AiUsageLog.class);
+        verify(usageLogMapper).insert(captor.capture());
+        assertEquals("success", captor.getValue().getStatus());
+        assertEquals(600, captor.getValue().getPromptTokens().intValue());
+        assertEquals("test", captor.getValue().getPromptScene());
+    }
+
+    @Test
+    void chatWithToolDeclarations_streamRetryExhausted_maps18117AfterTwoAttempts() {
+        AiModelClient spy = Mockito.spy(client);
+        doReturn(chatModel).when(spy).buildStreamChatModelWithDeclarations(any(), any(), any());
+        when(chatModel.stream(any(Prompt.class)))
+                .thenReturn(Flux.error(new TimeoutException("first")))
+                .thenReturn(Flux.error(new TimeoutException("second")));
+
+        ServiceException e = assertThrows(ServiceException.class,
+                () -> spy.chatWithToolDeclarations(request(), List.of(), List.of(), false));
+
+        assertEquals(ErrorCodeConstants.AI_MODEL_CALL_FAILED.code(), e.getCode());
+        verify(chatModel, times(2)).stream(any(Prompt.class));
+        ArgumentCaptor<AiUsageLog> captor = ArgumentCaptor.forClass(AiUsageLog.class);
+        verify(usageLogMapper).insert(captor.capture());
+        assertEquals("failed", captor.getValue().getStatus());
+        assertEquals(ErrorCodeConstants.AI_MODEL_CALL_FAILED.code(), captor.getValue().getErrorCode());
+    }
+
+    @Test
+    void chatWithToolDeclarations_nonTransientFailure_doesNotRetry() {
+        AiModelClient spy = Mockito.spy(client);
+        doReturn(chatModel).when(spy).buildStreamChatModelWithDeclarations(any(), any(), any());
+        when(chatModel.stream(any(Prompt.class))).thenReturn(Flux.error(new IllegalArgumentException("bad params")));
+
+        assertThrows(ServiceException.class,
+                () -> spy.chatWithToolDeclarations(request(), List.of(), List.of(), false));
+
+        // 参数 / 密钥类错误重试只会重复失败
+        verify(chatModel, times(1)).stream(any(Prompt.class));
+    }
+
+    @Test
+    void isRetryableStreamFailure_classifiesTransientAndPermanent() {
+        assertTrue(AiModelClient.isRetryableStreamFailure(new TimeoutException("stalled")));
+        assertTrue(AiModelClient.isRetryableStreamFailure(new IOException("connection reset")));
+        assertTrue(AiModelClient.isRetryableStreamFailure(
+                new CompletionException(new IOException("流被对端关闭"))));
+        assertFalse(AiModelClient.isRetryableStreamFailure(new IllegalArgumentException("bad params")));
+        assertFalse(AiModelClient.isRetryableStreamFailure(new RuntimeException("boom")));
+        assertFalse(AiModelClient.isRetryableStreamFailure(
+                new CompletionException(new IllegalArgumentException("bad params"))));
     }
 
     @Test
