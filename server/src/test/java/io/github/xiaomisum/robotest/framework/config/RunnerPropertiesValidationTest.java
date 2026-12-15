@@ -35,4 +35,22 @@ class RunnerPropertiesValidationTest {
         assertFalse(properties.isOriginAllowed("https://evil.example.com"));
         assertTrue(properties.isOriginAllowed(null), "非浏览器客户端可缺失 Origin");
     }
+
+    @Test
+    void defaultFrameBytes_coverObservationSnapshot() {
+        RunnerProperties properties = new RunnerProperties();
+        properties.validate();
+        assertTrue(properties.getMaxFrameBytes() >= 2 * 128 * 1024,
+                "单帧上限须为观察快照 128KB 留出余量，容器默认 8KB 会以 1009 断连");
+    }
+
+    @Test
+    void frameBytes_outOfRange_isRejected() {
+        RunnerProperties properties = new RunnerProperties();
+        properties.setMaxFrameBytes(8 * 1024);
+        assertThrows(IllegalArgumentException.class, properties::validate);
+
+        properties.setMaxFrameBytes(16 * 1024 * 1024);
+        assertThrows(IllegalArgumentException.class, properties::validate);
+    }
 }

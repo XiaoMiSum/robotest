@@ -14,6 +14,10 @@ import java.util.List;
 @ConfigurationProperties(prefix = "robotest.runner")
 public class RunnerProperties {
 
+    /** 观察快照上限 128KB（Runner 详设 4.3），单帧上限低于两倍即无余量，批次中途会以 1009 断连 */
+    private static final int MIN_FRAME_BYTES = 256 * 1024;
+    private static final int MAX_FRAME_BYTES = 8 * 1024 * 1024;
+
     /** WSS 握手层精确 Origin 白名单；空表示不校验（非浏览器客户端） */
     private List<String> allowedOrigins = new ArrayList<>();
 
@@ -28,6 +32,9 @@ public class RunnerProperties {
 
     /** V1 单节点保护；显式声明多节点时启动失败 */
     private boolean multiNode = false;
+
+    /** 通道单帧（UTF-8 文本）上限：须容纳 observe.result 的元素快照（Runner 侧 128KB），不然容器以 1009 断连 */
+    private int maxFrameBytes = 512 * 1024;
 
     public String[] allowedOriginsArray() {
         return allowedOrigins.toArray(String[]::new);
@@ -48,6 +55,10 @@ public class RunnerProperties {
     public void validate() {
         if (multiNode) {
             throw new IllegalStateException("Runner V1 requires single-node deployment; set robotest.runner.multi-node=false");
+        }
+        if (maxFrameBytes < MIN_FRAME_BYTES || maxFrameBytes > MAX_FRAME_BYTES) {
+            throw new IllegalArgumentException("Runner max-frame-bytes must stay within [%d, %d]"
+                    .formatted(MIN_FRAME_BYTES, MAX_FRAME_BYTES));
         }
         for (String origin : allowedOrigins) {
             if (origin == null || origin.isBlank() || "*".equals(origin)

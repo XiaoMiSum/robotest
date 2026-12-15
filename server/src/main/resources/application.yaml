@@ -109,6 +109,8 @@ robotest:
     sweep-interval-ms: ${RUNNER_SWEEP_INTERVAL_MS:15000}
     # V1 单节点保护；显式声明多节点时启动失败
     multi-node: ${RUNNER_MULTI_NODE:false}
+    # 通道单帧上限（字节）：须容纳 observe.result 的元素快照（Runner 侧 128KB），否则容器以 1009 断连
+    max-frame-bytes: ${RUNNER_MAX_FRAME_BYTES:524288}
     # 当前支持的协议版本
 #################### 框架相关配置 ####################
 
