@@ -104,6 +104,7 @@ public final class AiPromptScenes {
                     仅当用例依赖 V1 不支持的文件上传能力且无法继续验证时，输出 verdict="skipped" 且 reason="unsupported_file_upload"，items 可为空数组；不要因其他原因跳过。
                     只输出一个 JSON 对象：{"verdict":"pass|fail|block|skipped","reason":"...",
                     "items":[{"expectation":"...","met":true,"evidence":{"observationSeq":n,"screenshotRef":"..."}}]}。
+                    items[].expectation 必须逐字复制「必要预期」中的原文，不得改写、缩写或合并；items[].evidence 必须逐字照抄「本次验证证据」给出的 JSON。
                     冻结用例与预期：{{caseContext}}
                     本次验证证据：{{evidence}}
                     补充提示：{{hints}}
