@@ -245,11 +245,14 @@ export class BrowserActionExecutor implements ActionExecutor {
   /**
    * 定位即等待：被测页面渲染晚于 domcontentloaded 是常态，立即 count() 会把刚打开的页面误判为 not_found。
    * 等待窗口取 actionTimeout，仍是「窗口耗尽即 not_found」，与详设 9-runner 4.2 的机械等待一致。
+   * 只认可见命中（详设 4.6「可见文本精确匹配」）：已关闭弹窗的残留按钮命中后点击会一直等到超时，
+   * 而 `not_found` 才是让服务端重观察的正确信号。
    */
   private async awaitSingle(page: Page, locator: Locator): Promise<Locator | null> {
+    const visible = locator.filter({ visible: true });
     const deadline = Date.now() + this.actionTimeoutMs;
     for (;;) {
-      if ((await locator.count()) === 1) return locator.first();
+      if ((await visible.count()) === 1) return visible.first();
       if (Date.now() >= deadline) return null;
       await page.waitForTimeout(100);
     }
@@ -257,9 +260,10 @@ export class BrowserActionExecutor implements ActionExecutor {
 
   /** 文本确认同样走等待窗口：路由跳转或异步渲染后文本晚出现是常态。 */
   private async awaitAny(page: Page, locator: Locator): Promise<boolean> {
+    const visible = locator.filter({ visible: true });
     const deadline = Date.now() + this.actionTimeoutMs;
     for (;;) {
-      if ((await locator.count()) > 0) return true;
+      if ((await visible.count()) > 0) return true;
       if (Date.now() >= deadline) return false;
       await page.waitForTimeout(100);
     }
@@ -325,9 +329,10 @@ export class BrowserActionExecutor implements ActionExecutor {
             ...(input === null ? {} : { inputType: input.type }),
           };
         });
-        const toasts = Array.from(document.querySelectorAll('[role="alert"], .toast')).map((node) =>
+        const toasts = Array.from(document.querySelectorAll('[role="alert"], .toast')).filter(visible).map((node) =>
           (node.textContent ?? '').trim().slice(0, 200)).filter((text) => text.length > 0);
-        const dialogs = Array.from(document.querySelectorAll('[role="dialog"]')).map((node) =>
+        // 弹窗关闭后 Element Plus 仍把节点留在 DOM，不过滤就会把已关闭弹窗当成本次界面，模型会一直点不存在的按钮
+        const dialogs = Array.from(document.querySelectorAll('[role="dialog"]')).filter(visible).map((node) =>
           (node.textContent ?? '').trim().slice(0, 200)).filter((text) => text.length > 0);
         return {
           frameId: '',

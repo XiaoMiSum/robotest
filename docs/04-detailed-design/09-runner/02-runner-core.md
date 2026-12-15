@@ -238,7 +238,7 @@ Content-Type: application/json
 
 1. **采集**：CDP 直采 DOM 快照 + 无障碍树 + JS 求值结果；逐 frame 采集后按 frame 树序合并，跨域 frame 同样纳入（iframe 拼接，概设 4.4）；同时采集标签页列表（`handle` / `url` / `title` / `active`）。
 2. **裁剪**：剔除 `script`/`style`/`hidden`；**遮挡过滤**（被上层完全遮挡、点不到的元素不进快照）；属性白名单仅保留可访问名 / role / placeholder / value 等少量字段，不做全量属性 dump；**密码类字段的 `value` 一律剔除**，其余输入值按字段类型脱敏。
-3. **语义摘要**：标题、URL、页面类型、toast、原生/自定义弹窗——Runner 侧规则提取（不走模型）。
+3. **语义摘要**：标题、URL、页面类型、toast、原生/自定义弹窗——Runner 侧规则提取（不走模型），且**与元素同规则只取可见节点**：已关闭但仍残留在 DOM 的弹窗 / toast 节点不得进入摘要。
 4. **ref 分配**：交互元素分配临时引用 `eN`；**页面未变 ref 保持有效，真实 DOM 变化（子树增删改）即整体重建映射并标 stale**，服务端收到 `stale=true` 后组织重观察。
 5. **截断**：元素数 >1000 或体积 >128KB 时按可见区域截断，`truncated=true`，截断规则文本由服务端注入提示词。
 6. **截图**：验证阶段由 `observe(reason=verify)` 触发，另支持 `grounded` 模式（ref 画框标注后上传）；截图按 1280px 长边、300KB 上限压缩后经文件域直传（申请上传意向 → presigned PUT → 确认）上传，回传文件资源 UUID 作为 `screenshotRef`。
@@ -353,3 +353,4 @@ Content-Type: application/json
 | V1.0 | 2026-12-08 | 截图上传改 presigned 直连：固定为「申请上传意向 → PUT 对象存储 → 确认完成」三段，失败尽力 abort；`screenshotRef` 仍为文件资源 UUID（1.2、2、3.3、4.1、4.3、4.7、5） |
 | V1.0 | 2026-12-15 | 定位解析改为等待窗口内轮询（窗口耗尽才 `not_found`），`press` 明确可只带键名作用于当前焦点，`find_text` 兼容 `anchor` 并等待文本出现（4.1、4.2、4.6） |
 | V1.0 | 2026-12-15 | 明确通道单帧上限由服务端配置并须明显大于观察快照上限，避免容器 1009 断连连带释放批次租约（3.1）。 |
+| V1.0 | 2026-12-15 | 语义摘要的 toast / 弹窗与元素同规则只取可见节点，文本与 placeholder 定位只认可见命中，隐藏残留命中回 `not_found`（4.3、4.6）。 |

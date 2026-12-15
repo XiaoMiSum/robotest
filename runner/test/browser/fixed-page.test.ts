@@ -239,6 +239,68 @@ describe('本地固定契约页浏览器用例', () => {
       await executor.end();
     }
   });
+
+  it('语义摘要只取可见弹窗：关闭后残留在 DOM 的弹窗不再上报', async () => {
+    if (fixture === undefined || browser === undefined) throw new Error('fixture 未就绪');
+    const config = browserConfig(1_000);
+    const executor = new BrowserActionExecutor(browser);
+    await executor.begin(config);
+    try {
+      const navigated = await executor.execute('navigate', { url: fixture.url }, config);
+      assert.equal(navigated.ok, true);
+      const page = browser.contexts().at(-1)?.pages()[0];
+      assert.ok(page !== undefined);
+
+      // Element Plus 关闭对话框后节点仍在 DOM（display:none）；上报它会让模型反复点已消失的「确定」
+      await page.evaluate(() => {
+        const closed = document.createElement('div');
+        closed.setAttribute('role', 'dialog');
+        closed.style.display = 'none';
+        closed.textContent = '已关闭的弹窗 取消 确定';
+        document.body.append(closed);
+      });
+      const closedShot = await executor.observe('manual', config);
+      assert.equal(closedShot.observation.semantic.dialogs.some((text) => text.includes('已关闭的弹窗')), false);
+
+      await page.evaluate(() => {
+        const open = document.createElement('div');
+        open.setAttribute('role', 'dialog');
+        open.textContent = '仍然打开的弹窗 取消 确定';
+        document.body.append(open);
+      });
+      const openShot = await executor.observe('manual', config);
+      assert.equal(openShot.observation.semantic.dialogs.some((text) => text.includes('仍然打开的弹窗')), true);
+    } finally {
+      await executor.end();
+    }
+  });
+
+  it('文本定位忽略隐藏残留按钮：回 not_found 而不是点击超时', async () => {
+    if (fixture === undefined || browser === undefined) throw new Error('fixture 未就绪');
+    const config = browserConfig(400);
+    const executor = new BrowserActionExecutor(browser);
+    await executor.begin(config);
+    try {
+      const navigated = await executor.execute('navigate', { url: fixture.url }, config);
+      assert.equal(navigated.ok, true);
+      const page = browser.contexts().at(-1)?.pages()[0];
+      assert.ok(page !== undefined);
+      await page.evaluate(() => {
+        const hidden = document.createElement('button');
+        hidden.textContent = '确定';
+        hidden.style.display = 'none';
+        document.body.append(hidden);
+      });
+
+      const started = Date.now();
+      const clicked = await executor.execute('click', { refHint: { text: '确定' } }, config);
+      assert.equal(clicked.ok, false);
+      assert.equal(clicked.reasonCode, 'not_found');
+      assert.ok(Date.now() - started < 3_000, '隐藏命中应在定位窗口内判 not_found，不进入点击可见性等待');
+    } finally {
+      await executor.end();
+    }
+  });
 });
 
 function browserConfig(actionTimeout: number): ResolvedSessionStart {
