@@ -51,6 +51,8 @@ public class UiExecutionLoop {
     private static final int RECENT_ACTIONS = 8;
     /** 原样重复失败按「动作 + 参数」签名统计，只保留最近若干个签名，避免无界增长。 */
     private static final int FAILED_SIGNATURES_KEPT = 8;
+    /** 单次决策可用的观察字符预算；超出后停止列举元素，避免把弹窗关键控件切掉。 */
+    private static final int OBSERVATION_BUDGET = 8000;
     private static final int CONSECUTIVE_BLOCK_LIMIT = 3;
     private static final long MAX_BATCH_MILLIS = 4L * 60 * 60 * 1000;
     private static final Duration ACTION_WAIT = Duration.ofSeconds(30);
@@ -892,16 +894,108 @@ public class UiExecutionLoop {
                         toasts.stream().map(String::valueOf).toList()));
     }
 
-    private static String renderObservation(Map<String, Object> observation) {
+    /**
+     * 观察按「标题 / 语义 / 元素」压缩成行文本：整段 JSON 在真实页面上超过 1 万字符，
+     * 按字符首段截断会把弹窗输入框与按钮切掉，模型只能靠猜 placeholder（实测猜错即 not_found）。
+     * 因此只保留可交互元素与带文本元素，并优先列可交互元素，保证关键定位信息不会被截断。
+     */
+    static String renderObservation(Map<String, Object> observation) {
         if (observation == null || observation.isEmpty()) {
             return "（无最新观察）";
         }
-        String json = JsonUtils.toJsonString(observation);
-        if (json.length() <= 4000) {
-            return json;
+        StringBuilder text = new StringBuilder();
+        text.append("标题=").append(string(observation, "title", ""))
+                .append("；地址=").append(string(observation, "url", ""))
+                .append("；框架=").append(string(observation, "frameId", "main"))
+                .append("；元素已截断=").append(Boolean.TRUE.equals(observation.get("truncated")) ? "是" : "否")
+                .append('\n');
+        if (observation.get("semantic") instanceof Map<?, ?> semantic) {
+            text.append("弹窗=").append(joinValues(semantic.get("dialogs")))
+                    .append("；提示条=").append(joinValues(semantic.get("toasts")));
+            Object evaluateResult = semantic.get("evaluateResult");
+            if (evaluateResult != null) {
+                text.append("；evaluate 结果=").append(clip(String.valueOf(evaluateResult), 300));
+            }
+            text.append('\n');
         }
-        // 截断必须显式告知模型，避免把省略号当作页面真实内容参与判定。
-        return json.substring(0, 4000) + "…（观察已截断，仅展示前 4000 字符，必要时重新观察或缩小范围）";
+        appendElements(text, observation.get("elements"));
+        return text.toString();
+    }
+
+    private static void appendElements(StringBuilder text, Object raw) {
+        if (!(raw instanceof List<?> elements) || elements.isEmpty()) {
+            text.append("元素：无\n");
+            return;
+        }
+        List<String> interactive = new ArrayList<>();
+        List<String> textual = new ArrayList<>();
+        for (Object element : elements) {
+            if (!(element instanceof Map<?, ?> node)) {
+                continue;
+            }
+            String line = elementLine(node);
+            if (line.isEmpty()) {
+                continue;
+            }
+            if (Boolean.TRUE.equals(node.get("interactable"))) {
+                interactive.add(line);
+            } else {
+                textual.add(line);
+            }
+        }
+        text.append("可交互元素（").append(interactive.size()).append("）：\n");
+        int written = appendLines(text, interactive, OBSERVATION_BUDGET);
+        int remainingInteractive = interactive.size() - written;
+        text.append("文本元素（").append(textual.size()).append("）：\n");
+        int writtenText = appendLines(text, textual, Math.max(OBSERVATION_BUDGET / 2, OBSERVATION_BUDGET - text.length()));
+        int remaining = remainingInteractive + (textual.size() - writtenText);
+        if (remaining > 0) {
+            // 截断必须显式告知模型，否则会把「没列出」当成「页面上没有」。
+            text.append("…（还有 ").append(remaining).append(" 个元素未列出，改用 find_text 或更精确的 refHint 定位）\n");
+        }
+    }
+
+    private static int appendLines(StringBuilder text, List<String> lines, int budget) {
+        int written = 0;
+        for (String line : lines) {
+            if (text.length() + line.length() > budget) {
+                break;
+            }
+            text.append(line).append('\n');
+            written++;
+        }
+        return written;
+    }
+
+    private static String elementLine(Map<?, ?> node) {
+        String ref = string(node, "ref", "");
+        if (ref.isEmpty()) {
+            return "";
+        }
+        StringBuilder line = new StringBuilder(ref).append(" | ").append(string(node, "role", ""))
+                .append(" | depth=").append(string(node, "depth", "0"));
+        appendField(line, "text", node.get("text"));
+        appendField(line, "placeholder", node.get("placeholder"));
+        appendField(line, "name", node.get("name"));
+        return line.toString();
+    }
+
+    private static void appendField(StringBuilder line, String name, Object value) {
+        if (value == null) {
+            return;
+        }
+        String text = String.valueOf(value);
+        if (text.isEmpty()) {
+            return;
+        }
+        line.append(" | ").append(name).append("=\"").append(clip(text, 120)).append('"');
+    }
+
+    private static String joinValues(Object raw) {
+        if (!(raw instanceof List<?> values) || values.isEmpty()) {
+            return "无";
+        }
+        return String.join(" | ", values.stream().map(String::valueOf).toList());
     }
 
     private static String string(Map<?, ?> source, String key, String fallback) {

@@ -27,12 +27,14 @@ import org.mockito.quality.Strictness;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -308,6 +310,35 @@ class UiExecutionLoopTest {
     private static UiStepDecisionClient.Call call(String content) {
         return new UiStepDecisionClient.Call(content, Map.of("promptScene", "test"),
                 Map.of("content", content));
+    }
+
+    @Test
+    void renderObservation_keepsDialogControlsAheadOfNoise() {
+        List<Map<String, Object>> elements = new ArrayList<>();
+        // 大量无语义布局节点排在前面：整段 JSON 按字符截断会把后面的弹窗控件切掉
+        for (int index = 0; index < 400; index++) {
+            elements.add(Map.of("ref", "e" + index, "depth", 1, "role", "div", "text", ""));
+        }
+        elements.add(Map.of("ref", "e900", "depth", 2, "role", "input", "text", "",
+                "placeholder", "请输入工作空间名称", "interactable", true));
+        elements.add(Map.of("ref", "e901", "depth", 2, "role", "button", "text", "确定", "interactable", true));
+        Map<String, Object> observation = new LinkedHashMap<>();
+        observation.put("title", "我的空间");
+        observation.put("url", "http://localhost:5173/workspaces");
+        observation.put("frameId", "main");
+        observation.put("truncated", false);
+        observation.put("semantic", Map.of("dialogs", List.of("新建工作空间 确定 取消"), "toasts", List.of()));
+        observation.put("elements", elements);
+
+        String rendered = UiExecutionLoop.renderObservation(observation);
+
+        assertTrue(rendered.contains("标题=我的空间"), rendered);
+        assertTrue(rendered.contains("弹窗=新建工作空间 确定 取消"), rendered);
+        assertTrue(rendered.contains("placeholder=\"请输入工作空间名称\""), rendered);
+        assertTrue(rendered.contains("e901 | button | depth=2 | text=\"确定\""), rendered);
+        assertTrue(rendered.length() < 9000, "观察文本需受预算约束：" + rendered.length());
+        assertFalse(rendered.contains("evaluate 结果="));
+        assertEquals("（无最新观察）", UiExecutionLoop.renderObservation(Map.of()));
     }
 
     private static Map<String, Object> input(UUID planId, UUID environmentId, List<Object> cases) {
