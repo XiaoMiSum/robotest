@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
@@ -106,7 +107,9 @@ class UiExecutionLoopTest {
         when(decisions.call(eq(task), eq(execution), eq(model), eq(UiStepDecisionClient.VERDICT_SCENE),
                 argThat(variables -> variables.get("evidence") != null
                         && variables.get("evidence").contains("观察序号：1")
-                        && variables.get("evidence").contains("b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3")),
+                        && variables.get("evidence").contains("b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3")
+                        && variables.get("evidence").contains("界面状态：")
+                        && variables.get("evidence").contains("打开弹窗=无")),
                 anyString(), isNull(), isNull(), any(ExecutionControl.class)))
                 .thenReturn("""
                         {"verdict":"pass","items":[{"expectation":"提示已发送","met":true,
@@ -223,6 +226,27 @@ class UiExecutionLoopTest {
                             && "action".equals(item.get("phase"));
                 }));
         verify(sessions).end(task.getId(), "aborted");
+    }
+
+    @Test
+    void observationStateText_reportsDialogsAndToastsFromSemanticOnly() {
+        Map<String, Object> closed = new LinkedHashMap<>();
+        closed.put("title", "我的空间");
+        closed.put("url", "http://localhost:5173/workspaces");
+        closed.put("semantic", Map.of("dialogs", List.of(), "toasts", List.of()));
+
+        // 页面上的「新建…」入口不是弹窗：状态摘要只看 semantic.dialogs
+        assertEquals("界面状态：标题=我的空间；地址=http://localhost:5173/workspaces；打开弹窗=无；提示条=无",
+                UiExecutionLoop.observationStateText(closed));
+
+        Map<String, Object> open = new LinkedHashMap<>();
+        open.put("title", "列表");
+        open.put("semantic", Map.of("dialogs", List.of("新建 确定 取消"), "toasts", List.of("保存成功")));
+        assertEquals("界面状态：标题=列表；地址=；打开弹窗=1 个；提示条=保存成功",
+                UiExecutionLoop.observationStateText(open));
+
+        assertEquals("界面状态：无观察", UiExecutionLoop.observationStateText(Map.of()));
+        assertEquals("界面状态：无观察", UiExecutionLoop.observationStateText(null));
     }
 
     private static Map<String, Object> input(UUID planId, UUID environmentId, List<Object> cases) {

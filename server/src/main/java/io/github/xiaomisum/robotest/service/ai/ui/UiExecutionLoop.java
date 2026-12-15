@@ -332,6 +332,7 @@ public class UiExecutionLoop {
         UiVerdictValidator.CaseScope scope = new UiVerdictValidator.CaseScope(execution.getId(), nodeId);
         String evidenceText = "观察序号：" + (observationSeq == null ? 0 : observationSeq)
                 + "；截图：" + (observe.screenshotRef() == null ? "无" : observe.screenshotRef())
+                + "；" + observationStateText(observe.observation())
                 + "；观察：" + renderObservation(observe.observation());
         String previous = null;
         UiVerdictValidator.ModelVerdict parsed = null;
@@ -754,6 +755,25 @@ public class UiExecutionLoop {
             hints.add("动作 " + repeatedAction + " 连续 3 次失败，请改用不同定位方式或换一种策略。");
         }
         return String.join("\n", hints);
+    }
+
+    /**
+     * 判定证据前置的确定性界面状态：弹窗是否存在只取 semantic.dialogs，
+     * 页面上的「新建…」入口文案不代表弹窗未关闭——模型把入口误读成弹窗会判出假反证。
+     */
+    static String observationStateText(Map<String, Object> observation) {
+        if (observation == null || observation.isEmpty()) {
+            return "界面状态：无观察";
+        }
+        Object semanticRaw = observation.get("semantic");
+        Map<?, ?> semantic = semanticRaw instanceof Map<?, ?> map ? map : Map.of();
+        List<?> dialogs = semantic.get("dialogs") instanceof List<?> list ? list : List.of();
+        List<?> toasts = semantic.get("toasts") instanceof List<?> list ? list : List.of();
+        return "界面状态：标题=" + string(observation, "title", "")
+                + "；地址=" + string(observation, "url", "")
+                + "；打开弹窗=" + (dialogs.isEmpty() ? "无" : dialogs.size() + " 个")
+                + "；提示条=" + (toasts.isEmpty() ? "无" : String.join(" | ",
+                        toasts.stream().map(String::valueOf).toList()));
     }
 
     private static String renderObservation(Map<String, Object> observation) {
