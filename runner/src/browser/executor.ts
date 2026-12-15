@@ -48,6 +48,7 @@ export class BrowserActionExecutor implements ActionExecutor {
   private readonly tabHandles = new Map<string, Page>();
   private dialog: Dialog | null = null;
   private revision = '';
+  private actionTimeoutMs = 0;
 
   constructor(
     private readonly browser: import('playwright').Browser,
@@ -63,6 +64,7 @@ export class BrowserActionExecutor implements ActionExecutor {
       acceptDownloads: false,
     });
     context.setDefaultTimeout(config.execParams.actionTimeout);
+    this.actionTimeoutMs = config.execParams.actionTimeout;
     const page = await context.newPage();
     page.on('dialog', (dialog) => { this.dialog = dialog; });
     this.context = context;
@@ -128,9 +130,15 @@ export class BrowserActionExecutor implements ActionExecutor {
           return await this.success(before);
         }
         case 'press': {
+          const key = params.key ?? '';
+          // 无定位提示时作用于当前焦点：详设只要求按键，服务端预置与实际下发都不带 refHint（4.1、4.6）
+          if (params.ref === undefined && params.refHint === undefined) {
+            await page.keyboard.press(key);
+            return await this.success(before);
+          }
           const target = await this.locate(params);
           if (target === null) return this.failure('not_found', before);
-          await target.press(params.key ?? '');
+          await target.press(key);
           return await this.success(before);
         }
         case 'select': {
@@ -217,24 +225,33 @@ export class BrowserActionExecutor implements ActionExecutor {
     if (params.ref !== undefined) {
       const frame = this.refFrames.get(params.ref);
       if (frame === undefined) return null;
-      const locator = frame.locator(`[${REF_ATTRIBUTE}="${params.ref}"]`);
-      return (await locator.count()) === 1 ? locator.first() : null;
+      return await this.awaitSingle(page, frame.locator(`[${REF_ATTRIBUTE}="${params.ref}"]`));
     }
     const hint = params.refHint;
     if (hint?.text !== undefined && hint.text.length > 0) {
-      const locator = page.getByText(hint.text, { exact: true });
-      return (await locator.count()) === 1 ? locator.first() : null;
+      return await this.awaitSingle(page, page.getByText(hint.text, { exact: true }));
     }
     if (hint?.placeholder !== undefined && hint.placeholder.length > 0) {
-      const locator = page.getByPlaceholder(hint.placeholder);
-      return (await locator.count()) === 1 ? locator.first() : null;
+      return await this.awaitSingle(page, page.getByPlaceholder(hint.placeholder));
     }
     const selector = selectorOf(hint);
     if (selector !== null) {
-      const locator = page.locator(selector);
-      return (await locator.count()) === 1 ? locator.first() : null;
+      return await this.awaitSingle(page, page.locator(selector));
     }
     return null;
+  }
+
+  /**
+   * 定位即等待：被测页面渲染晚于 domcontentloaded 是常态，立即 count() 会把刚打开的页面误判为 not_found。
+   * 等待窗口取 actionTimeout，仍是「窗口耗尽即 not_found」，与详设 9-runner 4.2 的机械等待一致。
+   */
+  private async awaitSingle(page: Page, locator: Locator): Promise<Locator | null> {
+    const deadline = Date.now() + this.actionTimeoutMs;
+    for (;;) {
+      if ((await locator.count()) === 1) return locator.first();
+      if (Date.now() >= deadline) return null;
+      await page.waitForTimeout(100);
+    }
   }
 
   private async capture(overrides: { semantic?: Record<string, unknown> } = {}): Promise<{

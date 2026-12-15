@@ -215,7 +215,7 @@ Content-Type: application/json
 | `back` / `switch_tab` / `close_tab` | 浏览器历史 / 标签切换与关闭 | 标签数为 1 时 `close_tab` 回失败（不崩会话）；`switch_tab` 以 `handle` 定位 |
 | `click` | 按 ref 点击（先机械等待可点） | ref stale → `not_found` |
 | `fill` | 按 ref 填充；**参数中密码位置为占位符，Runner 用内存凭据映射本地替换后注入**，回传与留痕均为占位符原文 | 替换后明文不回传、不落日志 |
-| `press` | 按键（Enter/Tab/Esc…） | 键名白名单 |
+| `press` | 按键（Enter/Tab/Esc…）；不带定位提示时作用于当前焦点 | 键名白名单 |
 | `select` | 按 ref 下拉选择 | 选项不存在 → `not_found` |
 | `hover` / `scroll` | 悬停 / 滚动（方向或锚点） | — |
 | `find_text` | 滚动定位文本，回"找到与否 + 位置观察" | — |
@@ -230,6 +230,7 @@ Content-Type: application/json
 ### 4.2 机械等待层（三层重试的第一层）
 
 * 采用 Playwright 内建 actionability 等待（元素渲染、可点击窗口、导航稳定），等待窗口取 `execParams.actionTimeout`（默认 10s）。
+* **定位即等待**：`ref` / `ref_hint` 解析在窗口内轮询元素出现（页面渲染常晚于 `domcontentloaded`，立即判定会把刚打开的页面误判为 `not_found`）；窗口耗尽仍零命中才回 `not_found`。
 * 机械等待**不产生失败帧**：窗口内等到即执行成功；窗口耗尽才回带原因码的失败观察。
 * Runner 不计预算、不做重试决策；每次 `action.execute` 无论成败恰好消耗一次预算（服务端按 `budgetSeq` 对账），三层重试的边界见概设 4.7。
 
@@ -350,3 +351,4 @@ Content-Type: application/json
 | V1.0 | 2026-12-01 | 收敛执行端模型：删除准入表 / 信任域 / 只读证明与 `READONLY_NOT_PROVEN`，公共 / 私有仅由 `mode` + `owner_id` 表达（1.2、3.1、4.7、6.3）；`cli` 免鉴权、`desktop-hosted` 复用登录态业务 `access token` 经 stdin 注入（2、3.1、5）；删除 `originWhitelist` 与 `whitelist_violation`，取消全帧导航 / 出口域名拦截（3.2、3.3、4.1、4.4、4.7）；`readOnly` 仅保留关闭 `evaluate` 语义（3.2.4、4.1）。 |
 | V1.0 | 2026-12-05 | 放开通道协议为 `ws://` / `wss://`；截图上传改用既有文件上传 `POST /api/files` 与桌面壳注入的登录态 JWT，`screenshotRef` 改为文件资源 UUID，删除 `uploadGrant` 与专用截图上传端点、等待项强绑定及相关关联头（1.2、2、3.1、3.2、3.3、4.1、4.3、4.7、5、6）；当前发布版本以桌面版托管为交付形态，协议保留 `cli` 取值用于本地联调，`cli` 无 token 时截图上传明确失败。 |
 | V1.0 | 2026-12-08 | 截图上传改 presigned 直连：固定为「申请上传意向 → PUT 对象存储 → 确认完成」三段，失败尽力 abort；`screenshotRef` 仍为文件资源 UUID（1.2、2、3.3、4.1、4.3、4.7、5） |
+| V1.0 | 2026-12-15 | 定位解析改为等待窗口内轮询（窗口耗尽才 `not_found`），`press` 明确可只带键名作用于当前焦点（4.1、4.2、4.6） |

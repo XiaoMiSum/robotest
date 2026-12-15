@@ -133,4 +133,101 @@ describe('本地固定契约页浏览器用例', () => {
       await executor.end();
     }
   });
+
+  it('定位即等待：导航后晚出现的元素仍可命中', async () => {
+    if (fixture === undefined || browser === undefined) throw new Error('fixture 未就绪');
+    const config = browserConfig(3_000);
+    const executor = new BrowserActionExecutor(browser);
+    await executor.begin(config);
+    try {
+      const navigated = await executor.execute('navigate', { url: fixture.url }, config);
+      assert.equal(navigated.ok, true);
+
+      // 模拟 Vue 这类渲染晚于 domcontentloaded 的页面：定位发起后元素才挂载
+      const filling = executor.execute('fill', {
+        refHint: { placeholder: '晚到的输入框' },
+        value: 'alice',
+      }, config);
+      await delay(200);
+      const page = browser.contexts().at(-1)?.pages()[0];
+      assert.ok(page !== undefined);
+      await page.evaluate(() => {
+        const input = document.createElement('input');
+        input.id = 'late-input';
+        input.placeholder = '晚到的输入框';
+        document.body.append(input);
+      });
+
+      const filled = await filling;
+      assert.equal(filled.ok, true);
+      assert.equal(await page.inputValue('#late-input'), 'alice');
+    } finally {
+      await executor.end();
+    }
+  });
+
+  it('定位等待窗口耗尽仍零命中时回 not_found', async () => {
+    if (fixture === undefined || browser === undefined) throw new Error('fixture 未就绪');
+    const config = browserConfig(400);
+    const executor = new BrowserActionExecutor(browser);
+    await executor.begin(config);
+    try {
+      const navigated = await executor.execute('navigate', { url: fixture.url }, config);
+      assert.equal(navigated.ok, true);
+
+      const started = Date.now();
+      const filled = await executor.execute('fill', {
+        refHint: { placeholder: '不存在的输入框' },
+        value: 'alice',
+      }, config);
+      assert.equal(filled.ok, false);
+      assert.equal(filled.reasonCode, 'not_found');
+      assert.ok(Date.now() - started >= 400, '应等满 actionTimeout 才判 not_found');
+    } finally {
+      await executor.end();
+    }
+  });
+
+  it('press 缺省作用于当前焦点', async () => {
+    if (fixture === undefined || browser === undefined) throw new Error('fixture 未就绪');
+    const config = browserConfig(3_000);
+    const executor = new BrowserActionExecutor(browser);
+    await executor.begin(config);
+    try {
+      const navigated = await executor.execute('navigate', { url: fixture.url }, config);
+      assert.equal(navigated.ok, true);
+      const filled = await executor.execute('fill', {
+        refHint: { selector: '[data-testid="username"]' },
+        value: 'alice',
+      }, config);
+      assert.equal(filled.ok, true);
+
+      const pressed = await executor.execute('press', { key: 'Tab' }, config);
+      assert.equal(pressed.ok, true);
+
+      const page = browser.contexts().at(-1)?.pages()[0];
+      assert.ok(page !== undefined);
+      assert.equal(await page.evaluate(() => document.activeElement?.id), 'password');
+    } finally {
+      await executor.end();
+    }
+  });
 });
+
+function browserConfig(actionTimeout: number): ResolvedSessionStart {
+  return {
+    sessionId: 'b1f7ddbe-fef6-4b8a-a8b4-725ec2fc53c1',
+    taskId: '0f5e4c8b-3a2d-4c9e-9b4f-9d2c30b3b0d1',
+    batchToken: 'opaque',
+    leaseTtlSec: 120,
+    caseCount: 1,
+    execParams: { actionTimeout, allowEvaluate: false, readOnly: false },
+    budgetSeq: 0,
+  };
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
