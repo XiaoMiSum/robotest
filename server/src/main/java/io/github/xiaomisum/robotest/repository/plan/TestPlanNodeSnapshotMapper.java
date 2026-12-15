@@ -22,7 +22,10 @@ public interface TestPlanNodeSnapshotMapper extends BaseMapperX<TestPlanNodeSnap
         if (documentSnapshotId != null) {
             wrapper.eq(TestPlanNodeSnapshot::getDocumentSnapshotId, documentSnapshotId);
         }
-        return selectList(wrapper);
+        // 快照树按查询顺序挂 children，必须显式按 sort_order 排；id 兜底保证同序时顺序稳定
+        return selectList(wrapper
+                .orderByAsc(TestPlanNodeSnapshot::getSortOrder)
+                .orderByAsc(TestPlanNodeSnapshot::getId));
     }
 
     default List<TestPlanNodeSnapshot> listAssociatedByPlanIds(Collection<UUID> planIds, String type) {

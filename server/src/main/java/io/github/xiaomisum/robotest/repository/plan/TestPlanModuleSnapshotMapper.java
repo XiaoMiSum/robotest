@@ -18,7 +18,8 @@ public interface TestPlanModuleSnapshotMapper extends BaseMapperX<TestPlanModule
     default List<TestPlanModuleSnapshot> listSortedByPlanId(UUID planId) {
         return selectList(new LambdaQueryWrapperX<TestPlanModuleSnapshot>()
                 .eq(TestPlanModuleSnapshot::getPlanId, planId)
-                .orderByAsc(TestPlanModuleSnapshot::getSortOrder));
+                .orderByAsc(TestPlanModuleSnapshot::getSortOrder)
+                .orderByAsc(TestPlanModuleSnapshot::getId));
     }
 
     default List<TestPlanModuleSnapshot> listByPlanIdAndType(UUID planId, String type) {

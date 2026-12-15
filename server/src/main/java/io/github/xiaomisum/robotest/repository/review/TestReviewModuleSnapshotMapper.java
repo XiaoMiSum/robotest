@@ -10,8 +10,11 @@ import java.util.UUID;
 public interface TestReviewModuleSnapshotMapper extends BaseMapperX<TestReviewModuleSnapshot> {
 
     default List<TestReviewModuleSnapshot> listByReviewId(UUID reviewId) {
+        // 快照模块树按查询顺序挂 children，必须显式按 sort_order 排；id 兜底保证存量全 0 序号时顺序稳定
         return selectList(new LambdaQueryWrapperX<TestReviewModuleSnapshot>()
-                .eq(TestReviewModuleSnapshot::getReviewId, reviewId));
+                .eq(TestReviewModuleSnapshot::getReviewId, reviewId)
+                .orderByAsc(TestReviewModuleSnapshot::getSortOrder)
+                .orderByAsc(TestReviewModuleSnapshot::getId));
     }
 
     default List<TestReviewModuleSnapshot> listByReviewIdAndType(UUID reviewId, String type) {

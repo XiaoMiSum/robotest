@@ -23,8 +23,11 @@ public interface TestCaseNodeMapper extends BaseMapperX<TestCaseNode> {
     }
 
     default List<TestCaseNode> listByDocumentId(UUID documentId) {
+        // 建树按查询顺序挂 children，必须显式按 sort_order 排；id 兜底保证存量全 0 序号时顺序稳定
         return selectList(new LambdaQueryWrapperX<TestCaseNode>()
-                .eq(TestCaseNode::getDocumentId, documentId));
+                .eq(TestCaseNode::getDocumentId, documentId)
+                .orderByAsc(TestCaseNode::getSortOrder)
+                .orderByAsc(TestCaseNode::getId));
     }
 
     default List<TestCaseNode> listByParentId(UUID parentId) {

@@ -23,7 +23,10 @@ public interface TestReviewNodeSnapshotMapper extends BaseMapperX<TestReviewNode
         if (documentSnapshotId != null) {
             wrapper.eq(TestReviewNodeSnapshot::getDocumentSnapshotId, documentSnapshotId);
         }
-        return selectList(wrapper);
+        // 快照树按查询顺序挂 children，必须显式按 sort_order 排；id 兜底保证存量全 0 序号时顺序稳定
+        return selectList(wrapper
+                .orderByAsc(TestReviewNodeSnapshot::getSortOrder)
+                .orderByAsc(TestReviewNodeSnapshot::getId));
     }
 
     default List<TestReviewNodeSnapshot> listAssociatedByReviewIds(Collection<UUID> reviewIds, String type) {
