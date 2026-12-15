@@ -160,6 +160,7 @@
   .ui-trace__shot { width: 64px; height: 44px; object-fit: cover; border: 1px solid var(--n-200); border-radius: var(--radius-sm); cursor: zoom-in; }
   .ui-trace__note { color: var(--n-500); font-size: var(--font-size-xs); }
   .ui-trace__code { margin-top: 6px; padding: 8px; background: var(--n-0); border: 1px solid var(--n-200); border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: 12px; white-space: pre-wrap; word-break: break-word; }
+  .ui-trace__json { max-height: 200px; overflow: auto; }
   .ui-verdict { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; font-size: var(--font-size-2xs); font-weight: 600; }
   .ui-verdict--pass { background: var(--st-success-light); color: var(--st-success-strong); }
   .ui-verdict--fail { background: var(--st-danger-light); color: var(--st-danger-strong); }
@@ -596,28 +597,35 @@
       },
       plan: ['读取计划快照与用例范围', '预置动作：登录（直接执行）', '逐步执行与取证', '逐项预期判定并写回执行记录'],
       trace: [
-        { seq: 1, eventType: 'plan', summary: '冻结计划快照，12 条用例', createdAt: '2026-11-20T09:42:03Z' },
-        { seq: 2, eventType: 'status_change', summary: 'new → running', createdAt: '2026-11-20T09:42:04Z' }
+        { seq: 1, eventType: 'plan', summary: '冻结计划快照，12 条用例（本次范围 2 条）', createdAt: '2026-11-20T09:42:03Z' },
+        { seq: 2, eventType: 'status_change', summary: '用例 1 · 订单新建-正常流程 · 步骤 2/5 · 已 6 动作', createdAt: '2026-11-20T09:42:04Z' },
+        { seq: 3, eventType: 'ai_decision', summary: '点击「新建订单」按钮', createdAt: '2026-11-20T09:42:21Z', detail: {
+          action: 'click', params: { ref: 'e12' },
+          rawRequest: { model: 'gpt-4.1', promptScene: 'ui_execution_decision', context: { taskType: 'ui_execution', caseNodeId: 'node-case-1', step: '点击订单列表页的「新建订单」进入表单', observationDigest: '页面「订单管理」/orders · 无弹窗 · 无提示条 · 元素 96 个', history: ['navigate http://staging.example.com/orders', 'click e8'], convergence: null }, tools: [] },
+          rawResponse: { content: '{"action":"click","params":{"refHint":{"role":"button","text":"新建订单"}}}', toolCalls: [], finishReason: 'stop', usage: { inputTokens: 2400, outputTokens: 96 } }
+        } },
+        { seq: 4, eventType: 'ai_decision', summary: '点击「提交订单」按钮', createdAt: '2026-11-20T09:42:27Z', detail: { action: 'click', params: { ref: 'e21' } } },
+        { seq: 5, eventType: 'status_change', summary: '用例 1 · 订单新建-正常流程 · 步骤 5/5 · 已 9 动作', createdAt: '2026-11-20T09:42:39Z' }
       ],
       uiSummary: { pass: 8, fail: 2, block: 1, skip: 1 },
       uiTrace: [
-        { caseTitle: '订单新建-正常流程', phase: 'precondition', failed: false, records: [
-          { type: 'action', seq: 1, summary: '▶ navigate · staging 入口', observe: '打开登录页', createdAt: '2026-11-20T09:42:08Z' },
-          { type: 'action', seq: 2, summary: '▶ fill · placeholder=用户名', observe: '{{credential:admin}}（密码字段恒显示占位符，页面无解密能力）', createdAt: '2026-11-20T09:42:10Z' },
-          { type: 'action', seq: 3, summary: '▶ fill · placeholder=密码', observe: '{{credential:admin}}（账号引用，不明文展示）', createdAt: '2026-11-20T09:42:11Z' },
-          { type: 'action', seq: 4, summary: '▶ press · Enter', observe: '登录成功，进入下单页', createdAt: '2026-11-20T09:42:14Z' }
+        { caseSort: 0, caseTitle: '订单新建-正常流程', phase: 'precondition', failed: false, records: [
+          { type: 'action', seq: 1, actionText: '打开地址 http://staging.example.com/login', digest: '页面「登录」/login · 无弹窗 · 无提示条 · 元素 42 个', createdAt: '2026-11-20T09:42:08Z' },
+          { type: 'action', seq: 2, actionText: '在「用户名」输入框填写「admin」', digest: '页面「登录」/login · 无弹窗 · 无提示条 · 元素 42 个', createdAt: '2026-11-20T09:42:10Z' },
+          { type: 'action', seq: 3, actionText: '在「密码」输入框填写「{{default}}」', digest: '页面「登录」/login · 无弹窗 · 无提示条 · 元素 42 个（密码恒显示占位符，页面无解密能力）', createdAt: '2026-11-20T09:42:11Z' },
+          { type: 'action', seq: 4, actionText: '在「登 录」按钮按下 Enter', digest: '页面「订单管理」/orders · 无弹窗 · 提示条「登录成功」· 元素 96 个', createdAt: '2026-11-20T09:42:14Z' }
         ] },
-        { caseTitle: '订单新建-正常流程', phase: 'execute', failed: false, records: [
+        { caseSort: 0, caseTitle: '订单新建-正常流程', phase: 'execute', failed: false, records: [
           { type: 'note', seq: 5, summary: '无步骤用例拆解为 5 步（仅轨迹留痕，不回写用例）' },
-          { type: 'action', seq: 6, summary: '▶ click · 新建订单', observe: '进入订单表单，观察摘要可点击展开完整观察', createdAt: '2026-11-20T09:42:22Z' },
-          { type: 'action_failed', seq: 7, reasonCode: 'covered', summary: '▶ click · 提交订单', observe: '按钮被浮层遮挡，点击未生效', createdAt: '2026-11-20T09:42:28Z' },
-          { type: 'action', seq: 8, summary: '▶ evaluate · JS 逃生舱', params: 'return document.querySelector("#submit-btn").disabled;', observe: 'false', createdAt: '2026-11-20T09:42:31Z' },
-          { type: 'verdict', seq: 9, verdict: 'fail', evidence: '逐项预期取证完毕：出现反证判失败', expected: [
+          { type: 'action', seq: 6, actionText: '点击「新建订单」按钮', digest: '页面「订单管理」/orders/new · 无弹窗 · 无提示条 · 元素 104 个', createdAt: '2026-11-20T09:42:22Z' },
+          { type: 'action_failed', seq: 7, reasonCode: 'covered', actionText: '点击「提交订单」按钮', digest: '页面「订单管理」/orders/new · 弹窗 1 个「确认提交订单？取消 确定」· 无提示条', observe: '{"title":"订单管理","url":"/orders/new","semantic":{"dialogs":["确认提交订单？取消 确定"],"toasts":[],"pageType":"form"},"elements":[{"ref":"e1","role":"button","text":"取消"},{"ref":"e2","role":"button","text":"确定"}],"truncated":false}', createdAt: '2026-11-20T09:42:28Z' },
+          { type: 'action', seq: 8, actionText: '执行脚本', params: 'return document.querySelector("#submit-btn").disabled;', digest: '页面「订单管理」/orders/new · 脚本返回 false', createdAt: '2026-11-20T09:42:31Z' },
+          { type: 'verdict', seq: 9, verdict: 'fail', evidence: '出现反证：页面提示「库存不足」，判定失败', digest: '页面「订单管理」/orders/new · 弹窗已关闭 · 提示条「库存不足」· 元素 88 个', observe: '{"title":"订单管理","url":"/orders/new","semantic":{"dialogs":[],"toasts":["库存不足"],"pageType":"form"},"elements":[{"ref":"e1","role":"alert","text":"库存不足"}],"truncated":false}', expected: [
             { text: '提交后提示下单成功', verdict: 'fail', evidence: '页面提示「库存不足」', shots: [SHOT_PLACEHOLDER] },
             { text: '生成订单号', verdict: 'block', evidence: '未见订单号，证据不足', shots: [] }
           ], createdAt: '2026-11-20T09:42:40Z' }
         ] },
-        { caseTitle: '支付回调幂等', phase: 'execute', failed: false, records: [
+        { caseSort: 1, caseTitle: '支付回调幂等', phase: 'execute', failed: false, records: [
           { type: 'verdict', seq: 10, verdict: 'pass', evidence: '重复回调仅生成一笔订单，必要预期均有证据', expected: [
             { text: '重复回调不重复建单', verdict: 'pass', evidence: '订单列表仅 1 条记录', shots: [SHOT_PLACEHOLDER] }
           ], createdAt: '2026-11-20T09:43:02Z' },
@@ -642,9 +650,9 @@
       ],
       uiSummary: { pass: 0, fail: 0, block: 0, skip: 0 },
       uiTrace: [
-        { caseTitle: '下单主流程', phase: 'precondition', failed: true, records: [
-          { type: 'action', seq: 1, summary: '▶ navigate · staging 入口', observe: '打开登录页', createdAt: '2026-11-19T10:05:04Z' },
-          { type: 'action_failed', seq: 2, reasonCode: 'no_response', summary: '▶ click · 登录提交', observe: '点击后页面无响应', createdAt: '2026-11-19T10:05:09Z' },
+        { caseSort: 0, caseTitle: '下单主流程', phase: 'precondition', failed: true, records: [
+          { type: 'action', seq: 1, actionText: '打开地址 http://staging.example.com/login', digest: '页面「登录」/login · 无弹窗 · 无提示条 · 元素 42 个', createdAt: '2026-11-19T10:05:04Z' },
+          { type: 'action_failed', seq: 2, reasonCode: 'no_response', actionText: '点击「登 录」按钮', digest: '页面「登录」/login · 无弹窗 · 无提示条 · 元素 42 个（点击后 10s 无响应）', observe: '{"title":"登录","url":"/login","semantic":{"dialogs":[],"toasts":[],"pageType":"form"},"elements":[{"ref":"e5","role":"button","text":"登 录"}],"truncated":false}', createdAt: '2026-11-19T10:05:09Z' },
           { type: 'note', seq: 3, summary: '预置动作阶段失败，整批终止（aborted），未生成任何用例判定；不消耗 AI 预算' }
         ] }
       ]
@@ -754,13 +762,21 @@
       if (canExpand && open) {
         var req = event.detail && event.detail.rawRequest;
         var resp = event.detail && event.detail.rawResponse;
-        detailHtml = '<div class="trace-events__detail">' +
-          '<section><div class="trace-events__section-head"><span class="trace-events__section-title">请求摘要</span>' +
-          (req ? copyButton('req-' + event.seq) : '') +
-          '</div>' + (req ? '<div class="trace-events__json" id="trace-req-' + event.seq + '">' + esc(JSON.stringify(req, null, 2)) + '</div>' : '<div class="trace-events__empty">暂无原始数据</div>') + '</section>' +
-          '<section><div class="trace-events__section-head"><span class="trace-events__section-title">模型响应</span>' +
-          (resp ? copyButton('resp-' + event.seq) : '') +
-          '</div>' + (resp ? '<div class="trace-events__json" id="trace-resp-' + event.seq + '">' + esc(JSON.stringify(resp, null, 2)) + '</div>' : '<div class="trace-events__empty">暂无原始数据</div>') + '</section></div>';
+        if (req || resp) {
+          detailHtml = '<div class="trace-events__detail">' +
+            '<section><div class="trace-events__section-head"><span class="trace-events__section-title">请求摘要</span>' +
+            (req ? copyButton('req-' + event.seq) : '') +
+            '</div>' + (req ? '<div class="trace-events__json" id="trace-req-' + event.seq + '">' + esc(JSON.stringify(req, null, 2)) + '</div>' : '<div class="trace-events__empty">暂无原始数据</div>') + '</section>' +
+            '<section><div class="trace-events__section-head"><span class="trace-events__section-title">模型响应</span>' +
+            (resp ? copyButton('resp-' + event.seq) : '') +
+            '</div>' + (resp ? '<div class="trace-events__json" id="trace-resp-' + event.seq + '">' + esc(JSON.stringify(resp, null, 2)) + '</div>' : '<div class="trace-events__empty">暂无原始数据</div>') + '</section></div>';
+        } else {
+          // 存量决策事件未落原始数据：展示决策明细，避免空态无法解释模型做了什么
+          var decision = { action: (event.detail && event.detail.action) || null, params: (event.detail && event.detail.params) || null };
+          detailHtml = '<div class="trace-events__detail"><section><div class="trace-events__section-head">' +
+            '<span class="trace-events__section-title">决策明细</span>' + copyButton('decision-' + event.seq) + '</div>' +
+            '<div class="trace-events__json" id="trace-decision-' + event.seq + '">' + esc(JSON.stringify(decision, null, 2)) + '</div></section></div>';
+        }
       }
       return '<li class="trace-events__item"><div class="trace-events__row">' +
         '<span class="trace-events__seq">#' + event.seq + '</span>' +
@@ -869,39 +885,45 @@
     byId('dt-ui-trace-empty').hidden = total > 0;
     var phaseLabel = { precondition: '预置动作（直接执行）', execute: '执行与取证', verdict: '判定' };
     byId('dt-ui-trace-list').innerHTML = groups.map(function (group) {
+      var caseLabel = group.caseSort !== undefined
+        ? '用例 ' + (group.caseSort + 1) + (group.caseTitle ? ' · ' + group.caseTitle : '')
+        : (group.caseTitle || '批次');
       var head = '<div class="ui-trace__group-head">' +
-        '<span class="ui-trace__case">' + esc(group.caseTitle || '用例') + '</span>' +
+        '<span class="ui-trace__case">' + esc(caseLabel) + '</span>' +
         '<span class="tag tag--sm ' + (group.failed ? 'tag--danger' : 'tag--neutral') + '">' +
         esc(phaseLabel[group.phase] || group.phase || '阶段') + '</span>' +
         (group.failed ? '<span class="text-danger text-xs">预置失败即整批终止，不生成用例判定</span>' : '') +
         '</div>';
       var items = (group.records || []).map(function (r) {
+        var open = openUiSeq === r.seq;
         var row = '<li class="ui-trace__item' +
           (r.type === 'action_failed' ? ' ui-trace__item--failed' : r.type === 'verdict' ? ' ui-trace__item--verdict' : '') + '">' +
           '<div class="ui-trace__row"><span class="ui-trace__seq">#' + r.seq + '</span>';
         if (r.type === 'action_failed') {
           var reason = REASON_CODE[r.reasonCode] || '未知原因码，请升级客户端';
-          row += '<span class="ui-trace__summary ui-trace__reason">✕ ' + esc(r.summary) + ' · ' + esc(reason) + '</span>' +
-            '<span class="tag tag--sm tag--danger" title="' + esc(r.reasonCode) + '">⚠ ' + esc(r.reasonCode) + '</span>';
+          row += '<span class="ui-trace__summary ui-trace__reason">✕ ' + esc(r.actionText || r.summary || '—') + ' · ' + esc(reason) + '</span>' +
+            '<span class="tag tag--sm tag--danger" title="' + esc(r.reasonCode) + '">⚠ ' + esc(r.reasonCode) + '</span>' +
+            (r.observe ? '<button class="btn btn--link btn--sm" type="button" data-ui-seq="' + r.seq + '">' +
+              (open ? '收起完整观察 ▴' : '查看完整观察 ▾') + '</button>' : '');
         } else if (r.type === 'verdict') {
           var vm = VERDICT_META[r.verdict] || VERDICT_META.block;
           row += '<span class="ui-verdict ' + vm.cls + '">' + esc(vm.label) + '</span>' +
             '<span class="ui-trace__summary">' + esc(r.evidence || '—') + '</span>' +
+            (r.observe ? '<button class="btn btn--link btn--sm" type="button" data-ui-seq="' + r.seq + '">' +
+              (open ? '收起完整观察 ▴' : '查看完整观察 ▾') + '</button>' : '') +
             '<button class="btn btn--link btn--sm" type="button" data-op="redecide">改判</button>';
         } else if (r.type === 'note') {
           row += '<span class="ui-trace__summary ui-trace__note">ℹ ' + esc(r.summary) + '</span>';
         } else {
-          row += '<span class="ui-trace__summary">' + esc(r.summary || '—') + '</span>' +
-            (r.observe ? '<button class="btn btn--link btn--sm" type="button" data-ui-seq="' + r.seq + '">' +
-              (openUiSeq === r.seq ? '收起观察 ▴' : '展开观察 ▾') + '</button>' : '');
+          row += '<span class="ui-trace__summary">' + esc(r.actionText || r.summary || '—') + '</span>';
         }
         row += '<time class="ui-trace__time">' + esc(fmtTime(r.createdAt)) + '</time></div>';
-        if (r.type === 'action' && r.observe) {
-          row += '<div class="ui-trace__detail"' + (openUiSeq === r.seq ? '' : ' hidden') + '>' +
-            '<p class="ui-trace__observe">观察：' + esc(r.observe) + '</p></div>';
+        if (r.digest) {
+          row += '<p class="ui-trace__observe">' + (r.type === 'action_failed' ? '失败观察：' : '观察：') + esc(r.digest) + '</p>';
         }
-        if (r.type === 'action_failed') {
-          row += '<div class="ui-trace__detail"><p class="ui-trace__observe">失败观察：' + esc(r.observe || '—') + '</p></div>';
+        if (r.observe && open) {
+          row += '<div class="ui-trace__detail"><p class="ui-trace__note">完整观察（元素表折叠查看）</p>' +
+            '<div class="ui-trace__code ui-trace__json">' + esc(r.observe) + '</div></div>';
         }
         if (r.type === 'action' && r.params) {
           row += '<div class="ui-trace__code">' + esc(r.params) + '</div>';
@@ -918,7 +940,6 @@
               (shots ? '<span class="ui-trace__shots">' + shots + '</span>' : '') + '</div>';
           }).join('');
           row += '<div class="ui-trace__detail">' +
-            '<p class="ui-trace__observe">判定依据：' + esc(r.evidence || '—') + '</p>' +
             (expected || '<p class="ui-trace__note">无逐项预期（预置失败不产生判定）</p>') +
             '<p class="ui-trace__note">人工改判保留原判定与证据历史，新判定追加留痕，不覆盖原记录</p></div>';
         }

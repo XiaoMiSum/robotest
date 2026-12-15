@@ -10,12 +10,14 @@ function makeLog(seq: number, overrides: Partial<UiActionLog> = {}): UiActionLog
     executionId: 'exec-1',
     snapshotNodeId: 'node-1',
     caseSort: 0,
+    caseTitle: null,
     phase: 'action',
     seq,
     kind: 'action',
     action: 'click',
     targetRef: 'btn',
     params: null,
+    actionText: null,
     reasonCode: null,
     observationDigest: null,
     observation: null,
@@ -138,6 +140,63 @@ describe('UiActionLogList', () => {
     expect(wrapper.text()).toContain('共 2 条（seq 升序）')
     wrapper.findAll('button').find((item) => item.text() === '加载更多')?.trigger('click')
     expect(wrapper.emitted('loadMore')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('分组头展示用例标题，动作行直接展示自然语言描述', () => {
+    const wrapper = render({
+      logs: [
+        makeLog(1, {
+          caseSort: 0,
+          caseTitle: '新建工作空间',
+          actionText: '点击「新建空间」按钮',
+        }),
+      ],
+      total: 1,
+    })
+
+    expect(wrapper.find('.ui-trace__case').text()).toBe('用例 1 · 新建工作空间')
+    expect(wrapper.text()).toContain('▶ 点击「新建空间」按钮')
+    wrapper.unmount()
+  })
+
+  it('存量行按参数降级推导动作，机器摘要不展示', () => {
+    const wrapper = render({
+      logs: [
+        makeLog(1, {
+          action: 'fill',
+          params: { refHint: 'placeholder=请输入名称', value: '测试工作空间' },
+          observationDigest: '5d713168ae0f88e6b3fb3b54c60edb69460d101f237efc8870beb74c69143fd2',
+        }),
+      ],
+      total: 1,
+    })
+
+    expect(wrapper.text()).toContain('填写 · 请输入名称「测试工作空间」')
+    expect(wrapper.text()).not.toContain('5d713168')
+    wrapper.unmount()
+  })
+
+  it('失败行默认只给可读观察，完整观察点击后折叠展示', async () => {
+    const wrapper = render({
+      logs: [
+        makeLog(1, {
+          kind: 'action_failed',
+          actionText: '点击「新建空间」按钮',
+          observationDigest: '页面「我的空间」/workspaces · 无弹窗 · 无提示条 · 元素 12 个',
+          observation: { title: '我的空间', url: '/workspaces', elements: [{ ref: 'e1' }] },
+        }),
+      ],
+      total: 1,
+    })
+
+    expect(wrapper.text()).toContain('失败观察：页面「我的空间」/workspaces')
+    expect(wrapper.find('.ui-trace__json').exists()).toBe(false)
+
+    wrapper.findAll('button').find((item) => item.text().includes('查看完整观察'))?.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('.ui-trace__json').text()).toContain('"ref": "e1"')
     wrapper.unmount()
   })
 })

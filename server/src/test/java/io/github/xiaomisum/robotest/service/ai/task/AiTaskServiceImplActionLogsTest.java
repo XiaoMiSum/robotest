@@ -114,6 +114,20 @@ class AiTaskServiceImplActionLogsTest {
     }
 
     @Test
+    void missingFrozenSnapshot_leavesCaseTitleNull() {
+        AiTask task = uiTask();
+        task.setInput(null);
+        when(taskMapper.selectById(TASK_ID)).thenReturn(task);
+        when(executionMapper.selectLatestByTaskId(TASK_ID)).thenReturn(execution());
+        when(uiActionLogMapper.findPage(any(), eq(PROJECT_ID), eq(EXEC_ID), eq(null)))
+                .thenReturn(new PageResult<>(List.of(row("action", null, null)), 1L));
+
+        PageResult<AiActionLogRespDTO> page = service.getActionLogs(TASK_ID, null, null, null, null, loginUser);
+
+        assertNull(page.getList().get(0).getCaseTitle());
+    }
+
+    @Test
     void withoutExecution_returnsEmptyPage() {
         when(taskMapper.selectById(TASK_ID)).thenReturn(uiTask());
         when(executionMapper.selectLatestByTaskId(TASK_ID)).thenReturn(null);
@@ -146,6 +160,9 @@ class AiTaskServiceImplActionLogsTest {
         assertEquals("e12", page.getList().get(1).getTargetRef());
         assertEquals(2, page.getList().get(1).getCaseSort());
         assertEquals(5, page.getList().get(1).getSeq());
+        // 用例标题只在冻结快照里：执行行只存 nodeId，标题按 nodeId 回查
+        assertEquals("新建工作空间", page.getList().get(0).getCaseTitle());
+        assertEquals("点击「新建空间」按钮", page.getList().get(0).getActionText());
 
         ArgumentCaptor<PageParam> captor = ArgumentCaptor.forClass(PageParam.class);
         verify(uiActionLogMapper).findPage(captor.capture(), eq(PROJECT_ID), eq(EXEC_ID), eq(null));
@@ -175,6 +192,11 @@ class AiTaskServiceImplActionLogsTest {
         task.setProjectId(PROJECT_ID);
         task.setSubmittedBy(USER_ID);
         task.setType(Constants.AiTaskType.UI_EXECUTION);
+        Map<String, Object> frozen = new java.util.LinkedHashMap<>();
+        frozen.put("cases", List.of(Map.of("nodeId", NODE_ID.toString(), "title", "新建工作空间")));
+        Map<String, Object> input = new java.util.LinkedHashMap<>();
+        input.put("frozen", frozen);
+        task.setInput(input);
         return task;
     }
 
@@ -197,6 +219,7 @@ class AiTaskServiceImplActionLogsTest {
         row.setAction("click");
         row.setTargetRef("e12");
         row.setParams(params);
+        row.setActionText("点击「新建空间」按钮");
         row.setReasonCode("covered");
         row.setObservation(observation);
         row.setObservationDigest("digest");

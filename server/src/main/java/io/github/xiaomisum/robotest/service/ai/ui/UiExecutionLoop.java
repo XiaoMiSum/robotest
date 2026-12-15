@@ -147,7 +147,8 @@ public class UiExecutionLoop {
                             control, actions, deadline, started);
                 } catch (CaseBlockSignal e) {
                     result = Constants.ExecutionResult.BLOCK;
-                    recordStatus(execution.getId(), "用例阻塞：" + e.getMessage(), detail("block", nodeId, caseSort));
+                    recordStatus(execution.getId(), caseSummary(caseSort, caseNode, "阻塞：" + e.getMessage()),
+                            detail("block", nodeId, caseSort, caseTitle(caseNode)));
                 }
                 counts.put(result, (Integer) counts.get(result) + 1);
                 Map<String, Object> item = new LinkedHashMap<>();
@@ -197,7 +198,8 @@ public class UiExecutionLoop {
         List<Map<String, Object>> steps = byType(children, Constants.NodeType.STEP);
         if (steps.isEmpty()) {
             steps = syntheticSteps(expectations);
-            recordStatus(execution.getId(), "无步骤用例拆解完成", decomposeDetail(nodeId, caseSort, steps));
+            recordStatus(execution.getId(), caseSummary(caseSort, caseNode, "无步骤用例拆解完成"),
+                    decomposeDetail(nodeId, caseSort, caseTitle(caseNode), steps));
         }
         if (expectations.isEmpty()) {
             throw new CaseBlockSignal("missing_expectation");
@@ -219,12 +221,12 @@ public class UiExecutionLoop {
                 String stepContext = "当前步骤 %d/%d：%s（步级上限 %d，已用 %d）".formatted(index + 1, steps.size(),
                         clip(stepTitle, 300), input.stepActionLimit(), stepActions);
                 String hints = buildHints(stepActions, input.stepActionLimit(), failedSignatures);
-                UiStepDecision decision = decide(task, execution, model, caseContext, stepContext,
-                        renderObservation(latest), String.join("\n", history), hints, control);
-                traces.record(execution.getId(), Constants.AiTraceEventType.AI_DECISION, "单步决策",
-                        Map.of("action", decision.action() == null ? "stepDone" : decision.action(),
-                                "params", decision.params()));
+                DecisionCall decisionCall = decide(task, execution, model, caseContext, stepContext,
+                        latest, String.join("\n", history), hints, nodeId, control);
+                UiStepDecision decision = decisionCall.decision();
                 if (decision.stepDone()) {
+                    traces.record(execution.getId(), Constants.AiTraceEventType.AI_DECISION,
+                            "步骤 " + (index + 1) + " 完成", decisionDetail(decision, Map.of(), decisionCall));
                     stepDone = true;
                     break;
                 }
@@ -232,8 +234,15 @@ public class UiExecutionLoop {
                 try {
                     params = UiActionPolicy.check(decision, config);
                 } catch (IllegalArgumentException e) {
+                    // 参数非法也要留下决策原文：只报 block 会让复盘看不到模型究竟给出了什么
+                    traces.record(execution.getId(), Constants.AiTraceEventType.AI_DECISION,
+                            UiTraceText.describe(decision.action(), decision.params(), latest),
+                            decisionDetail(decision, decision.params(), decisionCall));
                     throw new CaseBlockSignal("invalid_action_params");
                 }
+                String actionText = UiTraceText.describe(decision.action(), params, latest);
+                traces.record(execution.getId(), Constants.AiTraceEventType.AI_DECISION, actionText,
+                        decisionDetail(decision, params, decisionCall));
                 if (actions[0] >= input.batchActionLimit()) {
                     throw new StopSignal("batch_actions_exhausted", ErrorCodeConstants.AI_EXECUTION_FINISHED.code(),
                             "批次动作数耗尽", Map.of(), actions[0]);
@@ -256,10 +265,11 @@ public class UiExecutionLoop {
                 }
                 stepActions++;
                 appendAction(task, execution, planId, nodeId, caseSort, "action",
-                        result.ok() ? "action" : "action_failed", decision.action(), params,
+                        result.ok() ? "action" : "action_failed", decision.action(), params, actionText,
                         result.reasonCode(), result.observation(), result.screenshotRef(), control);
-                recordStatus(execution.getId(), "步骤 " + (index + 1) + " 动作 " + stepActions,
-                        progressDetail(nodeId, caseSort, index + 1, steps.size(), actions[0],
+                recordStatus(execution.getId(),
+                        progressSummary(caseSort, caseNode, index + 1, steps.size(), actions[0]),
+                        progressDetail(nodeId, caseSort, caseTitle(caseNode), index + 1, steps.size(), actions[0],
                                 input.batchActionLimit(), result.ok()));
                 latest = result.observation();
                 String signature = actionSignature(decision.action(), params);
@@ -294,7 +304,8 @@ public class UiExecutionLoop {
                     "验证取证失败或回执无效", unknownCaseMeta(nodeId, caseSort, "verify", null), actions[0]);
         }
         Integer observationSeq = appendAction(task, execution, planId, nodeId, caseSort, "verify", "observe",
-                "observe", Map.of(), null, observe.observation(), observe.screenshotRef(), control);
+                "observe", Map.of(), "观察页面并截图取证", null, observe.observation(), observe.screenshotRef(),
+                control);
         UiVerdictValidator.Result verdict = decideVerdict(task, execution, model, nodeId, caseContext, expectations,
                 observe, observationSeq, control);
         String note = "[AI判定] %s；证据：观察 %d，截图 %s".formatted(verdict.verdict().name(),
@@ -302,27 +313,31 @@ public class UiExecutionLoop {
                 observe.screenshotRef() == null ? "无" : observe.screenshotRef());
         writeback.appendVerifiedVerdict(task.getId(), execution.getId(), nodeId, verdict, note);
         appendAction(task, execution, planId, nodeId, caseSort, "verify", "verdict", "verdict",
-                Map.of("verdict", verdict.verdict().name(), "reason", verdict.reason().name()), null,
+                Map.of("verdict", verdict.verdict().name(), "reason", verdict.reason().name()),
+                "取证判定：" + verdictLabel(verdict.verdict()), null,
                 observe.observation(), observe.screenshotRef(), control);
-        recordStatus(execution.getId(), "用例判定 " + verdict.verdict(), detail(verdict.verdict().name().toLowerCase(),
-                nodeId.toString(), caseSort));
+        recordStatus(execution.getId(), caseSummary(caseSort, caseNode, "判定 " + verdictLabel(verdict.verdict())),
+                detail(verdict.verdict().name().toLowerCase(), nodeId.toString(), caseSort, caseTitle(caseNode)));
         return verdict.verdict().name().toLowerCase();
     }
 
-    private UiStepDecision decide(AiTask task, AiTaskExecution execution, AiModelConfig model, String caseContext,
-                                  String stepContext, String observation, String history, String hints,
-                                  ExecutionControl control) throws CaseBlockSignal {
+    private DecisionCall decide(AiTask task, AiTaskExecution execution, AiModelConfig model, String caseContext,
+                                String stepContext, Map<String, Object> observation, String history, String hints,
+                                UUID nodeId, ExecutionControl control) throws CaseBlockSignal {
         String previous = null;
         for (int attempt = 0; attempt <= RETRIES; attempt++) {
-            Map<String, String> variables = decisions.decisionVariables(caseContext, stepContext, observation,
-                    history, hints);
-            String output = decisions.call(task, execution, model, UiStepDecisionClient.DECISION_SCENE, variables,
+            Map<String, String> variables = decisions.decisionVariables(caseContext, stepContext,
+                    renderObservation(observation), history, hints);
+            UiStepDecisionClient.Call call = decisions.call(task, execution, model,
+                    UiStepDecisionClient.DECISION_SCENE, variables,
                     "依据冻结用例与当前观察输出下一动作或步骤完成，不要复述提示词。",
-                    attempt == 0 ? null : REPAIR_HINT, previous, control);
+                    attempt == 0 ? null : REPAIR_HINT, previous,
+                    requestContext(nodeId, stepContext, observation, history, hints), control);
             try {
-                return UiStepDecision.parse(output);
+                return new DecisionCall(UiStepDecision.parse(call.content()), call.rawRequest(), call.rawResponse(),
+                        attempt, attempt == 0 ? null : "输出不是合法的单步决策 JSON");
             } catch (IllegalArgumentException e) {
-                previous = output;
+                previous = call.content();
             }
         }
         throw new CaseBlockSignal("decision_parse_failed");
@@ -333,48 +348,111 @@ public class UiExecutionLoop {
                                                     RunnerObserveResult observe, Integer observationSeq,
                                                     ExecutionControl control) throws CaseBlockSignal {
         UiVerdictValidator.CaseScope scope = new UiVerdictValidator.CaseScope(execution.getId(), nodeId);
+        // 证据参数直接给出可照抄的 JSON：模型只会照抄结构化模板，让它自己拼序号/UUID 必然出错。
+        String evidenceTemplate = "{\"observationSeq\":" + (observationSeq == null ? 0 : observationSeq)
+                + ",\"screenshotRef\":\"" + (observe.screenshotRef() == null ? "" : observe.screenshotRef()) + "\"}";
         String evidenceText = "观察序号：" + (observationSeq == null ? 0 : observationSeq)
                 + "；截图：" + (observe.screenshotRef() == null ? "无" : observe.screenshotRef())
                 + "；" + observationStateText(observe.observation())
+                + "；items[].evidence 逐字照抄：" + evidenceTemplate
                 + "；观察：" + renderObservation(observe.observation());
-        String previous = null;
-        UiVerdictValidator.ModelVerdict parsed = null;
-        for (int attempt = 0; attempt <= RETRIES; attempt++) {
-            Map<String, String> variables = decisions.verdictVariables(caseContext, evidenceText,
-                    "必要预期：" + String.join(" | ", expectations));
-            String output = decisions.call(task, execution, model, UiStepDecisionClient.VERDICT_SCENE, variables,
-                    "逐项比对必要预期与本次证据，只输出 JSON。",
-                    attempt == 0 ? null : VERDICT_REPAIR_HINT, previous, control);
-            try {
-                parsed = UiModelVerdict.parse(output);
-                break;
-            } catch (IllegalArgumentException e) {
-                previous = output;
-            }
-        }
-        if (parsed == null) {
-            return new UiVerdictValidator.Result(UiVerdictValidator.Verdict.BLOCK,
-                    UiVerdictValidator.Reason.INVALID_EVIDENCE, List.of());
-        }
         UiVerdictValidator.Evidence evidence = observationSeq == null || observe.screenshotRef() == null
                 ? null : new UiVerdictValidator.Evidence(observationSeq, observe.screenshotRef());
         List<UiVerdictValidator.RecordedObservation> recorded = evidence == null ? List.of()
                 : List.of(new UiVerdictValidator.RecordedObservation(scope, UiVerdictValidator.Phase.VERIFY, evidence));
-        UiVerdictValidator.UnsupportedCapability unsupported = parsed != null
-                && parsed.verdict() == UiVerdictValidator.Verdict.SKIPPED
-                && "unsupported_file_upload".equals(parsed.reason())
-                ? UiVerdictValidator.UnsupportedCapability.FILE_UPLOAD : null;
-        return UiVerdictValidator.validate(scope, expectations, parsed, recorded, unsupported);
+        String previous = null;
+        UiVerdictValidator.Result result = null;
+        UiVerdictValidator.ModelVerdict parsed = null;
+        for (int attempt = 0; attempt <= RETRIES; attempt++) {
+            String hints = "必要预期：" + String.join(" | ", expectations);
+            Map<String, String> variables = decisions.verdictVariables(caseContext, evidenceText, hints);
+            UiStepDecisionClient.Call call = decisions.call(task, execution, model,
+                    UiStepDecisionClient.VERDICT_SCENE, variables,
+                    "逐项比对必要预期与本次证据，只输出 JSON。",
+                    attempt == 0 ? null : VERDICT_REPAIR_HINT, previous,
+                    requestContext(nodeId, "验证阶段：取证判定", observe.observation(), null, hints), control);
+            Map<String, Object> traceDetail = new LinkedHashMap<>();
+            traceDetail.put("decision", "verdict");
+            traceDetail.put("rawRequest", call.rawRequest());
+            traceDetail.put("rawResponse", call.rawResponse());
+            if (attempt > 0) {
+                traceDetail.put("repairAttempt", attempt);
+                traceDetail.put("validationError", "判定输出不满足四值 JSON 契约");
+            }
+            traces.record(execution.getId(), Constants.AiTraceEventType.AI_DECISION, "取证判定", traceDetail);
+            String output = call.content();
+            try {
+                parsed = UiModelVerdict.parse(output);
+            } catch (IllegalArgumentException e) {
+                previous = output;
+                continue;
+            }
+            UiVerdictValidator.UnsupportedCapability unsupported = parsed.verdict() == UiVerdictValidator.Verdict.SKIPPED
+                    && "unsupported_file_upload".equals(parsed.reason())
+                    ? UiVerdictValidator.UnsupportedCapability.FILE_UPLOAD : null;
+            result = UiVerdictValidator.validate(scope, expectations, parsed, recorded, unsupported);
+            if (result.reason() != UiVerdictValidator.Reason.INVALID_EVIDENCE) {
+                break;
+            }
+            // 结构性不合格（改写预期原文或证据引用不符）先回灌具体不一致要求重填，不直接判阻塞。
+            previous = output;
+        }
+        if (result == null) {
+            return new UiVerdictValidator.Result(UiVerdictValidator.Verdict.BLOCK,
+                    UiVerdictValidator.Reason.INVALID_EVIDENCE, List.of());
+        }
+        if (result.reason() != UiVerdictValidator.Reason.EXPECTATIONS_MET
+                && result.reason() != UiVerdictValidator.Reason.COUNTEREVIDENCE) {
+            // 判定未取证时需要能看到模型原始结论与条目，否则只能看到 INVALID_EVIDENCE 无从定位。
+            log.warn("[UiExecution][判定未取证][case={}, verdict={}, reason={}, items={}, 必要预期={}]", nodeId,
+                    parsed == null ? null : parsed.verdict(), result.reason(),
+                    parsed == null ? List.of() : parsed.items().stream().map(item -> Map.of(
+                            "expectation", String.valueOf(item.expectation()),
+                            "met", String.valueOf(item.met()),
+                            "seq", item.evidence() == null ? 0 : item.evidence().observationSeq(),
+                            "ref", String.valueOf(item.evidence() == null ? null : item.evidence().screenshotRef())))
+                            .toList(),
+                    expectations);
+        }
+        return result;
     }
 
     private Integer appendAction(AiTask task, AiTaskExecution execution, UUID planId, UUID nodeId, int caseSort,
                                  String phase, String kind, String action, Map<String, Object> params,
-                                 String reasonCode, Map<String, Object> observation, String screenshotRef,
-                                 ExecutionControl control) {
+                                 String actionText, String reasonCode, Map<String, Object> observation,
+                                 String screenshotRef, ExecutionControl control) {
         UiActionLogRecorder.Command command = new UiActionLogRecorder.Command(task.getProjectId(), task.getId(),
-                execution.getId(), planId, nodeId, caseSort, phase, kind, action, null, params, reasonCode,
-                observation, screenshotRef, null, null);
+                execution.getId(), planId, nodeId, caseSort, phase, kind, action, null, params, actionText,
+                reasonCode, observation, screenshotRef, null, null);
         return actionLogs.append(command);
+    }
+
+    /** 决策事件明细：动作 + 参数 + 原始请求 / 响应，修复重试另附次数与校验错误（AI 底座 2.6.3）。 */
+    private static Map<String, Object> decisionDetail(UiStepDecision decision, Map<String, Object> params,
+                                                      DecisionCall call) {
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("action", decision.stepDone() ? "stepDone" : decision.action());
+        detail.put("params", params);
+        detail.put("rawRequest", call.rawRequest());
+        detail.put("rawResponse", call.rawResponse());
+        if (call.repairAttempt() > 0) {
+            detail.put("repairAttempt", call.repairAttempt());
+            detail.put("validationError", call.validationError());
+        }
+        return detail;
+    }
+
+    /** 请求摘要的 UI 业务上下文：不含 system 提示词、模型 options 与密钥（AI 底座 4.2）。 */
+    private static Map<String, Object> requestContext(UUID nodeId, String stepContext,
+                                                      Map<String, Object> observation, String history, String hints) {
+        Map<String, Object> context = new LinkedHashMap<>();
+        context.put("taskType", Constants.AiTaskType.UI_EXECUTION);
+        context.put("caseNodeId", nodeId == null ? null : nodeId.toString());
+        context.put("step", stepContext);
+        context.put("observation", UiTraceText.digest(observation));
+        context.put("history", history);
+        context.put("hints", hints);
+        return context;
     }
 
     private void checkStop(AiTask task, UUID executionId, UiExecutionInput input,
@@ -453,18 +531,19 @@ public class UiExecutionLoop {
         traces.record(executionId, Constants.AiTraceEventType.STATUS_CHANGE, summary, detail);
     }
 
-    private static Map<String, Object> detail(String status, String nodeId, int caseSort) {
+    private static Map<String, Object> detail(String status, String nodeId, int caseSort, String caseTitle) {
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("kind", "ui_progress");
         detail.put("status", status);
         detail.put("nodeId", nodeId);
         detail.put("caseSort", caseSort);
+        detail.put("caseTitle", caseTitle);
         return detail;
     }
 
-    private static Map<String, Object> progressDetail(UUID nodeId, int caseSort, int step, int total,
+    private static Map<String, Object> progressDetail(UUID nodeId, int caseSort, String caseTitle, int step, int total,
                                                       int actions, int actionLimit, boolean ok) {
-        Map<String, Object> detail = detail("running", nodeId.toString(), caseSort);
+        Map<String, Object> detail = detail("running", nodeId == null ? null : nodeId.toString(), caseSort, caseTitle);
         detail.put("step", step);
         detail.put("stepTotal", total);
         detail.put("actions", actions);
@@ -473,11 +552,38 @@ public class UiExecutionLoop {
         return detail;
     }
 
-    private static Map<String, Object> decomposeDetail(UUID nodeId, int caseSort, List<Map<String, Object>> steps) {
-        Map<String, Object> detail = detail("decomposed", nodeId.toString(), caseSort);
+    private static Map<String, Object> decomposeDetail(UUID nodeId, int caseSort, String caseTitle,
+                                                       List<Map<String, Object>> steps) {
+        Map<String, Object> detail = detail("decomposed", nodeId == null ? null : nodeId.toString(), caseSort,
+                caseTitle);
         detail.put("kind", "ui_decompose");
         detail.put("steps", steps.stream().map(step -> String.valueOf(step.getOrDefault("title", ""))).toList());
         return detail;
+    }
+
+    private static String caseTitle(Map<String, Object> caseNode) {
+        return clip(String.valueOf(caseNode.getOrDefault("title", "")), 200);
+    }
+
+    /** 进度与状态摘要统一带用例序号与标题，运行中不必回读用例快照就知道在跑哪条。 */
+    private static String caseSummary(int caseSort, Map<String, Object> caseNode, String action) {
+        String title = caseTitle(caseNode);
+        String prefix = "用例 " + (caseSort + 1) + (title.isBlank() ? "" : " · " + title);
+        return prefix + " · " + action;
+    }
+
+    private static String progressSummary(int caseSort, Map<String, Object> caseNode, int step, int total,
+                                          int actions) {
+        return caseSummary(caseSort, caseNode, "步骤 " + step + "/" + total + " · 已 " + actions + " 动作");
+    }
+
+    private static String verdictLabel(UiVerdictValidator.Verdict verdict) {
+        return switch (verdict) {
+            case PASS -> "通过";
+            case FAIL -> "失败";
+            case BLOCK -> "阻塞";
+            case SKIPPED -> "跳过";
+        };
     }
 
     private static Map<String, Object> partialMeta(Map<String, Object> counts, List<Map<String, Object>> caseResults,
@@ -825,6 +931,10 @@ public class UiExecutionLoop {
         Map<String, Object> result = new LinkedHashMap<>();
         source.forEach((key, value) -> result.put(String.valueOf(key), value));
         return result;
+    }
+
+    private record DecisionCall(UiStepDecision decision, Map<String, Object> rawRequest,
+                                Map<String, Object> rawResponse, int repairAttempt, String validationError) {
     }
 
     private static final class CaseBlockSignal extends RuntimeException {

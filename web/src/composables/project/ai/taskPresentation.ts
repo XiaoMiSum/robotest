@@ -217,13 +217,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** detail.rawRequest 含上下文对象即为有效请求摘要（字段缺失按空态处理） */
 export function aiTraceRawRequest(detail: unknown): AiTraceRawRequest | null {
   if (!isRecord(detail) || !isRecord(detail.context)) return null
+  const context = detail.context
   return {
     model: typeof detail.model === 'string' ? detail.model : null,
     promptScene: typeof detail.promptScene === 'string' ? detail.promptScene : null,
     context: {
-      taskType: typeof detail.context.taskType === 'string' ? detail.context.taskType : null,
-      input: detail.context.input ?? null,
-      feedback: typeof detail.context.feedback === 'string' ? detail.context.feedback : null,
+      // 业务场景上下文按原样透传：UI 执行只落 caseNodeId / step / observation 等键
+      ...context,
+      taskType: typeof context.taskType === 'string' ? context.taskType : null,
+      input: context.input ?? null,
+      feedback: typeof context.feedback === 'string' ? context.feedback : null,
     },
     tools: Array.isArray(detail.tools)
       ? detail.tools.filter((item): item is string => typeof item === 'string')

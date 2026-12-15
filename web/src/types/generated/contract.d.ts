@@ -7490,6 +7490,7 @@ export interface components {
             snapshotNodeId?: string;
             /** Format: int32 */
             caseSort?: number;
+            caseTitle?: string;
             phase?: string;
             /** Format: int32 */
             seq?: number;
@@ -7499,6 +7500,7 @@ export interface components {
             params?: {
                 [key: string]: unknown;
             };
+            actionText?: string;
             reasonCode?: string;
             observationDigest?: string;
             observation?: {

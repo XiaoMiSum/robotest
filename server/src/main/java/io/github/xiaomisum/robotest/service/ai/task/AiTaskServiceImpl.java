@@ -518,22 +518,44 @@ public class AiTaskServiceImpl implements AiTaskService {
         PageResult<UiActionLog> page = uiActionLogMapper.findPage(pageParam, task.getProjectId(),
                 targetExecutionId, snapshotNodeId);
         List<UiActionLog> rows = page.getList() == null ? List.of() : page.getList();
-        return new PageResult<>(rows.stream().map(this::toActionLogResp).collect(Collectors.toList()),
+        Map<UUID, String> caseTitles = frozenCaseTitles(task);
+        return new PageResult<>(rows.stream().map(row -> toActionLogResp(row, caseTitles)).collect(Collectors.toList()),
                 page.getTotal());
     }
 
-    private AiActionLogRespDTO toActionLogResp(UiActionLog row) {
+    /** 用例标题只在任务冻结快照里：执行行只存 nodeId 与序号，标题按 nodeId 回查。 */
+    private static Map<UUID, String> frozenCaseTitles(AiTask task) {
+        if (task.getInput() == null || !(task.getInput().get("frozen") instanceof Map<?, ?> frozen)
+                || !(frozen.get("cases") instanceof List<?> cases)) {
+            return Map.of();
+        }
+        Map<UUID, String> titles = new LinkedHashMap<>();
+        for (Object value : cases) {
+            if (value instanceof Map<?, ?> node && node.get("nodeId") != null && node.get("title") != null) {
+                try {
+                    titles.put(UUID.fromString(String.valueOf(node.get("nodeId"))), String.valueOf(node.get("title")));
+                } catch (IllegalArgumentException ignored) {
+                    // 快照 nodeId 非法只影响该行标题展示，不能让整页轨迹失败
+                }
+            }
+        }
+        return titles;
+    }
+
+    private AiActionLogRespDTO toActionLogResp(UiActionLog row, Map<UUID, String> caseTitles) {
         AiActionLogRespDTO dto = new AiActionLogRespDTO();
         dto.setId(row.getId());
         dto.setExecutionId(row.getExecutionId());
         dto.setSnapshotNodeId(row.getSnapshotNodeId());
         dto.setCaseSort(row.getCaseSort());
+        dto.setCaseTitle(row.getSnapshotNodeId() == null ? null : caseTitles.get(row.getSnapshotNodeId()));
         dto.setPhase(row.getPhase());
         dto.setSeq(row.getSeq());
         dto.setKind(row.getKind());
         dto.setAction(row.getAction());
         dto.setTargetRef(row.getTargetRef());
         dto.setParams(row.getParams());
+        dto.setActionText(row.getActionText());
         dto.setReasonCode(row.getReasonCode());
         dto.setObservationDigest(row.getObservationDigest());
         dto.setObservation(OBSERVATION_KINDS.contains(row.getKind()) ? row.getObservation() : null);

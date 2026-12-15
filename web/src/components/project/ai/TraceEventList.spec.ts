@@ -186,16 +186,45 @@ describe('TraceEventList AI 决策原始详情', () => {
     expect(copied).toContain('这不是 JSON')
   })
 
-  it('缺少原始数据键时展示空态', async () => {
+  it('缺少原始数据时改为展示决策明细', async () => {
+    mocks.clipboardWriteText.mockResolvedValue(undefined)
+    const wrapper = await mountList([decisionEvent({ action: 'click', params: { ref: 'e1' } })])
+    await expandTrace(wrapper)
+
+    await wrapper.find('.trace-events__detail-toggle').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('暂无原始数据')
+    expect(wrapper.text()).toContain('决策明细')
+    expect(wrapper.find('.trace-events__json').text()).toContain('click')
+
+    await wrapper.find('.trace-events__section button').trigger('click')
+    await flushPromises()
+    const copied = mocks.clipboardWriteText.mock.calls[0][0] as string
+    expect(copied).toContain('"action": "click"')
+    expect(copied).toContain('"ref": "e1"')
+  })
+
+  it('既有事件连决策明细都没有时给出可解释空态', async () => {
     const wrapper = await mountList([decisionEvent()])
     await expandTrace(wrapper)
 
     await wrapper.find('.trace-events__detail-toggle').trigger('click')
     await flushPromises()
 
-    expect(wrapper.findAll('.trace-events__empty').length).toBeGreaterThanOrEqual(1)
-    expect(wrapper.text()).toContain('暂无原始数据')
-    expect(wrapper.find('.trace-events__json').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('暂无原始数据')
+    expect(wrapper.text()).toContain('该事件按设计不采集模型原文')
+  })
+
+  it('单侧原始数据缺失时说明未留存而不是空态', async () => {
+    const wrapper = await mountList([decisionEvent({ rawResponse: { content: '结果' } })])
+    await expandTrace(wrapper)
+
+    await wrapper.find('.trace-events__detail-toggle').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('本次调用未留存请求摘要')
+    expect(wrapper.text()).not.toContain('暂无原始数据')
   })
 
   it('手风琴：再次点击同一事件收起详情', async () => {

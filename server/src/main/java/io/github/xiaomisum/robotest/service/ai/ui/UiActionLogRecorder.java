@@ -7,12 +7,7 @@ import io.github.xiaomisum.robotest.repository.ai.UiActionLogMapper;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
-import xyz.migoo.framework.common.util.JsonUtils;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -31,8 +26,9 @@ public class UiActionLogRecorder {
 
     public record Command(UUID projectId, UUID taskId, UUID executionId, UUID planId, UUID snapshotNodeId,
                           int caseSort, String phase, String kind, String action, String targetRef,
-                          Map<String, Object> params, String reasonCode, Map<String, Object> observation,
-                          String screenshotRef, Integer tokensIn, Integer tokensOut) {
+                          Map<String, Object> params, String actionText, String reasonCode,
+                          Map<String, Object> observation, String screenshotRef, Integer tokensIn,
+                          Integer tokensOut) {
     }
 
     /**
@@ -61,27 +57,23 @@ public class UiActionLogRecorder {
         row.setSeq(mapper.nextSeq(command.executionId(), command.caseSort()));
         row.setKind(command.kind());
         row.setAction(command.action());
-        row.setTargetRef(command.targetRef());
+        row.setTargetRef(command.targetRef() == null ? refOf(command.params()) : command.targetRef());
         row.setParams(command.params());
+        row.setActionText(command.actionText());
         row.setReasonCode(command.reasonCode());
         row.setObservation(command.observation());
-        row.setObservationDigest(digest(command.observation()));
+        row.setObservationDigest(UiTraceText.digest(command.observation()));
         row.setScreenshotRef(command.screenshotRef());
         row.setTokensIn(command.tokensIn());
         row.setTokensOut(command.tokensOut());
         return mapper.insert(row) == 1 ? row.getSeq() : null;
     }
 
-    private static String digest(Map<String, Object> observation) {
-        if (observation == null) {
+    /** 轨迹按用例折叠元素引用时，动作行直接给出本次点击 / 输入的元素引用。 */
+    private static String refOf(Map<String, Object> params) {
+        if (params == null || !(params.get("ref") instanceof String ref) || ref.isBlank()) {
             return null;
         }
-        try {
-            byte[] hash = MessageDigest.getInstance("SHA-256")
-                    .digest(JsonUtils.toJsonString(observation).getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(hash);
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
+        return ref.length() <= 20 ? ref : ref.substring(0, 20);
     }
 }

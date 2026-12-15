@@ -159,6 +159,8 @@ export interface AiTraceRawRequest {
     taskType: string | null
     input: unknown
     feedback: string | null
+    /** UI 执行等业务场景的其余上下文（caseNodeId / step / observation 等）按原样透传 */
+    [key: string]: unknown
   }
   tools: string[]
 }
@@ -461,6 +463,8 @@ export interface UiProgressDetail {
   status: string
   nodeId: string
   caseSort: number
+  /** 用例标题（取冻结快照），缺失时进度文案只展示序号 */
+  caseTitle?: string | null
   step: number
   stepTotal: number
   actions: number
@@ -488,12 +492,16 @@ export interface UiActionLog {
   executionId: string
   snapshotNodeId: string | null
   caseSort: number | null
+  /** 用例标题（取执行冻结快照），供轨迹按用例分组 */
+  caseTitle: string | null
   phase: string | null
   seq: number | null
   kind: string
   action: string | null
   targetRef: string | null
   params: Record<string, unknown> | null
+  /** 动作的自然语言描述；存量行为 null，前端按 action + params 降级推导 */
+  actionText: string | null
   reasonCode: string | null
   observationDigest: string | null
   observation: Record<string, unknown> | null

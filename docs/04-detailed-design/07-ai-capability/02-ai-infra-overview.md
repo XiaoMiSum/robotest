@@ -962,7 +962,7 @@ AI 能力域（配置、任务、助手、缺陷分析、辅助功能）全部�
 - **失败原因记录**：执行终止时 `ai_task_execution.terminate_msg` 与 `ai_task.terminate_msg` 写入脱敏后的底层真实失败原因（见 4.5），错误码 `terminate_code` 保持稳定；不得仅以 `1000018117` 等通用文案代替真实原因。
 - **总开关联动**：开关关闭 → 新提交拒绝（1000018101）；存量 `running / waiting_confirmation` 执行批量终止置 `aborted`（原因「AI 总开关关闭」）；任务、提案与轨迹数据保留可查。
 - **审计**：提交、终止、再次执行、采纳、驳回全部记审计（含任务 ID、执行 ID、提案键、操作人）；轨迹只增不改。
-- **决策原始数据留存**：`AiModelClient` 在任务域模型调用处统一采集——请求侧仅保留业务上下文与工具声明摘要（`detail.rawRequest`），响应侧保留聚合后的完整 `content`、工具调用原文、`finishReason` 与 `usage`（`detail.rawResponse`），随当次 `ai_decision` 事件写入轨迹；采集不改动 Spring AI 传输与重试机制，不记录 API Key / Token，不另写日志。请求摘要与完整响应均不做长度截断，沿用项目 / 任务归属可见性（3.8）。
+- **决策原始数据留存**：`AiModelClient` 在任务域模型调用处统一采集——请求侧仅保留业务上下文与工具声明摘要（`detail.rawRequest`），响应侧保留聚合后的完整 `content`、工具调用原文、`finishReason` 与 `usage`（`detail.rawResponse`），随当次 `ai_decision` 事件写入轨迹；采集不改动 Spring AI 传输与重试机制，不记录 API Key / Token，不另写日志。请求摘要与完整响应均不做长度截断，沿用项目 / 任务归属可见性（3.8）。`ui_execution` 的决策与判定调用同属任务域，按同一口径写入，其 `rawRequest.context` 为用例上下文与观察摘要（`docs/04-detailed-design/03-function-testing/09-ai-ui-testing.md` 4.5）。
 
 ### 4.3 用量记录
 
@@ -1197,3 +1197,4 @@ ALTER TABLE ai_usage_log ADD COLUMN cost numeric(14,6) NOT NULL DEFAULT 0;
 | V1.0 | 2026-11-28 | 登记 UI 执行显式范围与快照版本必填契约。 |
 | V1.0 | 2026-11-28 | 补齐 `ui_execution` 与底座的映射：2.3 明确 `capabilities.vision` 与业务端 `imageInput` 等价，4.2 将 `ui_execution` 纳入必需 `vision` 选型并把无候选映射为 1000011051；`ExecutionControl` 增 `reserve/commit/release` 支撑调用前硬预留，普通任务仍按调用后累计（2.3、3.6.1、3.6.2、4.2）。 |
 | V1.0 | 2026-11-30 | `ui_execution` 取消必需 `vision` 能力：3.6.1 不要求图像能力、4.2 改为纯文本选型且不再映射 1000011051、4.3 记 `call_type=chat`、4.5 明确图片无候选分支不适用于 UI 执行；`imageInput` 保留为兼容字段。 |
+| V1.0 | 2026-12-15 | 明确 `ui_execution` 的决策与判定调用同属任务域，按 4.2 决策原始数据留存口径写入 `ai_decision.detail.rawRequest` / `rawResponse`（4.2）。 |

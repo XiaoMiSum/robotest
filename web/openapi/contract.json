@@ -21126,6 +21126,9 @@
             "type": "integer",
             "format": "int32"
           },
+          "caseTitle": {
+            "type": "string"
+          },
           "phase": {
             "type": "string"
           },
@@ -21145,6 +21148,9 @@
           "params": {
             "type": "object",
             "additionalProperties": {}
+          },
+          "actionText": {
+            "type": "string"
           },
           "reasonCode": {
             "type": "string"

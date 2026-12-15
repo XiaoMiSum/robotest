@@ -128,8 +128,9 @@ COMMENT ON TABLE ft_preset_actions IS '项目级默认预置动作（单行聚�
 | action | varchar(30) | NULL | 原语名（`action`/`action_failed` 必填） |
 | target_ref | varchar(20) | NULL | 元素临时引用 |
 | params | jsonb | NULL | 占位符原文；evaluate 即 JS 源码逐字留痕 |
+| action_text | varchar(500) | NULL | 动作的自然语言描述（动作 + 目标元素 + 写入内容），轨迹行直接展示；目标元素由动作前观察的元素表解析，解析不到时退化元素引用 |
 | reason_code | varchar(30) | NULL | 失败原因码（枚举见 Runner 分册 3.2.4） |
-| observation_digest | text | NULL | 观察摘要（元素树与语义摘要的压缩留痕） |
+| observation_digest | text | NULL | 观察摘要（人类可读：页面标题 / 地址 / 弹窗与提示条数 / 元素数 / 截断标记），供轨迹行与失败行展开前展示 |
 | observation | jsonb | NULL | 完整观察；仅 `action_failed` 与 `verdict` 行留存，其余为 null |
 | screenshot_ref | varchar(500) | NULL | 文件资源 UUID（非 URL）；截图本体在对象存储，访问经服务端换签 |
 | tokens_in / tokens_out | int | NULL | 该动作所在步的模型调用消耗；明细口径，不与任务级汇总对账 |
@@ -151,6 +152,7 @@ CREATE TABLE ui_action_log (
     action             varchar(30) NULL,
     target_ref         varchar(20) NULL,
     params             jsonb NULL,
+    action_text        varchar(500) NULL,
     reason_code        varchar(30) NULL,
     observation_digest text NULL,
     observation        jsonb NULL,
@@ -166,6 +168,8 @@ CREATE INDEX idx_ui_action_log_execution ON ui_action_log (execution_id, case_so
 CREATE INDEX idx_ui_action_log_case ON ui_action_log (snapshot_node_id, seq);
 COMMENT ON TABLE ui_action_log IS 'AI 执行动作明细（唯一事实源，按批次/执行/用例/步骤归档，追加式）';
 COMMENT ON COLUMN ui_action_log.case_sort IS '用例在批次内的顺序，任务级轨迹按 (case_sort, seq) 排序';
+COMMENT ON COLUMN ui_action_log.action_text IS '动作的自然语言描述，轨迹行直接展示；目标元素取动作前观察的元素表';
+COMMENT ON COLUMN ui_action_log.observation_digest IS '人类可读观察摘要（页面标题 / 地址 / 弹窗与提示条 / 元素数 / 截断标记）';
 COMMENT ON COLUMN ui_action_log.observation IS '完整观察，仅失败动作与验证阶段留存，用于审计与回放';
 COMMENT ON COLUMN ui_action_log.screenshot_ref IS '文件资源 UUID，非 file:// 或直链；访问经服务端换签';
 COMMENT ON COLUMN ui_action_log.tokens_in IS '动作级用量明细，不参与 ai_task / ai_task_execution 汇总对账';
@@ -490,7 +494,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 - **停批后重发**：不单独设接口，仍走本接口（`scope=selected`）；默认由前端按 `precheck.cases[].lastResult` 与 `actionOutcomeUnknown` 预勾选「未执行 + 阻塞」用例，`pass` / `fail` 与结果未知的用例默认不勾选（用户核实后手选），服务端只校验 `caseIds` 属于本计划，不做"已通过不重跑"的强制拦截。每次重发生成独立任务与执行记录，历史判定与轨迹保留，计划统计按用例最新判定聚合。
 - **处理**：发起即冻结当前计划用例快照——服务端从 `ft_plan_node_snapshot` 按 `case / precondition / step / expected` 节点提取**结构化用例数据**（节点 ID、type、title、parent_id、sort_order，不经既有 120 字符截断），模块锚点由用例快照的 `document_snapshot_id` 定位文档模块后沿 `ft_plan_module_snapshot.parent_id` 上溯得到树路径，环境内容取环境快照、预算与模型入参，连同校验通过的 `snapshotRevision` 一并写入 `ai_task.input`；正文在每次模型调用前由处理器按冻结结构拼装为 markdown（见 4.2）、不预先落库（未同步的脑图修改不进本次执行）。`type=ui_execution`；执行行 `promptScene` 按 AI Task 现有规则记 `ui_execution`，两个模型场景 `ui_execution_decision` / `ui_execution_verdict` 由处理器调用 `AiModelClient` 时直接传入并用于用量归因。任务创建即启动执行（`status=running`，执行实例 `running`），提交即返回。
 - **响应**：AI 底座 3.6.2 同构（`taskId` / `executionId` / `status` / ...）。
-- **进度 / 终止**：复用现有 REST——任务详情 `GET /api/ai/tasks/{taskId}`（2s 轮询取终态）、执行轨迹 `GET /api/ai/tasks/{taskId}/executions/{executionId}/events?afterSeq=`（游标轮询取进度）与终止 `POST /api/ai/tasks/{taskId}/executions/{executionId}/abort`（AI 底座 3.6.3/3.6.4）；不新增 SSE / WS 端点、不改 DTO 与契约，UI 执行不消费轨迹的 WebSocket 推送；进度经 `status_change` 事件承载，`detail.kind=ui_progress`，含用例序号 / 标题、步骤 x/y、动作数 / 上限、四值计数与 `status`，`summary` 为「第 N/M 条用例 · 步骤 x/y · 已 a 动作」（概设 4.1）；分母取自冻结快照；轮询失败保留上次值并自动续拉，轮询周期 2 秒，端到端延迟另计；无步骤用例的拆解结果写入 `status_change` 事件 `detail.kind=ui_decompose`，不新增事件类型、不回写用例；终止按 4.2 有界等待回执并退出循环，已写入判定不回滚。
+- **进度 / 终止**：复用现有 REST——任务详情 `GET /api/ai/tasks/{taskId}`（2s 轮询取终态）、执行轨迹 `GET /api/ai/tasks/{taskId}/executions/{executionId}/events?afterSeq=`（游标轮询取进度）与终止 `POST /api/ai/tasks/{taskId}/executions/{executionId}/abort`（AI 底座 3.6.3/3.6.4）；不新增 SSE / WS 端点、不改 DTO 与契约，UI 执行不消费轨迹的 WebSocket 推送；进度经 `status_change` 事件承载，`detail.kind=ui_progress`，含用例序号 / 标题（`caseSort` / `caseTitle`）、步骤 x/y、动作数 / 上限、四值计数与 `status`，`summary` 为「用例 N · 用例标题 · 步骤 x/y · 已 a 动作」（概设 4.1）；分母取自冻结快照；轮询失败保留上次值并自动续拉，轮询周期 2 秒，端到端延迟另计；无步骤用例的拆解结果写入 `status_change` 事件 `detail.kind=ui_decompose`，不新增事件类型、不回写用例；终止按 4.2 有界等待回执并退出循环，已写入判定不回滚。
 
 ### 3.9 计划接口改造（既有接口变更点）
 
@@ -512,10 +516,12 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
   "list": [
     {
       "id": "…", "executionId": "…", "snapshotNodeId": "…", "caseSort": 3,
+      "caseTitle": "新建工作空间",
       "phase": "step_2", "seq": 5, "kind": "action_failed",
       "action": "click", "targetRef": "e12",
+      "actionText": "点击「新建空间」按钮",
       "params": null, "reasonCode": "covered",
-      "observationDigest": "「新建」被遮罩层覆盖",
+      "observationDigest": "页面「我的空间 - RoboTest」/workspaces · 弹窗 1 个 · 无提示条 · 元素 128 个",
       "observation": null,
       "screenshotRef": null, "tokensIn": 0, "tokensOut": 0,
       "createdAt": "2026-10-14T03:01:12Z"
@@ -525,7 +531,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 }
 ```
 
-- **口径**：`params` 中密码为占位符原文、`evaluate` 为 JS 源码逐字（概设 4.7 护栏 1）；`observation` 仅 `action_failed` / `verdict` 行返回完整观察，其余为 null（列表默认不展开，按需回填）；`screenshotRef` 为文件资源 UUID，前端经服务端换签 URL 取图，不直接拼接存储地址；批次汇总（pass/fail/block/skipped/untested 计数）取自任务 `result_meta`，不另设接口。`ui_action_log` 为 UI 执行动作明细的**唯一事实源**（含 `execution_id`，与执行实例 / 重试对账）；通用执行轨迹 `GET /api/ai/tasks/{taskId}/executions/{executionId}/events` 在 UI 执行批次中仅承载进度与状态摘要（`ui_progress` / `ui_decompose` / `status_change`），不重复落动作明细；两者按 `taskId` / `executionId` 关联。动作明细的 token 仅作展示，不与任务 / 执行级汇总对账。
+- **口径**：`caseTitle` 取该执行冻结快照（`ai_task.input.frozen.cases[]`）中 `nodeId = snapshotNodeId` 的用例标题，供轨迹按用例分组展示；`actionText` 为动作的自然语言描述（动作 + 目标元素 + 写入内容），元素名由动作前观察的元素表解析，解析不到时退化元素引用，存量行为 null 由前端按同一规则降级推导；`params` 中密码为占位符原文、`evaluate` 为 JS 源码逐字（概设 4.7 护栏 1）；`observationDigest` 为人类可读观察摘要，`observation` 仅 `action_failed` / `verdict` 行返回完整观察，其余为 null（列表默认不展开，前端折叠展示完整 JSON）；`screenshotRef` 为文件资源 UUID，前端经服务端换签 URL 取图，不直接拼接存储地址；批次汇总（pass/fail/block/skipped/untested 计数）取自任务 `result_meta`，不另设接口。`ui_action_log` 为 UI 执行动作明细的**唯一事实源**（含 `execution_id`，与执行实例 / 重试对账）；通用执行轨迹 `GET /api/ai/tasks/{taskId}/executions/{executionId}/events` 在 UI 执行批次中仅承载进度与状态摘要（`ui_progress` / `ui_decompose` / `status_change`），不重复落动作明细；两者按 `taskId` / `executionId` 关联。动作明细的 token 仅作展示，不与任务 / 执行级汇总对账。
 
 **截图签名访问**（轨迹行 `verdict` 的缩略图与大图统一走换签，不直接拼接存储地址）：
 
@@ -642,8 +648,8 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 1. **冻结结构化上下文**：发起即从 `ft_plan_node_snapshot` 按 `case / precondition / step / expected` 节点提取结构化用例数据（节点 ID、type、title、parent_id、sort_order，不截断），模块锚点由用例快照的 `document_snapshot_id` 定位文档模块后沿 `ft_plan_module_snapshot.parent_id` 上溯（未关联模块则为空），环境内容、模型与步级 / 批次预算一并写入 `ai_task.input`；未同步修改不进本次执行。正文不预先落库，在每次模型调用前由本策略按冻结结构拼装为 markdown。
 2. **预置动作**：按 4.4 三态解析 → 下发 `initial_actions.execute` → 按 Runner 详设 4.6 校验单次最终回执。批次级逐步结果进入执行事件（`detail.kind=action`、`phase=precondition`）；`ui_action_log` 仅记录归属于用例的动作与判定。失败即批次终止（`aborted`，执行失败为 `abort_meta.reason=preset_failed`，引用无法解析为 `preset_unresolved`；`error_msg` 写明已知步骤与原因），**不为任何用例写执行记录 / 判定**（用例保持未执行、不计 skipped），不烧 AI 预算。
 3. **用例级循环**（`sort_order`）：前置阶段 → 逐步动作循环 → 验证阶段 → 判定回写 → 止损检查（连续 3 条 `block` 自动停批 → `aborted`，`abort_meta.reason=consecutive_blocked` 并记录已完成 / 未执行条目）。
-4. **动作循环**：组包（从 `ai_task.input` 读结构化用例数据拼 markdown 正文 + 当前步骤 + 压缩后的轨迹历史 + 最新观察，含 80% 收敛注入与「动作 + 参数」原样重复失败 ≥2 次的换路注入，轨迹历史携带动作参数以便模型识别原样重试）→ 单次模型调用（`AiModelClient` 门面，处理器直接传场景 `ui_execution_decision`，调用前后刷新任务心跳）→ 解析模型输出为「下一动作」或「步骤完成」（JSON 契约见 4.5，解析失败至多重试 2 次，仍失败转用例 `block`）→ 下发 → 等 `action.result` → 预算/取消检查（每动作一次，`budgetSeq` 对账）→ 写一条 `status_change` 进度事件（`detail.kind=ui_progress`，见 3.8）；动作明细写 `ui_action_log`（唯一事实源，含 `case_sort`；失败动作留存完整 `observation`）。无步骤用例在拆解完成时写 `detail.kind=ui_decompose` 事件，步骤分母取自拆解结果但不回写用例。
-5. **验证阶段**：`observe(reason=verify)` 取证（强制截图）→ 组包判定场景（处理器直接传 `ui_execution_verdict`，纯文本；正文含结构化观察文本与截图引用（文件资源 UUID），并前置一行确定性的界面状态摘要（标题 / 地址 / 打开弹窗数 / 提示条，弹窗状态只取 `semantic.dialogs`），不携带图片字节）→ 四值输出 → 服务端校验证据引用（观察序号 / 文件资源 UUID 对应文件存在、属于本用例验证阶段，校验失败转 `block`）→ 证据与结论写执行记录 `note`；判定明细写 `ui_action_log`（留存完整 `observation` 与截图引用，供人工复核）。
+4. **动作循环**：组包（从 `ai_task.input` 读结构化用例数据拼 markdown 正文 + 当前步骤 + 压缩后的轨迹历史 + 最新观察，含 80% 收敛注入与「动作 + 参数」原样重复失败 ≥2 次的换路注入，轨迹历史携带动作参数以便模型识别原样重试）→ 单次模型调用（`AiModelClient` 门面，处理器直接传场景 `ui_execution_decision`，调用前后刷新任务心跳）→ 解析模型输出为「下一动作」或「步骤完成」（JSON 契约见 4.5，解析失败至多重试 2 次，仍失败转用例 `block`）→ 下发 → 等 `action.result` → 预算/取消检查（每动作一次，`budgetSeq` 对账）→ 写一条 `status_change` 进度事件（`detail.kind=ui_progress`，见 3.8）。每次决策调用写一条 `ai_decision` 轨迹事件（沿用 AI 底座 2.6.3 事件类型）：`summary` 为本次动作的自然语言描述，`detail` 含 `action` / `params` 与 `rawRequest` / `rawResponse`（采集口径见 4.5），输出修复重试另含 `repairAttempt` / `validationError`。动作结果写 `ui_action_log`（唯一事实源，含 `case_sort`、自然语言 `action_text`、人类可读 `observation_digest`；失败动作留存完整 `observation`）。无步骤用例在拆解完成时写 `detail.kind=ui_decompose` 事件，步骤分母取自拆解结果但不回写用例。
+5. **验证阶段**：`observe(reason=verify)` 取证（强制截图）→ 组包判定场景（处理器直接传 `ui_execution_verdict`，纯文本；正文含结构化观察文本与截图引用（文件资源 UUID），并前置一行确定性的界面状态摘要（标题 / 地址 / 打开弹窗数 / 提示条，弹窗状态只取 `semantic.dialogs`），不携带图片字节）→ 四值输出 → 服务端校验证据引用（观察序号 / 文件资源 UUID 对应文件存在、属于本用例验证阶段，校验失败转 `block`）→ 证据与结论写执行记录 `note`；判定调用同样写 `ai_decision` 轨迹事件（`summary` 为「取证判定」，`detail` 含 `rawRequest` / `rawResponse`），判定明细写 `ui_action_log`（留存完整 `observation` 与截图引用，供人工复核）。
 6. **回写**：复用既有 `submitExecutionRecord` 内部链路，`result` 取 `pass/fail/block/skipped`、`source='ai'`、`executor_id`=批次提交人；同步快照 `last_result`；进度统计经既有聚合自动生效（skipped 分支见 3.9）。**追加式与时序**：执行记录一律新增，任何来源都不物理覆盖既有行；同一冻结用例在本批次内只追加一条（按 `snapshot_node_id` + `execution_id` 去重，重复到达直接丢弃）。提交入口在同一事务内锁定计划节点行，取 `is_deleted=false` 的「最新有效记录」（按 `executed_at DESC, id DESC`）并追加新记录，再将 `ft_plan_node_snapshot.last_result` 派生为该最新记录的 `result`。若最新有效记录为 `source='manual'` 且其 `created_at` 晚于本批次 `ai_task.created_at`，AI 回写**不追加**、保留人工结论与快照状态；否则正常追加。历史批次与人工改判各有独立记录，计划「最新判定」始终由最新有效记录决定，历史逐条可查（4.3）。
 7. **批次收尾**：`result_meta` 写 `{counts:{pass,fail,block,skipped,untested}, caseResults:[…], budget:{actions,tokens,cost}}`（键名与执行结果枚举一致，不使用 `blocked` / `result` 等旧字段）；正常跑完任务置 `closed`；终止类走下方落存口径，已写判定不回滚。
 - **终止**：`POST /api/ai/tasks/{taskId}/executions/{executionId}/abort` 请求中止 → 停止新动作派发、有界等待在途动作结果 → 在回执到达或等待窗口到期时退出主循环 → 下发 `session.end(reason=cancelled)` → 任务置 `aborted`，已写判定与轨迹保留；已派发无结果的用例标 `unknown`，终态拒收迟到回执，不自动重试未知（4.1）。
@@ -685,6 +691,8 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 - **模型解析**：`input.modelId` 在提交期校验可用性并写入执行行 `model_id`，本批次决策与判定均使用该模型；未传时取系统默认模型。失败重试复用同一模型（AI 底座任务口径）。
 - **输出契约**：决策输出固定 JSON——`{ "action": "<15 原语之一>", "params": {...} }` 或 `{ "stepDone": true }`；判定输出固定 JSON——`{ "verdict": "pass|fail|block|skipped", "reason": "...", "items": [{ "expectation": "<必要预期>", "met": true|false, "evidence": { "observationSeq": n, "screenshotRef": "..." } }] }`，多项必要预期逐项列出、单项可只含一条；单项 `met=false` 且有确定反证 → 整体 `fail`，任一必要预期证据缺失 → 整体 `block`（4.3）。解析失败至多重试 2 次（追加"仅输出 JSON"的修复提示），仍失败转用例 `block`；参数不符合原语 schema 时不猜测执行，直接判 `block` 并留痕。
 - **上下文压缩**：长用例历史按「最近 8 个动作完整 + 更早动作摘要 + 总 token 上限」组包；截图按 1280px 长边、300KB 上限压缩并留证但不进入模型上下文，超限只保留验证截图。
+- **决策原始数据采集**：决策与判定两次模型调用按 AI 底座 2.6.3 / 4.2 写入 `ai_decision.detail.rawRequest` 与 `rawResponse`；`rawRequest` 只含 `model` / `promptScene` / `context` / `tools`，`context` 为 UI 业务上下文（`taskType`、`caseNodeId`、`step`、观察摘要、轨迹历史、收敛与换路提示），不含 system 提示词、模型 options 与密钥；`rawResponse` 沿用底座结构（`content` / `toolCalls` / `finishReason` / `usage`），两键均不截断。
+- **轨迹呈现留痕**：动作写回时生成 `ui_action_log.action_text`，按原语输出自然语言——`navigate` 打开地址、`back` 返回上一页、`switch_tab` / `close_tab` 切换 / 关闭标签页、`click` 点击元素、`fill` 在元素填写值、`press` 在元素按键、`select` 在元素选择选项、`hover` 悬停元素、`scroll` 滚动、`find_text` 查找文本、`wait` 等待秒数、`screenshot` 截图取证、`dialog` 接受 / 关闭弹窗、`evaluate` 执行脚本；元素文案按 `refHint.text` / `refHint.placeholder` / `refHint.selector`，或 `ref` 在动作前观察 `elements` 的 `text` / `placeholder` / `name` 解析成「文案 + role」，解析不到时退化元素引用。同一时点生成人类可读 `observation_digest`（页面标题 / 地址 / 弹窗与提示条 / 元素数 / 截断标记），不写哈希、不写密码值。
 - 场景传参：两场景由 `ui_execution` 处理器在 `AiModelClient` 调用时直接传入（执行行的 `promptScene` 按 AI Task 现有规则记任务 `type=ui_execution`，不写场景值）。
 - 用量记账：每步调用按场景归因写 `ai_usage_log`（`prompt_scene` 分别为两场景）；`ui_action_log.tokens_in/out` 为动作级明细展示，不与任务 / 执行级汇总对账。
 
@@ -794,9 +802,10 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 
 ### 5.4 执行中呈现与执行详情（双端一致）
 
-- **执行中**：复用现有 AI Task REST 接口呈现进度——任务详情 2s 轮询取终态、轨迹 `afterSeq` 游标轮询取 `status_change` / `detail.kind=ui_progress` 事件，显示「3/12 · 当前用例 · 步骤 2/5 · 已 15 动作」（轮询周期 2 秒，端到端延迟另计，无「SSE 断连」状态；轮询失败保留上次值并自动续拉）；[取消] 走既有执行终止接口（3.6.4，二次确认）；批次条随任务状态流转（进行中 running / 已完成 closed / 已终止 aborted）。取消入口与发起一致，仅校验当前用户是否为当前项目成员，不新增 RBAC 权限码、不校验项目角色，按成员归属与业务状态呈现、不按权限码显隐；批次条与取消按钮双端一致渲染。
+- **执行中**：复用现有 AI Task REST 接口呈现进度——任务详情 2s 轮询取终态、轨迹 `afterSeq` 游标轮询取 `status_change` / `detail.kind=ui_progress` 事件，显示「用例 3/12 · 新建工作空间 · 步骤 2/5 · 已 15 动作」（轮询周期 2 秒，端到端延迟另计，无「SSE 断连」状态；轮询失败保留上次值并自动续拉）；[取消] 走既有执行终止接口（3.6.4，二次确认）；批次条随任务状态流转（进行中 running / 已完成 closed / 已终止 aborted）。取消入口与发起一致，仅校验当前用户是否为当前项目成员，不新增 RBAC 权限码、不校验项目角色，按成员归属与业务状态呈现、不按权限码显隐；批次条与取消按钮双端一致渲染。
 - **执行详情**：复用任务详情页，`ui_execution` 类型渲染：
-  - **轨迹列表**（按用例 → 阶段分组的时间线，排序 `(caseSort, seq)`）：`kind=action` 行显示「动作 + 目标 + 摘要」，`action_failed` 红色标原因码中文映射，`verdict` 行显示四值徽标与证据文字，`note` 行灰字；`action_failed` / `verdict` 行可展开完整观察（元素表折叠）；截图引用经签名 URL 渲染缩略图点开大图；`evaluate` 的 `params` 源码等宽展示逐字可查；密码位置显示占位符原文。
+  - **轨迹列表**（按用例 → 阶段分组的时间线，排序 `(caseSort, seq)`）：分组头取 `caseTitle` 展示「用例 N · 用例标题」；`kind=action` 行显示 `actionText` 自然语言动作，`action_failed` 红色标原因码中文映射并附可读观察摘要，`verdict` 行显示四值徽标与证据文字，`note` 行灰字；`action_failed` / `verdict` 行与观察摘要均可展开完整观察（元素表折叠），不展示 `observationDigest` 的机器摘要；截图引用经签名 URL 渲染缩略图点开大图；`evaluate` 的 `params` 源码等宽展示逐字可查；密码位置显示占位符原文。`actionText` 为空的存量行按同一规则由 `action` + `params` 降级推导。
+  - **通用轨迹**：`ai_decision` 事件展开为「请求摘要 / 模型响应」两段；缺少 `rawRequest` / `rawResponse` 的历史事件改为展示「决策明细」（动作 + 参数），不再落「暂无原始数据」空态。
   - **批次汇总**：pass/fail/block/skipped 四色计数（取自任务 `result_meta`，`untested` 单列）。
   - **判定复核**：批次进入终态后在详情页展示「判定复核」区（独立于提案区），显示抽样进度「已复核 X / 应复核 Y」；每条列出用例标题、AI 判定四值徽标、判定证据摘要与截图缩略图；待复核行提供「一致 / 不一致」单选与说明输入，选择「不一致」时说明必填；提交后行内展示复核结论、复核时间与说明，不支持覆盖已提交结论；无 AI 判定或非 `ui_execution` 任务时整区不渲染。
   - **改判**：跳转计划详情既有执行记录入口（无新代码）。
@@ -818,20 +827,21 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 
 ### 6.2 数据库变更清单
 
-判定回写升级使用 `server/src/main/resources/db/migration/V20261129000000__ui_verdict_writeback.sql`，在基础迁移之后、启用新版后端之前执行。判定复核表升级使用 `server/src/main/resources/db/migration/V20261206000000__ui_verdict_review.sql`，在判定回写迁移之后执行。`execution_id` 不回填，旧版后端仍可写入人工记录。添加可空列和创建索引需要表锁，存量大表应安排维护窗口并提前评估锁等待和扫描时长。仅在确认无需保留执行关联时才按迁移注释回滚；只移除索引和关联列，保留执行记录。
+判定回写升级使用 `server/src/main/resources/db/migration/V20261129000000__ui_verdict_writeback.sql`，在基础迁移之后、启用新版后端之前执行。判定复核表升级使用 `server/src/main/resources/db/migration/V20261206000000__ui_verdict_review.sql`，在判定回写迁移之后执行。动作描述列升级使用 `server/src/main/resources/db/migration/V20261216000000__ui_action_log_action_text.sql`，在判定复核迁移之后执行。`execution_id` 与 `action_text` 均不回填，旧版后端仍可写入人工记录。添加可空列和创建索引需要表锁，存量大表应安排维护窗口并提前评估锁等待和扫描时长。仅在确认无需保留执行关联时才按迁移注释回滚；只移除索引和关联列，保留执行记录。
 
 1. 新增 `ft_environment`、`ft_preset_actions`、`ui_action_log`、`ui_screenshot_cleanup`、`ui_verdict_review`、`ai_runner_instance`（2.1、2.3，含索引）；
 2. `ft_plan_execution_record` 加 `source` 列（2.2）；
 3. `ai_task` 加 `abort_meta` 列与同计划运行中批次部分唯一索引 `uk_ai_task_ui_running_plan`（2.2）；
-4. `ft_plan` 保留历史列 `environment varchar(200)` 原样，新增 `environment_id uuid` 与索引 `idx_ft_plan_environment_id`（2.2，存量历史值不改写、不回填）；
-5. 更新 `schema.sql` 两处列注释（`result`、`last_result`）与新增表 / 新列 / 新索引；
-6. **无数据回填、不自动匹配**：不将历史自由文本解析匹配为环境实体，历史值仅经 `legacyEnvironmentText` 只读展示、待用户重新绑定（2.2、3.9）；
-7. **基线 + 版本化脚本双交付**（数据库规范 §5）：全量基线 `server/src/main/resources/db/schema.sql` 与版本化迁移目录 `server/src/main/resources/db/migration/` 同步维护；
+4. `ui_action_log` 加 `action_text varchar(500)` 可空列与列注释（2.1.3，存量行不回填，前端降级推导）；
+5. `ft_plan` 保留历史列 `environment varchar(200)` 原样，新增 `environment_id uuid` 与索引 `idx_ft_plan_environment_id`（2.2，存量历史值不改写、不回填）；
+6. 更新 `schema.sql` 两处列注释（`result`、`last_result`）与新增表 / 新列 / 新索引；
+7. **无数据回填、不自动匹配**：不将历史自由文本解析匹配为环境实体，历史值仅经 `legacyEnvironmentText` 只读展示、待用户重新绑定（2.2、3.9）；
+8. **基线 + 版本化脚本双交付**（数据库规范 §5）：全量基线 `server/src/main/resources/db/schema.sql` 与版本化迁移目录 `server/src/main/resources/db/migration/` 同步维护；
    - 基线版本号：本期以 `V20261127000000__ai_ui_testing.sql` 作为迁移目录首个脚本，内容与基线增量一致；
    - 已有环境升级路径：存量库按版本号升序执行 `db/migration` 下全部脚本，执行记录表由框架迁移工具维护；新库直接以 `schema.sql` 初始化并登记基线版本为当前最大版本；
    - **版本比对口径**：新库全量建库结果与「上一版全量基线 + 本版全部增量脚本顺序执行」结果做结构与数据字典比对，两路必须一致；出现分叉以本版全量基线为准修正增量脚本，比对覆盖 `ft_plan`「保留历史列 + 新增列」两路一致；
    - CI 迁移测试：CI 增加「空库跑 `schema.sql` → 与「空库跑全量迁移脚本」结构比对一致」与「存量库升级后跑一遍本模块接口冒烟」两个检查项，任一处结构漂移即失败；
-8. 回滚：按迁移脚本逆序执行对应回滚说明（`DROP` 六张新表 + `DROP COLUMN source` + `DROP COLUMN abort_meta` + `DROP INDEX uk_ai_task_ui_running_plan` + `DROP INDEX idx_ft_plan_environment_id` + `DROP COLUMN ft_plan.environment_id`），**历史列 `environment` 不删不改**，应用回退后旧值原样保留、不丢数据；新功能未上线即回滚、无业务数据损失。
+9. 回滚：按迁移脚本逆序执行对应回滚说明（`DROP` 六张新表 + `DROP COLUMN source` + `DROP COLUMN abort_meta` + `DROP COLUMN ui_action_log.action_text` + `DROP INDEX uk_ai_task_ui_running_plan` + `DROP INDEX idx_ft_plan_environment_id` + `DROP COLUMN ft_plan.environment_id`），**历史列 `environment` 不删不改**，应用回退后旧值原样保留、不丢数据；新功能未上线即回滚、无业务数据损失。
 
 ### 6.3 错误码与契约
 
@@ -891,3 +901,4 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 | V1.0 | 2026-12-15 | 决策提示词补动作纪律：以最新观察为唯一事实来源，`not_found` / `timeout` 须先等待或换定位、同动作 3 败换策略，目标结果已出现时不得重复提交同一动作（4.5）。 |
 | V1.0 | 2026-12-15 | 步进提示改为按「动作 + 参数」签名统计原样重复失败（≥2 次注入换路提示），轨迹历史携带动作参数；决策提示词声明 `ref` 只在生成它的那次观察内有效（4.2、4.5）。 |
 | V1.0 | 2026-12-15 | 判定证据前置确定性界面状态摘要，弹窗状态只取 `semantic.dialogs`，避免把页面「新建…」入口误读为未关闭弹窗而判假反证（4.2、4.5）。 |
+| V1.0 | 2026-12-15 | 轨迹可读化：`ui_action_log` 新增 `action_text`（自然语言动作）列并把 `observation_digest` 收敛为人类可读观察摘要；`action-logs` 响应补 `caseTitle` / `actionText`，进度事件补 `caseTitle`；UI 决策与判定模型调用按 AI 底座口径写 `ai_decision.detail.rawRequest` / `rawResponse`；轨迹行展示自然语言动作与可读观察摘要，完整观察折叠查看（2.1.3、3.8、3.10、4.2、4.5、5.4、6.2）。 |

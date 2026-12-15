@@ -17,6 +17,8 @@ public class AiActionLogRespDTO {
     private UUID executionId;
     private UUID snapshotNodeId;
     private Integer caseSort;
+    /** 用例标题取执行冻结快照，供轨迹按用例分组展示；快照缺失时为 null */
+    private String caseTitle;
     private String phase;
     private Integer seq;
     private String kind;
@@ -25,6 +27,8 @@ public class AiActionLogRespDTO {
 
     /** 占位符原文；evaluate 为 JS 源码逐字 */
     private Map<String, Object> params;
+    /** 动作的自然语言描述；存量行为 null，前端按 action + params 降级推导 */
+    private String actionText;
     private String reasonCode;
     private String observationDigest;
     private Map<String, Object> observation;

@@ -100,8 +100,8 @@ class UiExecutionLoopTest {
     @Test
     void successfulStepVerdictAndWritebackClosesBatch() throws Exception {
         when(decisions.call(eq(task), eq(execution), eq(model), eq(UiStepDecisionClient.DECISION_SCENE),
-                anyMap(), anyString(), isNull(), isNull(), any(ExecutionControl.class)))
-                .thenReturn("{\"stepDone\":true}");
+                anyMap(), anyString(), isNull(), isNull(), anyMap(), any(ExecutionControl.class)))
+                .thenReturn(call("{\"stepDone\":true}"));
         when(decisions.verdictVariables(anyString(), anyString(), anyString()))
                 .thenAnswer(invocation -> Map.of("caseContext", invocation.getArgument(0),
                         "evidence", invocation.getArgument(1), "hints", invocation.getArgument(2)));
@@ -111,11 +111,11 @@ class UiExecutionLoopTest {
                         && variables.get("evidence").contains("b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3")
                         && variables.get("evidence").contains("界面状态：")
                         && variables.get("evidence").contains("打开弹窗=无")),
-                anyString(), isNull(), isNull(), any(ExecutionControl.class)))
-                .thenReturn("""
+                anyString(), isNull(), isNull(), anyMap(), any(ExecutionControl.class)))
+                .thenReturn(call("""
                         {"verdict":"pass","items":[{"expectation":"提示已发送","met":true,
                         "evidence":{"observationSeq":1,"screenshotRef":"b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3"}}]}
-                        """);
+                        """));
         when(sessions.observe(eq(dispatch), eq(task.getId()), any(UUID.class), eq("verify"), any()))
                 .thenAnswer(invocation -> new RunnerObserveResult(invocation.getArgument(2),
                         Map.of("title", "验证页"), "b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3"));
@@ -135,6 +135,41 @@ class UiExecutionLoopTest {
     }
 
     @Test
+    void verdictInvalidEvidenceRetriesWithRepairHintInsteadOfBlocking() throws Exception {
+        when(decisions.call(eq(task), eq(execution), eq(model), eq(UiStepDecisionClient.DECISION_SCENE),
+                anyMap(), anyString(), isNull(), isNull(), anyMap(), any(ExecutionControl.class)))
+                .thenReturn(call("{\"stepDone\":true}"));
+        when(decisions.verdictVariables(anyString(), anyString(), anyString()))
+                .thenAnswer(invocation -> Map.of("caseContext", invocation.getArgument(0),
+                        "evidence", invocation.getArgument(1), "hints", invocation.getArgument(2)));
+        // 首次输出把必要预期改写了：结构不合格应回灌重填，而不是直接判阻塞
+        when(decisions.call(eq(task), eq(execution), eq(model), eq(UiStepDecisionClient.VERDICT_SCENE),
+                anyMap(), anyString(), any(), any(), anyMap(), any(ExecutionControl.class)))
+                .thenReturn(call("""
+                        {"verdict":"pass","items":[{"expectation":"提示发送成功","met":true,
+                        "evidence":{"observationSeq":1,"screenshotRef":"b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3"}}]}
+                        """), call("""
+                        {"verdict":"pass","items":[{"expectation":"提示已发送","met":true,
+                        "evidence":{"observationSeq":1,"screenshotRef":"b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3"}}]}
+                        """));
+        when(sessions.observe(eq(dispatch), eq(task.getId()), any(UUID.class), eq("verify"), any()))
+                .thenAnswer(invocation -> new RunnerObserveResult(invocation.getArgument(2),
+                        Map.of("title", "验证页"), "b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3"));
+
+        loop.run(task, execution.getId(), dispatch, Instant.now().plusSeconds(300));
+
+        verify(decisions, times(2)).call(eq(task), eq(execution), eq(model), eq(UiStepDecisionClient.VERDICT_SCENE),
+                argThat(variables -> variables.get("evidence").contains("items[].evidence 逐字照抄：")
+                        && variables.get("evidence").contains("\"observationSeq\":1")
+                        && variables.get("evidence").contains("b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3")),
+                anyString(), any(), any(), anyMap(), any(ExecutionControl.class));
+        verify(writeback).appendVerifiedVerdict(eq(task.getId()), eq(execution.getId()), eq(nodeId),
+                argThat(result -> result.verdict() == UiVerdictValidator.Verdict.PASS
+                        && result.reason() == UiVerdictValidator.Reason.EXPECTATIONS_MET),
+                contains("[AI判定] PASS"));
+    }
+
+    @Test
     void fillPlaceholderGrantsCaseScopedCredentialsAndClearsAfterCase() throws Exception {
         UUID environmentId = UUID.randomUUID();
         Map<String, Object> input = input(UUID.randomUUID(), environmentId, List.of(caseNode(nodeId, "登录用例", "首页可见")));
@@ -150,20 +185,20 @@ class UiExecutionLoopTest {
                 "expiresAt", Instant.now().plusSeconds(300).toString(),
                 "credentials", Map.of("admin", "secret")));
         when(decisions.call(eq(task), eq(execution), eq(model), eq(UiStepDecisionClient.DECISION_SCENE),
-                anyMap(), anyString(), isNull(), isNull(), any(ExecutionControl.class)))
-                .thenReturn("{\"action\":\"fill\",\"params\":{\"refHint\":\"placeholder=密码\",\"value\":\"{{admin}}\"}}",
-                        "{\"stepDone\":true}");
+                anyMap(), anyString(), isNull(), isNull(), anyMap(), any(ExecutionControl.class)))
+                .thenReturn(call("{\"action\":\"fill\",\"params\":{\"refHint\":\"placeholder=密码\",\"value\":\"{{admin}}\"}}"),
+                        call("{\"stepDone\":true}"));
         when(sessions.executeAction(eq(dispatch), eq(task.getId()), anyLong(), eq("fill"), anyMap(), any()))
                 .thenReturn(new RunnerActionResult(1L, true, null, false, Map.of("title", "首页"), null));
         when(decisions.verdictVariables(anyString(), anyString(), anyString()))
                 .thenAnswer(invocation -> Map.of("caseContext", invocation.getArgument(0),
                         "evidence", invocation.getArgument(1), "hints", invocation.getArgument(2)));
         when(decisions.call(eq(task), eq(execution), eq(model), eq(UiStepDecisionClient.VERDICT_SCENE),
-                anyMap(), anyString(), isNull(), isNull(), any(ExecutionControl.class)))
-                .thenReturn("""
+                anyMap(), anyString(), isNull(), isNull(), anyMap(), any(ExecutionControl.class)))
+                .thenReturn(call("""
                         {"verdict":"pass","items":[{"expectation":"首页可见","met":true,
                         "evidence":{"observationSeq":1,"screenshotRef":"b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3"}}]}
-                        """);
+                        """));
         when(sessions.observe(eq(dispatch), eq(task.getId()), any(UUID.class), eq("verify"), any()))
                 .thenAnswer(invocation -> new RunnerObserveResult(invocation.getArgument(2),
                         Map.of("title", "首页"), "b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3"));
@@ -188,8 +223,8 @@ class UiExecutionLoopTest {
                 caseNode(UUID.randomUUID(), "B", "预期B"),
                 caseNode(UUID.randomUUID(), "C", "预期C"))));
         when(decisions.call(eq(task), eq(execution), eq(model), eq(UiStepDecisionClient.DECISION_SCENE),
-                anyMap(), anyString(), nullable(String.class), nullable(String.class), any(ExecutionControl.class)))
-                .thenReturn("not json");
+                anyMap(), anyString(), nullable(String.class), nullable(String.class), anyMap(), any(ExecutionControl.class)))
+                .thenReturn(call("not json"));
 
         loop.run(task, execution.getId(), dispatch, Instant.now().plusSeconds(300));
 
@@ -204,8 +239,8 @@ class UiExecutionLoopTest {
     @Test
     void actionDispatchFailureRecordsUnknownCaseInAbortMeta() throws Exception {
         when(decisions.call(eq(task), eq(execution), eq(model), eq(UiStepDecisionClient.DECISION_SCENE),
-                anyMap(), anyString(), isNull(), isNull(), any(ExecutionControl.class)))
-                .thenReturn("{\"action\":\"click\",\"params\":{\"ref\":\"e1\"}}");
+                anyMap(), anyString(), isNull(), isNull(), anyMap(), any(ExecutionControl.class)))
+                .thenReturn(call("{\"action\":\"click\",\"params\":{\"ref\":\"e1\"}}"));
         when(sessions.executeAction(eq(dispatch), eq(task.getId()), anyLong(), eq("click"), anyMap(), any()))
                 .thenThrow(new IllegalStateException("runner lost"));
 
@@ -267,6 +302,12 @@ class UiExecutionLoopTest {
         String both = UiExecutionLoop.buildHints(45, 50, Map.of(signature, 3));
         assertTrue(both.contains("已使用 80% 步级动作预算"));
         assertTrue(both.contains("已原样失败 3 次"));
+    }
+
+    /** 门面返回正文 + 原始请求 / 响应；单测只关心正文，原始数据用可读占位。 */
+    private static UiStepDecisionClient.Call call(String content) {
+        return new UiStepDecisionClient.Call(content, Map.of("promptScene", "test"),
+                Map.of("content", content));
     }
 
     private static Map<String, Object> input(UUID planId, UUID environmentId, List<Object> cases) {

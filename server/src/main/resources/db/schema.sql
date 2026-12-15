@@ -2168,6 +2168,10 @@ CREATE UNIQUE INDEX uk_ai_task_ui_running_plan ON ai_task (project_id, (input->>
     WHERE type = 'ui_execution' AND status = 'running' AND is_deleted = FALSE;
 COMMENT ON COLUMN ai_task.abort_meta IS 'UI 执行失败 / 终止的过程补充记录，含 unknownCaseIds；不复用 result_meta';
 
+-- V20261216000000__ui_action_log_action_text.sql
+ALTER TABLE ui_action_log ADD COLUMN action_text varchar(500) NULL;
+COMMENT ON COLUMN ui_action_log.action_text IS '动作的自然语言描述，轨迹行直接展示；目标元素取动作前观察的元素表';
+
 CREATE TABLE ft_environment (
     id              uuid PRIMARY KEY,
     project_id      uuid NOT NULL,
@@ -2235,6 +2239,7 @@ CREATE INDEX idx_ui_action_log_execution ON ui_action_log (execution_id, case_so
 CREATE INDEX idx_ui_action_log_case ON ui_action_log (snapshot_node_id, seq);
 COMMENT ON TABLE ui_action_log IS 'AI 执行动作明细（唯一事实源，按批次/执行/用例/步骤归档，追加式）';
 COMMENT ON COLUMN ui_action_log.case_sort IS '用例在批次内的顺序，任务级轨迹按 (case_sort, seq) 排序';
+COMMENT ON COLUMN ui_action_log.observation_digest IS '人类可读观察摘要（页面标题 / 地址 / 弹窗与提示条 / 元素数 / 截断标记）';
 COMMENT ON COLUMN ui_action_log.observation IS '完整观察，仅失败动作与验证阶段留存，用于审计与回放';
 COMMENT ON COLUMN ui_action_log.screenshot_ref IS '文件域对象 key，非 file:// 或直链；访问经服务端签名';
 COMMENT ON COLUMN ui_action_log.tokens_in IS '动作级用量明细，不参与 ai_task / ai_task_execution 汇总对账';

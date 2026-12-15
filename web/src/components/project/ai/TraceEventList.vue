@@ -76,6 +76,24 @@ function displayResponseOf(event: AiTaskTraceEvent) {
   return response ? aiTraceResponseForDisplay(response) : null
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+/** 存量事件只落了动作与参数：原文缺失时用它说明模型当时做了什么，而不是留空态 */
+function decisionOf(event: AiTaskTraceEvent): Record<string, unknown> | null {
+  const detail = event.detail
+  if (!isRecord(detail) || !('action' in detail)) return null
+  const decision: Record<string, unknown> = { action: detail.action ?? null, params: detail.params ?? null }
+  if (detail.repairAttempt !== undefined) decision.repairAttempt = detail.repairAttempt
+  if (detail.validationError !== undefined) decision.validationError = detail.validationError
+  return decision
+}
+
+function hasRaw(event: AiTaskTraceEvent): boolean {
+  return Boolean(requestOf(event) || responseOf(event))
+}
+
 async function copy(section: unknown): Promise<void> {
   try {
     await navigator.clipboard.writeText(JSON.stringify(section, null, 2))
@@ -142,7 +160,7 @@ async function copy(section: unknown): Promise<void> {
           </div>
 
           <div v-if="canExpand(event) && openDetailSeq === event.seq" class="trace-events__detail">
-            <template v-if="requestOf(event) || responseOf(event)">
+            <template v-if="hasRaw(event)">
               <section class="trace-events__section">
                 <div class="trace-events__section-head">
                   <span class="trace-events__section-title">请求摘要</span>
@@ -164,7 +182,7 @@ async function copy(section: unknown): Promise<void> {
                     :initially-collapsed="true"
                   />
                 </div>
-                <div v-else class="trace-events__empty">暂无原始数据</div>
+                <div v-else class="trace-events__empty">本次调用未留存请求摘要</div>
               </section>
 
               <section class="trace-events__section">
@@ -187,10 +205,24 @@ async function copy(section: unknown): Promise<void> {
                     :initially-collapsed="true"
                   />
                 </div>
-                <div v-else class="trace-events__empty">暂无原始数据</div>
+                <div v-else class="trace-events__empty">本次调用未留存模型响应</div>
               </section>
             </template>
-            <div v-else class="trace-events__empty">暂无原始数据</div>
+            <section v-else-if="decisionOf(event)" class="trace-events__section">
+              <div class="trace-events__section-head">
+                <span class="trace-events__section-title">决策明细</span>
+                <el-button link size="small" @click="void copy(decisionOf(event))">复制</el-button>
+              </div>
+              <div class="trace-events__json">
+                <JsonResponseView
+                  :value="decisionOf(event)"
+                  path="decision"
+                  :depth="0"
+                  :initially-collapsed="false"
+                />
+              </div>
+            </section>
+            <div v-else class="trace-events__empty">该事件按设计不采集模型原文</div>
           </div>
         </li>
       </ul>

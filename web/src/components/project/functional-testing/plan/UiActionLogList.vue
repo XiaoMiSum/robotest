@@ -42,6 +42,30 @@ const PHASE_LABEL: Record<string, string> = {
 }
 const PHASE_RANK: Record<string, number> = { precondition: 0, action: 1, verify: 1 }
 
+/** 存量行 action_text 为空时按原语名给出动作标签，保证老数据也能读 */
+const ACTION_LABEL: Record<string, string> = {
+  navigate: '打开地址',
+  back: '返回上一页',
+  switch_tab: '切换标签页',
+  close_tab: '关闭标签页',
+  click: '点击',
+  fill: '填写',
+  press: '按键',
+  select: '选择',
+  hover: '悬停',
+  scroll: '滚动',
+  find_text: '查找文本',
+  wait: '等待',
+  screenshot: '截图取证',
+  dialog: '处理弹窗',
+  evaluate: '执行脚本',
+  observe: '观察页面并截图取证',
+  verdict: '取证判定',
+}
+
+/** 存量 observation_digest 是 64 位哈希：机器摘要对使用者没有信息量，按无摘要处理 */
+const MACHINE_DIGEST = /^[0-9a-f]{64}$/i
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
@@ -59,6 +83,12 @@ function rank(log: UiActionLog): number {
   return PHASE_RANK[phaseKey(log)] ?? 2
 }
 
+function caseLabelOf(log: UiActionLog): string {
+  if (log.caseSort === null) return '批次'
+  const title = log.caseTitle?.trim()
+  return title ? `用例 ${log.caseSort + 1} · ${title}` : `用例 ${log.caseSort + 1}`
+}
+
 const groups = computed<TraceGroup[]>(() => {
   const buckets = new Map<string, TraceGroup>()
   for (const log of props.logs) {
@@ -67,7 +97,7 @@ const groups = computed<TraceGroup[]>(() => {
     if (!group) {
       group = {
         key,
-        caseLabel: log.caseSort === null ? '批次' : `用例 ${log.caseSort + 1}`,
+        caseLabel: caseLabelOf(log),
         phaseLabel: phaseLabel(log),
         precondition: phaseKey(log) === 'precondition',
         failed: false,
@@ -102,16 +132,73 @@ function toggle(seq: number | null): void {
   openSeqs.value = next
 }
 
-function actionText(log: UiActionLog): string {
-  return log.action ?? log.kind
+function hintText(value: unknown): string {
+  if (typeof value === 'string') {
+    const split = value.indexOf('=')
+    return split >= 0 && split < value.length - 1 ? value.slice(split + 1).trim() : value.trim()
+  }
+  if (!isRecord(value)) return ''
+  for (const key of ['text', 'placeholder', 'selector'] as const) {
+    const candidate = value[key]
+    if (typeof candidate === 'string' && candidate.trim()) return candidate.trim()
+  }
+  return ''
 }
 
+/** 存量行的降级推导与后端同一规则：动作名 + 参数里的目标 / 取值，推导不出时只留动作名 */
+function fallbackActionText(log: UiActionLog): string {
+  const label = log.action ? (ACTION_LABEL[log.action] ?? log.action) : ACTION_LABEL[log.kind] ?? log.kind
+  const params = log.params ?? {}
+  const target = hintText(params.refHint) || (typeof params.ref === 'string' ? `元素 ${params.ref}` : '')
+  const value = typeof params.value === 'string' ? params.value : ''
+  const url = typeof params.url === 'string' ? params.url : ''
+  const detail = url || target
+  const suffix = value ? `${detail}「${value}」` : detail
+  return suffix ? `${label} · ${suffix}` : label
+}
+
+function actionText(log: UiActionLog): string {
+  return log.actionText?.trim() || fallbackActionText(log)
+}
+
+function digestText(log: UiActionLog): string {
+  const digest = log.observationDigest?.trim() ?? ''
+  return digest && !MACHINE_DIGEST.test(digest) ? digest : ''
+}
+
+function observationSummary(value: Record<string, unknown>): string {
+  const semantic = isRecord(value.semantic) ? value.semantic : {}
+  const dialogs = Array.isArray(semantic.dialogs) ? semantic.dialogs : []
+  const toasts = Array.isArray(semantic.toasts) ? semantic.toasts : []
+  const elements = Array.isArray(value.elements) ? value.elements : []
+  const title = typeof value.title === 'string' && value.title ? value.title : '—'
+  const url = typeof value.url === 'string' && value.url ? value.url : '—'
+  const dialogText = dialogs.length === 0 ? '无弹窗' : `弹窗 ${dialogs.length} 个`
+  const toastText =
+    toasts.length === 0 ? '无提示条' : `提示条「${toasts.map((item) => String(item)).join(' | ')}」`
+  const parts = [`页面「${title}」${url}`, dialogText, toastText, `元素 ${elements.length} 个`]
+  if (value.truncated === true) parts.push('已截断')
+  return parts.join(' · ')
+}
+
+/** 观察摘要：优先服务端可读摘要，存量行（哈希 / 缺失）按完整观察就地生成 */
 function observationText(log: UiActionLog): string {
+  const digest = digestText(log)
+  if (digest) return digest
   const value: unknown = log.observation
-  if (!isRecord(value)) return log.observationDigest ?? ''
-  if (typeof value.summary === 'string' && value.summary) return value.summary
-  if (typeof value.text === 'string' && value.text) return value.text
-  return JSON.stringify(value)
+  return isRecord(value) ? observationSummary(value) : ''
+}
+
+/** 完整观察只在失败与判定行留存；列表默认折叠，避免把整页 JSON 糊在行内 */
+function fullObservation(log: UiActionLog): string {
+  const value: unknown = log.observation
+  return isRecord(value) ? JSON.stringify(value, null, 2) : ''
+}
+
+function observeLabel(log: UiActionLog): string {
+  if (log.kind === 'action_failed') return '失败观察'
+  if (log.kind === 'verdict') return '判定依据'
+  return '观察'
 }
 
 function evaluateSource(log: UiActionLog): string {
@@ -286,6 +373,12 @@ function previewUrls(refValue: string): string[] {
                   <el-tag size="small" type="danger" effect="plain">⚠ {{ log.reasonCode }}</el-tag>
                 </el-tooltip>
                 <el-tag v-else size="small" type="danger" effect="plain">⚠ {{ log.reasonCode }}</el-tag>
+                <el-button
+                  v-if="fullObservation(log)"
+                  link
+                  size="small"
+                  @click="toggle(log.seq)"
+                >{{ isOpen(log.seq) ? '收起完整观察 ▴' : '查看完整观察 ▾' }}</el-button>
               </template>
 
               <template v-else-if="log.kind === 'verdict'">
@@ -293,6 +386,12 @@ function previewUrls(refValue: string): string[] {
                   {{ verdictLabel(verdictOf(log)) }}
                 </el-tag>
                 <span class="ui-trace__summary">{{ verdictReason(log) }}</span>
+                <el-button
+                  v-if="fullObservation(log)"
+                  link
+                  size="small"
+                  @click="toggle(log.seq)"
+                >{{ isOpen(log.seq) ? '收起完整观察 ▴' : '查看完整观察 ▾' }}</el-button>
                 <el-button
                   v-if="canRedecide"
                   link
@@ -309,34 +408,19 @@ function previewUrls(refValue: string): string[] {
               </template>
 
               <template v-else>
-                <span class="ui-trace__summary">
-                  ▶ {{ actionText(log) }}
-                  <span v-if="log.targetRef" class="ui-trace__target"> · {{ log.targetRef }}</span>
-                </span>
-                <el-button
-                  v-if="observationText(log)"
-                  link
-                  size="small"
-                  @click="toggle(log.seq)"
-                >{{ isOpen(log.seq) ? '收起观察 ▴' : '展开观察 ▾' }}</el-button>
+                <span class="ui-trace__summary">▶ {{ actionText(log) }}</span>
               </template>
 
               <time class="ui-trace__time">{{ formatDateTime(log.createdAt) }}</time>
             </div>
 
-            <div
-              v-if="observationText(log) && (log.kind !== 'action' || isOpen(log.seq))"
-              class="ui-trace__detail"
-            >
-              <p class="ui-trace__observe">
-                {{ log.kind === 'action_failed' ? '失败观察' : '观察' }}：{{ observationText(log) }}
-              </p>
-            </div>
+            <p v-if="observationText(log) && log.kind !== 'decompose'" class="ui-trace__observe">
+              {{ observeLabel(log) }}：{{ observationText(log) }}
+            </p>
 
             <code v-if="evaluateSource(log)" class="ui-trace__code">{{ evaluateSource(log) }}</code>
 
             <div v-if="log.kind === 'verdict'" class="ui-trace__detail ui-trace__detail--verdict">
-              <p class="ui-trace__observe">判定依据：{{ observationText(log) }}</p>
               <div v-for="(item, index) in expectedItems(log)" :key="index" class="ui-trace__expected">
                 <el-tag size="small" effect="plain">{{ verdictLabel(expectedVerdict(item)) }}</el-tag>
                 <span class="ui-trace__expected-text">预期：{{ expectedText(item) }}</span>
@@ -378,6 +462,11 @@ function previewUrls(refValue: string): string[] {
                 </span>
               </span>
             </div>
+
+            <pre
+              v-if="fullObservation(log) && isOpen(log.seq)"
+              class="ui-trace__code ui-trace__json"
+            >{{ fullObservation(log) }}</pre>
           </li>
         </ul>
       </section>
@@ -485,8 +574,7 @@ function previewUrls(refValue: string): string[] {
   font-size: var(--font-size-sm);
 }
 
-.ui-trace__reason,
-.ui-trace__target {
+.ui-trace__reason {
   color: var(--color-danger);
 }
 
@@ -497,7 +585,16 @@ function previewUrls(refValue: string): string[] {
   background: var(--color-neutral-100);
 }
 
-.ui-trace__observe,
+.ui-trace__observe {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  margin: var(--space-xs) 0;
+  color: var(--color-neutral-600);
+  font-size: var(--font-size-xs);
+}
+
 .ui-trace__expected {
   display: flex;
   flex-wrap: wrap;
@@ -523,6 +620,11 @@ function previewUrls(refValue: string): string[] {
   font-size: var(--font-size-xs);
   white-space: pre-wrap;
   word-break: break-all;
+}
+
+.ui-trace__json {
+  max-height: 200px;
+  overflow: auto;
 }
 
 .ui-trace__shots {

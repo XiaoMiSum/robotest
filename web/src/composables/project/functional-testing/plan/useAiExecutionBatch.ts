@@ -44,6 +44,8 @@ function asUiProgress(value: Record<string, unknown> | null): UiProgressDetail |
     status: String(value.status ?? ''),
     nodeId: String(value.nodeId ?? ''),
     caseSort: Number(value.caseSort ?? 0),
+    // 服务端带上用例标题后批次条要能说清在跑哪条用例；缺失时按只展示序号处理
+    caseTitle: typeof value.caseTitle === 'string' && value.caseTitle.trim() ? value.caseTitle.trim() : null,
     step,
     stepTotal,
     actions: Number(value.actions ?? 0),
@@ -88,7 +90,9 @@ export function useAiExecutionBatch(options: UseAiExecutionBatchOptions) {
   const progressText = computed(() => {
     const value = progress.value
     if (!value) return ''
-    return `用例 ${value.caseSort + 1} · 步骤 ${value.step}/${value.stepTotal} · 已 ${value.actions} 动作`
+    const title = value.caseTitle?.trim()
+    const caseLabel = title ? `用例 ${value.caseSort + 1} · ${title}` : `用例 ${value.caseSort + 1}`
+    return `${caseLabel} · 步骤 ${value.step}/${value.stepTotal} · 已 ${value.actions} 动作`
   })
 
   const percent = computed(() => {

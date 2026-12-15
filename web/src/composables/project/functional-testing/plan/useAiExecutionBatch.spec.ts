@@ -59,7 +59,7 @@ function makeTask(overrides: Partial<AiTaskDetail> = {}): AiTaskDetail {
   }
 }
 
-function progressEvent(step: number): AiTaskTraceEvent {
+function progressEvent(step: number, caseTitle: string | null = null): AiTaskTraceEvent {
   return {
     seq: 1,
     eventType: 'status_change',
@@ -69,6 +69,7 @@ function progressEvent(step: number): AiTaskTraceEvent {
       status: 'running',
       nodeId: 'node-1',
       caseSort: 2,
+      caseTitle,
       step,
       stepTotal: 5,
       actions: 7,
@@ -112,6 +113,24 @@ describe('useAiExecutionBatch', () => {
     try {
       mocks.fetchLatestAiTask.mockResolvedValue(makeTask())
       mocks.fetchAiTask.mockResolvedValue(makeTask())
+      mocks.fetchAiTaskEvents.mockResolvedValue({ items: [progressEvent(2, '创建订单')], nextSeq: 1 })
+      const { batch } = mountBatch()
+      await flushPromises()
+
+      await vi.advanceTimersByTimeAsync(2000)
+      await flushPromises()
+
+      expect(batch.progressText.value).toBe('用例 3 · 创建订单 · 步骤 2/5 · 已 7 动作')
+      expect(batch.percent.value).toBe(40)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('标题缺失时进度文案只展示用例序号', async () => {
+    vi.useFakeTimers()
+    try {
+      mocks.fetchLatestAiTask.mockResolvedValue(makeTask())
       mocks.fetchAiTaskEvents.mockResolvedValue({ items: [progressEvent(2)], nextSeq: 1 })
       const { batch } = mountBatch()
       await flushPromises()
@@ -120,7 +139,6 @@ describe('useAiExecutionBatch', () => {
       await flushPromises()
 
       expect(batch.progressText.value).toBe('用例 3 · 步骤 2/5 · 已 7 动作')
-      expect(batch.percent.value).toBe(40)
     } finally {
       vi.useRealTimers()
     }

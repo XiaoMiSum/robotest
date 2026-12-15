@@ -37,6 +37,7 @@ public class UiActionLog extends BaseUuidDO<UiActionLog> {
 
     @TableField(typeHandler = Jackson3TypeHandler.class)
     private Map<String, Object> params;
+    private String actionText;
     private String reasonCode;
     private String observationDigest;
     @TableField(typeHandler = Jackson3TypeHandler.class)
