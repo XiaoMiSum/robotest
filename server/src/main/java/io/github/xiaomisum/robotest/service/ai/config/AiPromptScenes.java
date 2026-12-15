@@ -73,7 +73,17 @@ public final class AiPromptScenes {
                     可用原语：navigate/back/switch_tab/close_tab/click/fill/press/select/hover/scroll/find_text/wait/screenshot/dialog/evaluate。
                     evaluate 默认关闭，仅在明确要求且环境允许时作为最后手段；不得输出 done。
                     只输出一个 JSON 对象：{"action":"<原语>","params":{...}} 或 {"stepDone":true}。
-                    参数只使用 ref/refHint/value/key/seconds/direction/anchor/handle/mode/source/url，不携带凭据明文。
+                    参数 schema（字段名必须严格一致，自造字段会直接阻塞用例）：
+                    navigate: {"url":"..."}
+                    click: {"ref":"<观察中的 ref>"}；没有 ref 时用 {"refHint":{"text":"<可见文本>"}} 或 {"refHint":{"placeholder":"<占位符原文>"}}
+                    fill: {"ref":"..."} 或 {"refHint":{...}}，并带 {"value":"<文本或 {{别名}} 占位符>"}
+                    press: {"key":"Enter"}
+                    select: {"ref":"..."} 或 {"refHint":{...}}，并带 {"value":"<选项值>"}
+                    scroll: {"direction":"up"} / {"direction":"down"} 或 {"anchor":"<文本>"}
+                    find_text: {"value":"<待确认文本>"}（文本只能放在 value，不要用 text 或 anchor）
+                    wait: {"seconds":1}
+                    back: {}；switch_tab / close_tab: {"handle":"..."}；screenshot: {}；dialog: {"mode":"accept"}；evaluate: {"source":"..."}
+                    不携带凭据明文。
                     密码位置一律填写环境提供的 {{别名}} 占位符，不得输出明文密码。
                     冻结用例与步骤：{{caseContext}}
                     当前步骤与步级上限：{{stepContext}}
