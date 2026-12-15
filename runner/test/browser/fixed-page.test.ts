@@ -275,8 +275,7 @@ describe('本地固定契约页浏览器用例', () => {
     }
   });
 
-  it('文本定位忽略隐藏残留按钮：回 not_found 而不是点击超时', async () => {
-    if (fixture === undefined || browser === undefined) throw new Error('fixture 未就绪');
+  it('文本定位忽略隐藏残留按钮：回 not_found 而不是点击超时', async () => {    if (fixture === undefined || browser === undefined) throw new Error('fixture 未就绪');
     const config = browserConfig(400);
     const executor = new BrowserActionExecutor(browser);
     await executor.begin(config);
@@ -297,6 +296,37 @@ describe('本地固定契约页浏览器用例', () => {
       assert.equal(clicked.ok, false);
       assert.equal(clicked.reasonCode, 'not_found');
       assert.ok(Date.now() - started < 3_000, '隐藏命中应在定位窗口内判 not_found，不进入点击可见性等待');
+    } finally {
+      await executor.end();
+    }
+  });
+
+  it('元素文本只取自身文本节点，不带子孙聚合', async () => {
+    if (fixture === undefined || browser === undefined) throw new Error('fixture 未就绪');
+    const config = browserConfig(1_000);
+    const executor = new BrowserActionExecutor(browser);
+    await executor.begin(config);
+    try {
+      const navigated = await executor.execute('navigate', { url: fixture.url }, config);
+      assert.equal(navigated.ok, true);
+      const page = browser.contexts().at(-1)?.pages()[0];
+      assert.ok(page !== undefined);
+      await page.evaluate(() => {
+        const wrap = document.createElement('div');
+        wrap.setAttribute('data-testid', 'wrap');
+        const child = document.createElement('span');
+        child.setAttribute('data-testid', 'wrap-child');
+        child.textContent = '子文本';
+        wrap.append(child);
+        document.body.append(wrap);
+      });
+
+      const captured = await executor.observe('manual', config);
+      const wrap = captured.observation.elements.find((element) => element.name === 'wrap');
+      assert.ok(wrap !== undefined);
+      // 容器若带整页聚合文本，模型会从文本块里看到已消失的按钮文本并反复点击
+      assert.equal((wrap.text ?? '').includes('子文本'), false);
+      assert.equal(captured.observation.elements.some((element) => element.name === 'wrap-child' && element.text === '子文本'), true);
     } finally {
       await executor.end();
     }

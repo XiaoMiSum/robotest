@@ -312,11 +312,20 @@ export class BrowserActionExecutor implements ActionExecutor {
           return rect.width > 0 && rect.height > 0;
         };
         const candidates = Array.from(document.querySelectorAll('body *')).filter(visible);
+        // 只取元素自身的文本节点：容器若带整页聚合文本，模型会从文本块里「看到」已关闭弹窗的按钮
+        // 并反复点击不存在的目标（详设 3.2.3 的 elements 示例即自身可见文本）。
+        const ownText = (node: Element): string => (node instanceof HTMLInputElement ? '' : Array.from(node.childNodes)
+          .filter((child) => child.nodeType === Node.TEXT_NODE)
+          .map((child) => child.textContent ?? '')
+          .join(' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 200));
         const elements = candidates.map((node, position) => {
           const ref = `e${offset + position + 1}`;
           node.setAttribute('data-robotest-ref', ref);
           const input = node instanceof HTMLInputElement ? node : null;
-          const text = input?.type === 'password' ? '' : (node.textContent ?? '').trim().slice(0, 200);
+          const text = ownText(node);
           return {
             ref,
             depth: depth(node),
