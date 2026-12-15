@@ -218,7 +218,7 @@ Content-Type: application/json
 | `press` | 按键（Enter/Tab/Esc…）；不带定位提示时作用于当前焦点 | 键名白名单 |
 | `select` | 按 ref 下拉选择 | 选项不存在 → `not_found` |
 | `hover` / `scroll` | 悬停 / 滚动（方向或锚点） | — |
-| `find_text` | 滚动定位文本，回"找到与否 + 位置观察" | — |
+| `find_text` | 滚动定位文本（文本取 `params.value`，兼容模型用的 `anchor`），回"找到与否 + 位置观察" | — |
 | `wait` | 等待 ≤10s（服务端已校验，Runner 二次校验） | >10s 拒收 |
 | `screenshot` | 截图经文件域 presigned 直传（申请意向 → PUT → 确认）后回文件资源 UUID 作为 `screenshotRef` | — |
 | `dialog` | accept / dismiss 原生弹窗 | 无弹窗时回 `no_response` |
@@ -351,4 +351,4 @@ Content-Type: application/json
 | V1.0 | 2026-12-01 | 收敛执行端模型：删除准入表 / 信任域 / 只读证明与 `READONLY_NOT_PROVEN`，公共 / 私有仅由 `mode` + `owner_id` 表达（1.2、3.1、4.7、6.3）；`cli` 免鉴权、`desktop-hosted` 复用登录态业务 `access token` 经 stdin 注入（2、3.1、5）；删除 `originWhitelist` 与 `whitelist_violation`，取消全帧导航 / 出口域名拦截（3.2、3.3、4.1、4.4、4.7）；`readOnly` 仅保留关闭 `evaluate` 语义（3.2.4、4.1）。 |
 | V1.0 | 2026-12-05 | 放开通道协议为 `ws://` / `wss://`；截图上传改用既有文件上传 `POST /api/files` 与桌面壳注入的登录态 JWT，`screenshotRef` 改为文件资源 UUID，删除 `uploadGrant` 与专用截图上传端点、等待项强绑定及相关关联头（1.2、2、3.1、3.2、3.3、4.1、4.3、4.7、5、6）；当前发布版本以桌面版托管为交付形态，协议保留 `cli` 取值用于本地联调，`cli` 无 token 时截图上传明确失败。 |
 | V1.0 | 2026-12-08 | 截图上传改 presigned 直连：固定为「申请上传意向 → PUT 对象存储 → 确认完成」三段，失败尽力 abort；`screenshotRef` 仍为文件资源 UUID（1.2、2、3.3、4.1、4.3、4.7、5） |
-| V1.0 | 2026-12-15 | 定位解析改为等待窗口内轮询（窗口耗尽才 `not_found`），`press` 明确可只带键名作用于当前焦点（4.1、4.2、4.6） |
+| V1.0 | 2026-12-15 | 定位解析改为等待窗口内轮询（窗口耗尽才 `not_found`），`press` 明确可只带键名作用于当前焦点，`find_text` 兼容 `anchor` 并等待文本出现（4.1、4.2、4.6） |

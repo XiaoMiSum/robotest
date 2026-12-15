@@ -212,6 +212,33 @@ describe('本地固定契约页浏览器用例', () => {
       await executor.end();
     }
   });
+
+  it('find_text 接受 anchor 并等待文本出现', async () => {
+    if (fixture === undefined || browser === undefined) throw new Error('fixture 未就绪');
+    const config = browserConfig(3_000);
+    const executor = new BrowserActionExecutor(browser);
+    await executor.begin(config);
+    try {
+      const navigated = await executor.execute('navigate', { url: fixture.url }, config);
+      assert.equal(navigated.ok, true);
+
+      // 模型按提示词参数清单用 anchor 承载待确认文本；文本晚于动作出现时应等到而不是直接 not_found
+      const finding = executor.execute('find_text', { anchor: '晚到的提示' }, config);
+      await delay(200);
+      const page = browser.contexts().at(-1)?.pages()[0];
+      assert.ok(page !== undefined);
+      await page.evaluate(() => {
+        const tip = document.createElement('div');
+        tip.textContent = '晚到的提示';
+        document.body.append(tip);
+      });
+
+      const found = await finding;
+      assert.equal(found.ok, true);
+    } finally {
+      await executor.end();
+    }
+  });
 });
 
 function browserConfig(actionTimeout: number): ResolvedSessionStart {

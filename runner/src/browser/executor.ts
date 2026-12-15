@@ -164,8 +164,9 @@ export class BrowserActionExecutor implements ActionExecutor {
           return await this.success(before);
         }
         case 'find_text': {
-          const text = params.refHint?.text ?? params.value ?? '';
-          if (text.length === 0 || (await page.getByText(text, { exact: true }).count()) === 0) {
+          // 模型按提示词里的参数清单可能用 anchor 承载待确认文本，与 value 等价处理
+          const text = params.refHint?.text ?? params.value ?? params.anchor ?? '';
+          if (text.length === 0 || !(await this.awaitAny(page, page.getByText(text, { exact: true })))) {
             return this.failure('not_found', before);
           }
           return await this.success(before);
@@ -250,6 +251,16 @@ export class BrowserActionExecutor implements ActionExecutor {
     for (;;) {
       if ((await locator.count()) === 1) return locator.first();
       if (Date.now() >= deadline) return null;
+      await page.waitForTimeout(100);
+    }
+  }
+
+  /** 文本确认同样走等待窗口：路由跳转或异步渲染后文本晚出现是常态。 */
+  private async awaitAny(page: Page, locator: Locator): Promise<boolean> {
+    const deadline = Date.now() + this.actionTimeoutMs;
+    for (;;) {
+      if ((await locator.count()) > 0) return true;
+      if (Date.now() >= deadline) return false;
       await page.waitForTimeout(100);
     }
   }
