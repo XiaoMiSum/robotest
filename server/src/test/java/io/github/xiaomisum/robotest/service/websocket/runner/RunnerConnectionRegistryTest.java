@@ -4,11 +4,13 @@ import org.junit.jupiter.api.Test;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.WebSocketSession;
 
+import java.io.IOException;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -66,6 +68,23 @@ class RunnerConnectionRegistryTest {
         registry.register("runner-1", identity, "v2", newSession);
 
         verify(oldSession, never()).close(any(CloseStatus.class));
+    }
+
+    @Test
+    void closeAll_closesOnlyOpenSessionsAndToleratesFailure() throws Exception {
+        WebSocketSession open = session("open-session", true);
+        WebSocketSession closed = session("closed-session", false);
+        WebSocketSession failing = session("failing-session", true);
+        registry.register("runner-1", identity, "v1", open);
+        registry.register("runner-2", identity, "v1", closed);
+        registry.register("runner-3", identity, "v1", failing);
+        doThrow(new IOException("channel closed")).when(failing).close(any(CloseStatus.class));
+
+        registry.closeAll(CloseStatus.GOING_AWAY);
+
+        verify(open).close(CloseStatus.GOING_AWAY);
+        verify(failing).close(CloseStatus.GOING_AWAY);
+        verify(closed, never()).close(any(CloseStatus.class));
     }
 
     private static WebSocketSession session(String id, boolean open) {

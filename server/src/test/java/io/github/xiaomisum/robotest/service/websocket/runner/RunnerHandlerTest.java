@@ -47,7 +47,7 @@ class RunnerHandlerTest {
 
     @BeforeEach
     void setUp() {
-        shutdownGuard = new RunnerShutdownGuard();
+        shutdownGuard = new RunnerShutdownGuard(registry);
         handler = new RunnerHandler(service, registry, pendingReplies, batchSessions, shutdownGuard);
         cliIdentity = new RunnerIdentity(RunnerConstants.MODE_CLI, null);
     }
@@ -232,6 +232,17 @@ class RunnerHandlerTest {
         handler.afterConnectionClosed(session, CloseStatus.NORMAL);
 
         verify(service, never()).offline(any());
+    }
+
+    @Test
+    void transportErrorDuringShutdown_doesNotWarnOrCloseAgain() throws Exception {
+        WebSocketSession session = mock(WebSocketSession.class);
+        org.mockito.Mockito.lenient().when(session.getId()).thenReturn("session-shutdown-error");
+        shutdownGuard.onContextClosed();
+
+        handler.handleTransportError(session, new RuntimeException("closed channel"));
+
+        verify(session, never()).close(any());
     }
 
     @Test

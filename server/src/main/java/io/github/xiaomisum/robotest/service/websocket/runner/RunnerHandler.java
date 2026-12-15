@@ -168,6 +168,11 @@ public class RunnerHandler extends TextWebSocketHandler {
 
     @Override
     public void handleTransportError(WebSocketSession session, Throwable exception) {
+        if (shutdownGuard.isShuttingDown()) {
+            // 停机期间连接器已停，关闭帧写入失败属正常现象，不按业务异常告警
+            log.debug("[RunnerHandler][停机关闭连接][session={}]", session.getId());
+            return;
+        }
         // 不输出异常详情，避免凭据或帧内容经堆栈泄漏
         log.warn("[RunnerHandler][传输异常，关闭连接][session={}]", session.getId());
         close(session, CloseStatus.SERVER_ERROR);

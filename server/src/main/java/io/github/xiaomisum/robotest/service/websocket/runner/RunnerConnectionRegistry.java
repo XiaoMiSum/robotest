@@ -88,6 +88,25 @@ public class RunnerConnectionRegistry {
         return connections.remove(runnerId, current);
     }
 
+    /**
+     * 应用关闭时主动关闭全部连接。
+     * <p>Tomcat 停机先停连接器再销毁 WebSocket 容器，届时再发关闭帧会写入已关闭通道；
+     * 先于容器销毁关闭可正常通知执行端，并避免停机日志出现传输异常堆栈。
+     */
+    public void closeAll(CloseStatus status) {
+        for (Connection connection : connections.values()) {
+            WebSocketSession session = connection.session();
+            if (!session.isOpen()) {
+                continue;
+            }
+            try {
+                session.close(status);
+            } catch (Exception ignored) {
+                // 单个连接关闭失败不影响其余连接与停机流程
+            }
+        }
+    }
+
     private record Connection(String runnerId, String sessionId, RunnerIdentity identity, String protocolVersion,
                               UUID nonce, WebSocketSession session) {
     }
