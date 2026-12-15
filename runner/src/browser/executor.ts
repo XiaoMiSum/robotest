@@ -10,6 +10,13 @@ const REF_ATTRIBUTE = 'data-robotest-ref';
 const MAX_SCREENSHOT_BYTES = 300 * 1024;
 const MAX_SCREENSHOT_DIMENSION = 1280;
 const SELECTOR_PATTERN = /^\[(data-testid|name|id)="([^"]+)"\]$/;
+/**
+ * 动作回执的等稳口径：界面连续两次快照一致且安静期 500ms 才算「动作之后」的界面。
+ * 500ms 覆盖同城接口回执 + 组件退场动画；预算 1500ms 兜住慢接口，耗尽按当时界面返回，不阻塞批次。
+ */
+const SETTLE_BUDGET_MS = 1500;
+const SETTLE_INTERVAL_MS = 150;
+const SETTLE_QUIET_MS = 500;
 
 interface FrameSnapshot {
   frameId: string;
@@ -192,6 +199,7 @@ export class BrowserActionExecutor implements ActionExecutor {
           const source = params.source ?? '';
           if (source.length === 0) return this.failure('evaluate_error', before);
           const result: unknown = await page.evaluate(source);
+          await this.settle();
           const after = await this.capture({
             semantic: { evaluateResult: typeof result === 'string' ? result : JSON.stringify(result) },
           });
@@ -212,7 +220,8 @@ export class BrowserActionExecutor implements ActionExecutor {
   async observe(reason: 'stale' | 'verify' | 'manual', _config: ResolvedSessionStart): Promise<ObservationCapture> {
     const page = this.page;
     if (page === null) throw new Error('runner session has no active page');
-    const captured = await this.capture();
+    // 取证与 stale 重观察同样要等界面稳定，否则会把尚未完成的上一动作的界面当成证据
+    const captured = await this.settle();
     const screenshot = reason === 'verify' ? await this.capturePng(page) : undefined;
     return {
       observation: captured.observation,
@@ -411,13 +420,43 @@ export class BrowserActionExecutor implements ActionExecutor {
   }
 
   private async success(before: { revision: string }, screenshot = false, png?: Uint8Array): Promise<ExecutionOutcome> {
-    const after = await this.capture();
+    const after = await this.settle();
     return {
       ok: true,
       observation: after.observation,
       stale: after.revision !== before.revision,
       ...(screenshot && png !== undefined ? { screenshot: png } : {}),
     };
+  }
+
+  /**
+   * 动作回执必须描述「动作之后」的界面，但界面更新是异步的：点「确定」后前端要发请求、
+   * 拿到回执才卸载弹窗。实测立即抓快照仍带 1 个弹窗与「6 / 50」的输入，模型据此原样再点一次
+   * （第二次必然 not_found）。因此在这里等到界面连续两次快照一致且安静期达标，预算耗尽按当时界面返回。
+   */
+  private async settle(): Promise<{ observation: Observation; revision: string }> {
+    let captured = await this.capture();
+    const page = this.page;
+    if (page === null) return captured;
+    const deadline = Date.now() + SETTLE_BUDGET_MS;
+    let quietSince = Date.now();
+    while (Date.now() < deadline) {
+      await page.waitForTimeout(SETTLE_INTERVAL_MS);
+      let next: { observation: Observation; revision: string };
+      try {
+        next = await this.capture();
+      } catch {
+        // 导航/关页期间抓快照可能抛错：已有快照比丢掉整个动作回执更可诊断
+        return captured;
+      }
+      if (next.revision === captured.revision) {
+        if (Date.now() - quietSince >= SETTLE_QUIET_MS) return next;
+        continue;
+      }
+      captured = next;
+      quietSince = Date.now();
+    }
+    return captured;
   }
 
   private failure(reason: ReasonCode, before?: { observation: Observation; revision: string }): ExecutionOutcome {

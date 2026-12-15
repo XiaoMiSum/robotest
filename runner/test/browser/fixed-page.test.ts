@@ -331,6 +331,46 @@ describe('本地固定契约页浏览器用例', () => {
       await executor.end();
     }
   });
+
+  it('动作回执等界面稳定：异步关闭的弹窗不会以「仍打开」回传', async () => {
+    if (fixture === undefined || browser === undefined) throw new Error('fixture 未就绪');
+    const config = browserConfig(3_000);
+    const executor = new BrowserActionExecutor(browser);
+    await executor.begin(config);
+    try {
+      const navigated = await executor.execute('navigate', { url: fixture.url }, config);
+      assert.equal(navigated.ok, true);
+
+      // 模拟真实登录/新建：点确定后先发请求，回执到了才卸载弹窗
+      const page = browser.contexts().at(-1)?.pages()[0];
+      assert.ok(page !== undefined);
+      await page.evaluate(() => {
+        const dialog = document.createElement('div');
+        dialog.setAttribute('role', 'dialog');
+        const label = document.createElement('span');
+        label.textContent = '新建工作空间';
+        const confirm = document.createElement('button');
+        confirm.setAttribute('data-testid', 'dialog-confirm');
+        confirm.textContent = '确定';
+        confirm.addEventListener('click', () => {
+          setTimeout(() => dialog.remove(), 450);
+        });
+        dialog.append(label, confirm);
+        document.body.append(dialog);
+      });
+
+      const clicked = await executor.execute('click', {
+        refHint: { selector: '[data-testid="dialog-confirm"]' },
+      }, config);
+
+      assert.equal(clicked.ok, true);
+      // 等稳前这里会回 1 个弹窗，模型据此原样再点一次确定（第二次必 not_found）
+      assert.deepEqual(clicked.observation.semantic.dialogs, []);
+      assert.equal(clicked.observation.elements.some((element) => element.name === 'dialog-confirm'), false);
+    } finally {
+      await executor.end();
+    }
+  });
 });
 
 function browserConfig(actionTimeout: number): ResolvedSessionStart {
