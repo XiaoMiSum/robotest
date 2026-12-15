@@ -1,0 +1,25 @@
+package io.github.xiaomisum.robotest.service.websocket.runner;
+
+import org.springframework.context.event.ContextClosedEvent;
+import org.springframework.context.event.EventListener;
+import org.springframework.stereotype.Component;
+
+/**
+ * 应用关闭窗口标记（AI UI 详设 2.3 下线规则）。
+ * <p>上下文关闭时数据源先于 Web 容器销毁，Tomcat 关闭 Runner 连接并回调断线逻辑时，
+ * 任何落库都会因连接池已关闭而失败；关闭窗口内只摘内存连接，实例由重启后心跳清扫置 offline。
+ */
+@Component
+public class RunnerShutdownGuard {
+
+    private volatile boolean shuttingDown;
+
+    @EventListener(ContextClosedEvent.class)
+    public void onContextClosed() {
+        shuttingDown = true;
+    }
+
+    public boolean isShuttingDown() {
+        return shuttingDown;
+    }
+}

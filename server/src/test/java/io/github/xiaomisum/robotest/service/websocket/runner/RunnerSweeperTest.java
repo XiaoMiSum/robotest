@@ -9,6 +9,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.util.List;
 import java.util.UUID;
 
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -18,6 +19,8 @@ class RunnerSweeperTest {
 
     @Mock
     private RunnerInstanceService service;
+    @Mock
+    private RunnerShutdownGuard shutdownGuard;
     @InjectMocks
     private RunnerSweeper sweeper;
 
@@ -29,5 +32,14 @@ class RunnerSweeperTest {
         sweeper.sweep();
 
         verify(service).sweep();
+    }
+
+    @Test
+    void sweep_skipsWhenApplicationIsShuttingDown() {
+        when(shutdownGuard.isShuttingDown()).thenReturn(true);
+
+        sweeper.sweep();
+
+        verify(service, never()).sweep();
     }
 }

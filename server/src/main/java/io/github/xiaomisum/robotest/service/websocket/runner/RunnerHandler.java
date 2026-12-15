@@ -35,13 +35,16 @@ public class RunnerHandler extends TextWebSocketHandler {
     private final RunnerConnectionRegistry registry;
     private final RunnerPendingReplies pendingReplies;
     private final RunnerBatchSessions batchSessions;
+    private final RunnerShutdownGuard shutdownGuard;
 
     public RunnerHandler(RunnerInstanceService service, RunnerConnectionRegistry registry,
-                         RunnerPendingReplies pendingReplies, RunnerBatchSessions batchSessions) {
+                         RunnerPendingReplies pendingReplies, RunnerBatchSessions batchSessions,
+                         RunnerShutdownGuard shutdownGuard) {
         this.service = service;
         this.registry = registry;
         this.pendingReplies = pendingReplies;
         this.batchSessions = batchSessions;
+        this.shutdownGuard = shutdownGuard;
     }
 
     @Override
@@ -150,6 +153,10 @@ public class RunnerHandler extends TextWebSocketHandler {
         batchSessions.disconnected(session.getId());
         pendingReplies.connectionClosed(session.getId());
         if (!removed) {
+            return;
+        }
+        if (shutdownGuard.isShuttingDown()) {
+            // 上下文关闭时连接池先于 Web 容器销毁，此时落库必然失败；重启后由心跳清扫置 offline
             return;
         }
         List<UUID> released = service.offline(runnerId);

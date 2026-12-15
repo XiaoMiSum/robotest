@@ -20,9 +20,15 @@ public class RunnerSweeper {
 
     @Resource
     private RunnerInstanceService service;
+    @Resource
+    private RunnerShutdownGuard shutdownGuard;
 
     @Scheduled(fixedDelayString = "${robotest.runner.sweep-interval-ms:15000}")
     public void sweep() {
+        if (shutdownGuard.isShuttingDown()) {
+            // 关闭窗口内连接池可能已关闭，定时清扫与 Web 容器销毁存在竞态
+            return;
+        }
         try {
             List<UUID> released = service.sweep();
             if (!released.isEmpty()) {

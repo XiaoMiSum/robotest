@@ -43,10 +43,12 @@ class RunnerHandlerTest {
 
     private RunnerHandler handler;
     private RunnerIdentity cliIdentity;
+    private RunnerShutdownGuard shutdownGuard;
 
     @BeforeEach
     void setUp() {
-        handler = new RunnerHandler(service, registry, pendingReplies, batchSessions);
+        shutdownGuard = new RunnerShutdownGuard();
+        handler = new RunnerHandler(service, registry, pendingReplies, batchSessions, shutdownGuard);
         cliIdentity = new RunnerIdentity(RunnerConstants.MODE_CLI, null);
     }
 
@@ -218,6 +220,18 @@ class RunnerHandlerTest {
         handler.afterConnectionClosed(session, CloseStatus.NORMAL);
 
         verify(service).offline("runner-1");
+    }
+
+    @Test
+    void contextClosed_skipsOfflinePersistence() {
+        WebSocketSession session = session("session-shutdown");
+        session.getAttributes().put(RunnerHandler.RUNNER_ID_ATTRIBUTE, "runner-1");
+        when(registry.removeIfCurrent("runner-1", "session-shutdown")).thenReturn(true);
+        shutdownGuard.onContextClosed();
+
+        handler.afterConnectionClosed(session, CloseStatus.NORMAL);
+
+        verify(service, never()).offline(any());
     }
 
     @Test
