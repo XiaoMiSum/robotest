@@ -172,6 +172,40 @@ class UiExecutionLoopTest {
     }
 
     @Test
+    void staleActionReobservesBeforeNextDecision() throws Exception {
+        when(decisions.call(eq(task), eq(execution), eq(model), eq(UiStepDecisionClient.DECISION_SCENE),
+                anyMap(), anyString(), isNull(), isNull(), anyMap(), any(ExecutionControl.class)))
+                .thenReturn(call("{\"action\":\"click\",\"params\":{\"refHint\":{\"text\":\"确定\"}}}"),
+                        call("{\"stepDone\":true}"));
+        // 回执里的快照仍带弹窗（界面还没稳定），stale=true 表示 ref 映射已重建
+        when(sessions.executeAction(eq(dispatch), eq(task.getId()), anyLong(), eq("click"), anyMap(), any()))
+                .thenReturn(new RunnerActionResult(1L, true, null, true,
+                        Map.of("title", "动作后旧快照", "semantic", Map.of("dialogs", List.of("新建工作空间"))), null));
+        when(sessions.observe(eq(dispatch), eq(task.getId()), any(UUID.class), eq("stale"), any()))
+                .thenAnswer(invocation -> new RunnerObserveResult(invocation.getArgument(2),
+                        Map.of("title", "重观察后稳定快照", "semantic", Map.of("dialogs", List.of())), null));
+        when(decisions.verdictVariables(anyString(), anyString(), anyString()))
+                .thenAnswer(invocation -> Map.of("caseContext", invocation.getArgument(0),
+                        "evidence", invocation.getArgument(1), "hints", invocation.getArgument(2)));
+        when(decisions.call(eq(task), eq(execution), eq(model), eq(UiStepDecisionClient.VERDICT_SCENE),
+                anyMap(), anyString(), isNull(), isNull(), anyMap(), any(ExecutionControl.class)))
+                .thenReturn(call("""
+                        {"verdict":"pass","items":[{"expectation":"提示已发送","met":true,
+                        "evidence":{"observationSeq":1,"screenshotRef":"b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3"}}]}
+                        """));
+        when(sessions.observe(eq(dispatch), eq(task.getId()), any(UUID.class), eq("verify"), any()))
+                .thenAnswer(invocation -> new RunnerObserveResult(invocation.getArgument(2),
+                        Map.of("title", "验证页"), "b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3"));
+
+        loop.run(task, execution.getId(), dispatch, Instant.now().plusSeconds(300));
+
+        // 模型第二次决策必须看到重观察后的界面，否则会照着「弹窗还开着」的旧快照再点一次确定
+        verify(sessions).observe(eq(dispatch), eq(task.getId()), any(UUID.class), eq("stale"), any());
+        verify(decisions).decisionVariables(anyString(), anyString(), argThat(observation ->
+                observation.contains("重观察后稳定快照")), anyString(), anyString());
+    }
+
+    @Test
     void fillPlaceholderGrantsCaseScopedCredentialsAndClearsAfterCase() throws Exception {
         UUID environmentId = UUID.randomUUID();
         Map<String, Object> input = input(UUID.randomUUID(), environmentId, List.of(caseNode(nodeId, "登录用例", "首页可见")));

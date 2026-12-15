@@ -271,14 +271,18 @@ public class UiExecutionLoop {
                             "Runner 会话不可用或回执无效", unknownCaseMeta(nodeId, caseSort, "action", budgetSeq), actions[0]);
                 }
                 stepActions++;
+                Map<String, Object> afterAction = result.observation();
+                if (result.ok() && result.stale()) {
+                    afterAction = reobserve(task, dispatch, nodeId, caseSort, budgetSeq, afterAction);
+                }
                 appendAction(task, execution, planId, nodeId, caseSort, "action",
                         result.ok() ? "action" : "action_failed", decision.action(), params, actionText,
-                        result.reasonCode(), result.observation(), result.screenshotRef(), control);
+                        result.reasonCode(), afterAction, result.screenshotRef(), control);
                 recordStatus(execution.getId(),
                         progressSummary(caseSort, caseNode, index + 1, steps.size(), actions[0]),
                         progressDetail(nodeId, caseSort, caseTitle(caseNode), index + 1, steps.size(), actions[0],
                                 input.batchActionLimit(), result.ok()));
-                latest = result.observation();
+                latest = afterAction;
                 String signature = actionSignature(decision.action(), params);
                 // 历史带上参数：只写动作名会让模型看不出「同参数原样重试」，也就无法自纠。
                 history.addLast((stepActions) + ". " + decision.action() + " "
@@ -860,6 +864,27 @@ public class UiExecutionLoop {
             current = parent == null ? null : byId.get(String.valueOf(parent));
         }
         return String.join(" / ", names);
+    }
+
+    /**
+     * `stale` 表示 Runner 的 ref 映射已整体重建（详设 9-runner 4.6）：回执里的快照可能早于界面稳定，
+     * 直接拿它决策会让模型照着旧界面原样重试（实测点「确定」后回执仍带弹窗，模型又点一次必 not_found）。
+     * 重观察失败不换掉已有回执：宁可基于稍旧观察决策，也不中断用例。
+     */
+    private Map<String, Object> reobserve(AiTask task, RunnerInstanceService.DispatchResult dispatch, UUID nodeId,
+                                          int caseSort, long budgetSeq, Map<String, Object> fallback) {
+        try {
+            RunnerObserveResult observed = sessions.observe(dispatch, task.getId(), UUID.randomUUID(), "stale",
+                    OBSERVE_WAIT);
+            Map<String, Object> observation = observed.observation();
+            return observation == null || observation.isEmpty() ? fallback : observation;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new StopSignal("interrupted", ErrorCodeConstants.AI_MODEL_CALL_FAILED.code(),
+                    "重观察等待被中断", unknownCaseMeta(nodeId, caseSort, "action", budgetSeq), (int) budgetSeq);
+        } catch (Exception e) {
+            return fallback;
+        }
     }
 
     static String buildHints(int stepActions, int limit, Map<String, Integer> failedSignatures,
