@@ -52,9 +52,10 @@ public interface ProjectMapper extends BaseMapperX<Project> {
             WHERE workspace_id = #{workspaceId}
               AND is_deleted = FALSE
             <if test="keyword != null and keyword != ''">
+              <!-- PG 的 concat 是 variadic any，未指定类型的绑定参数无法推断，需显式 CAST -->
               AND (
-                LOWER(COALESCE(name, '')) LIKE LOWER(CONCAT('%', #{keyword}, '%'))
-                OR LOWER(COALESCE(description, '')) LIKE LOWER(CONCAT('%', #{keyword}, '%'))
+                LOWER(COALESCE(name, '')) LIKE LOWER(CONCAT('%', CAST(#{keyword} AS VARCHAR), '%'))
+                OR LOWER(COALESCE(description, '')) LIKE LOWER(CONCAT('%', CAST(#{keyword} AS VARCHAR), '%'))
               )
             </if>
             </script>

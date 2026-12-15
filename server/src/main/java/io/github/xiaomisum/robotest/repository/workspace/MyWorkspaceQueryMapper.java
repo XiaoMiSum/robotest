@@ -53,7 +53,8 @@ public interface MyWorkspaceQueryMapper {
                   AND w.is_deleted = FALSE
                   AND w.status IN ('active', 'dissolved')
                 <if test="keyword != null and keyword != ''">
-                  AND LOWER(w.name) LIKE LOWER(CONCAT('%', #{keyword}, '%'))
+                  <!-- PG 的 concat 是 variadic any，未指定类型的绑定参数无法推断，需显式 CAST -->
+                  AND LOWER(w.name) LIKE LOWER(CONCAT('%', CAST(#{keyword} AS VARCHAR), '%'))
                 </if>
                 <choose>
                     <when test="scope == 'managed'">
@@ -143,7 +144,8 @@ public interface MyWorkspaceQueryMapper {
               AND w.is_deleted = FALSE
               AND w.status IN ('active', 'dissolved')
             <if test="keyword != null and keyword != ''">
-              AND LOWER(w.name) LIKE LOWER(CONCAT('%', #{keyword}, '%'))
+              <!-- PG 的 concat 是 variadic any，未指定类型的绑定参数无法推断，需显式 CAST -->
+              AND LOWER(w.name) LIKE LOWER(CONCAT('%', CAST(#{keyword} AS VARCHAR), '%'))
             </if>
             <choose>
                 <when test="scope == 'managed'">
@@ -180,7 +182,8 @@ public interface MyWorkspaceQueryMapper {
               AND w.is_deleted = FALSE
               AND w.status IN ('active', 'dissolved')
             <if test="keyword != null and keyword != ''">
-              AND LOWER(w.name) LIKE LOWER(CONCAT('%', #{keyword}, '%'))
+              <!-- PG 的 concat 是 variadic any，未指定类型的绑定参数无法推断，需显式 CAST -->
+              AND LOWER(w.name) LIKE LOWER(CONCAT('%', CAST(#{keyword} AS VARCHAR), '%'))
             </if>
             </script>
             """)
