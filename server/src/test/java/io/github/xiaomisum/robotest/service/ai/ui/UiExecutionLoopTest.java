@@ -33,6 +33,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
@@ -247,6 +248,25 @@ class UiExecutionLoopTest {
 
         assertEquals("界面状态：无观察", UiExecutionLoop.observationStateText(Map.of()));
         assertEquals("界面状态：无观察", UiExecutionLoop.observationStateText(null));
+    }
+
+    @Test
+    void buildHints_flagsIdenticalSignatureRepeatEvenWithOtherActionsInBetween() {
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("ref", "e36");
+        String signature = UiExecutionLoop.actionSignature("click", params);
+        assertEquals("click {\"ref\":\"e36\"}", signature);
+        assertEquals("click {}", UiExecutionLoop.actionSignature("click", null));
+
+        // 同一参数原样失败两次即提示换定位，不再依赖「连续同名动作」这种可被 wait 打断的计数
+        assertEquals("", UiExecutionLoop.buildHints(1, 50, Map.of()));
+        assertEquals("", UiExecutionLoop.buildHints(1, 50, Map.of(signature, 1)));
+        assertEquals("动作 " + signature + " 已原样失败 2 次：ref 只在生成它的那次观察内有效，请改用最新观察里的 ref 或可见文本重新定位。",
+                UiExecutionLoop.buildHints(1, 50, Map.of(signature, 2)));
+
+        String both = UiExecutionLoop.buildHints(45, 50, Map.of(signature, 3));
+        assertTrue(both.contains("已使用 80% 步级动作预算"));
+        assertTrue(both.contains("已原样失败 3 次"));
     }
 
     private static Map<String, Object> input(UUID planId, UUID environmentId, List<Object> cases) {

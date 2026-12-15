@@ -49,6 +49,8 @@ public class UiExecutionLoop {
 
     private static final int RETRIES = 2;
     private static final int RECENT_ACTIONS = 8;
+    /** 原样重复失败按「动作 + 参数」签名统计，只保留最近若干个签名，避免无界增长。 */
+    private static final int FAILED_SIGNATURES_KEPT = 8;
     private static final int CONSECUTIVE_BLOCK_LIMIT = 3;
     private static final long MAX_BATCH_MILLIS = 4L * 60 * 60 * 1000;
     private static final Duration ACTION_WAIT = Duration.ofSeconds(30);
@@ -203,8 +205,7 @@ public class UiExecutionLoop {
 
         Deque<String> history = new ArrayDeque<>();
         Map<String, Object> latest = Map.of();
-        String repeatedAction = null;
-        int repeatedFails = 0;
+        Map<String, Integer> failedSignatures = new LinkedHashMap<>();
 
         for (int index = 0; index < steps.size(); index++) {
             String stepTitle = String.valueOf(steps.get(index).getOrDefault("title", ""));
@@ -217,7 +218,7 @@ public class UiExecutionLoop {
                 }
                 String stepContext = "当前步骤 %d/%d：%s（步级上限 %d，已用 %d）".formatted(index + 1, steps.size(),
                         clip(stepTitle, 300), input.stepActionLimit(), stepActions);
-                String hints = buildHints(stepActions, input.stepActionLimit(), repeatedAction, repeatedFails);
+                String hints = buildHints(stepActions, input.stepActionLimit(), failedSignatures);
                 UiStepDecision decision = decide(task, execution, model, caseContext, stepContext,
                         renderObservation(latest), String.join("\n", history), hints, control);
                 traces.record(execution.getId(), Constants.AiTraceEventType.AI_DECISION, "单步决策",
@@ -261,19 +262,21 @@ public class UiExecutionLoop {
                         progressDetail(nodeId, caseSort, index + 1, steps.size(), actions[0],
                                 input.batchActionLimit(), result.ok()));
                 latest = result.observation();
-                history.addLast((stepActions) + ". " + decision.action() + " → "
+                String signature = actionSignature(decision.action(), params);
+                // 历史带上参数：只写动作名会让模型看不出「同参数原样重试」，也就无法自纠。
+                history.addLast((stepActions) + ". " + decision.action() + " "
+                        + clip(JsonUtils.toJsonString(params), 120) + " → "
                         + (result.ok() ? "ok" : clip(String.valueOf(result.reasonCode()), 40)));
                 while (history.size() > RECENT_ACTIONS) {
                     history.removeFirst();
                 }
                 if (result.ok()) {
-                    repeatedAction = null;
-                    repeatedFails = 0;
-                } else if (decision.action().equals(repeatedAction)) {
-                    repeatedFails++;
+                    failedSignatures.remove(signature);
                 } else {
-                    repeatedAction = decision.action();
-                    repeatedFails = 1;
+                    failedSignatures.merge(signature, 1, Integer::sum);
+                    while (failedSignatures.size() > FAILED_SIGNATURES_KEPT) {
+                        failedSignatures.remove(failedSignatures.keySet().iterator().next());
+                    }
                 }
             }
         }
@@ -746,15 +749,22 @@ public class UiExecutionLoop {
         return String.join(" / ", names);
     }
 
-    private static String buildHints(int stepActions, int limit, String repeatedAction, int repeatedFails) {
+    static String buildHints(int stepActions, int limit, Map<String, Integer> failedSignatures) {
         List<String> hints = new ArrayList<>();
         if (limit > 0 && stepActions * 100 >= limit * 80) {
             hints.add("已使用 80% 步级动作预算，请尽快完成当前步骤。");
         }
-        if (repeatedFails >= 3) {
-            hints.add("动作 " + repeatedAction + " 连续 3 次失败，请改用不同定位方式或换一种策略。");
-        }
+        failedSignatures.forEach((signature, count) -> {
+            if (count >= 2) {
+                hints.add("动作 " + signature + " 已原样失败 " + count
+                        + " 次：ref 只在生成它的那次观察内有效，请改用最新观察里的 ref 或可见文本重新定位。");
+            }
+        });
         return String.join("\n", hints);
+    }
+
+    static String actionSignature(String action, Map<String, Object> params) {
+        return action + " " + JsonUtils.toJsonString(params == null ? Map.of() : params);
     }
 
     /**
