@@ -224,9 +224,10 @@ public class UiExecutionLoop {
                 if (stepActions >= input.stepActionLimit()) {
                     throw new CaseBlockSignal("step_action_limit");
                 }
-                String stepContext = "当前步骤 %d/%d：%s（步级上限 %d，已用 %d）".formatted(index + 1, steps.size(),
-                        clip(stepTitle, 300), input.stepActionLimit(), stepActions);
-                String hints = buildHints(stepActions, input.stepActionLimit(), failedSignatures);
+                String stepContext = "当前步骤 %d/%d：%s（步级上限 %d，已用 %d；输出 {\"stepDone\":true} 才进入步骤 %d）"
+                        .formatted(index + 1, steps.size(), clip(stepTitle, 300), input.stepActionLimit(), stepActions,
+                                Math.min(index + 2, steps.size()));
+                String hints = buildHints(stepActions, input.stepActionLimit(), failedSignatures, index, steps.size());
                 DecisionCall decisionCall = decide(task, execution, model, caseContext, stepContext,
                         latest, String.join("\n", history), hints, nodeId, control);
                 UiStepDecision decision = decisionCall.decision();
@@ -861,8 +862,17 @@ public class UiExecutionLoop {
         return String.join(" / ", names);
     }
 
-    static String buildHints(int stepActions, int limit, Map<String, Integer> failedSignatures) {
+    static String buildHints(int stepActions, int limit, Map<String, Integer> failedSignatures,
+                             int stepIndex, int stepTotal) {
         List<String> hints = new ArrayList<>();
+        // 步骤只有模型显式输出 stepDone 才前进：缺这句时模型把「继续动作」当成推进步骤，
+        // 实测在同一步里反复点「新建」建出多个工作空间，19 个动作仍停在步骤 1/2。
+        if (stepActions >= 1 && stepIndex + 1 < stepTotal) {
+            hints.add("步骤纪律：当前仍是步骤 " + (stepIndex + 1) + "/" + stepTotal
+                    + "，只有输出 {\"stepDone\":true} 才会进入步骤 " + (stepIndex + 2)
+                    + "；本步骤目标一旦在观察中达成，必须立即只输出 {\"stepDone\":true}，"
+                    + "不要再执行后续步骤的动作。");
+        }
         if (limit > 0 && stepActions * 100 >= limit * 80) {
             hints.add("已使用 80% 步级动作预算，请尽快完成当前步骤。");
         }

@@ -296,14 +296,28 @@ class UiExecutionLoopTest {
         assertEquals("click {}", UiExecutionLoop.actionSignature("click", null));
 
         // 同一参数原样失败两次即提示换定位，不再依赖「连续同名动作」这种可被 wait 打断的计数
-        assertEquals("", UiExecutionLoop.buildHints(1, 50, Map.of()));
-        assertEquals("", UiExecutionLoop.buildHints(1, 50, Map.of(signature, 1)));
+        // 末步骤（index+1 == total）不注入步骤纪律提示，避免给模型「推进」的错觉
+        assertEquals("", UiExecutionLoop.buildHints(1, 50, Map.of(), 0, 1));
+        assertEquals("", UiExecutionLoop.buildHints(1, 50, Map.of(signature, 1), 0, 1));
         assertEquals("动作 " + signature + " 已原样失败 2 次：ref 只在生成它的那次观察内有效，请改用最新观察里的 ref 或可见文本重新定位。",
-                UiExecutionLoop.buildHints(1, 50, Map.of(signature, 2)));
+                UiExecutionLoop.buildHints(1, 50, Map.of(signature, 2), 0, 1));
 
-        String both = UiExecutionLoop.buildHints(45, 50, Map.of(signature, 3));
+        String both = UiExecutionLoop.buildHints(45, 50, Map.of(signature, 3), 0, 1);
         assertTrue(both.contains("已使用 80% 步级动作预算"));
         assertTrue(both.contains("已原样失败 3 次"));
+    }
+
+    @Test
+    void buildHints_demandsStepDoneBeforeAdvancingWhenMoreStepsRemain() {
+        // 首个动作之前不提醒：还没有任何证据说明本步骤目标已达成
+        assertEquals("", UiExecutionLoop.buildHints(0, 50, Map.of(), 0, 2));
+
+        String hint = UiExecutionLoop.buildHints(2, 50, Map.of(), 0, 2);
+        assertTrue(hint.contains("当前仍是步骤 1/2"), hint);
+        assertTrue(hint.contains("只有输出 {\"stepDone\":true} 才会进入步骤 2"), hint);
+
+        // 末步骤没有「下一步」，只保留预算与换路提示
+        assertFalse(UiExecutionLoop.buildHints(2, 50, Map.of(), 1, 2).contains("步骤纪律"));
     }
 
     /** 门面返回正文 + 原始请求 / 响应；单测只关心正文，原始数据用可读占位。 */
