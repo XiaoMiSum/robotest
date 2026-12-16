@@ -233,7 +233,7 @@
 | `environment_required`（可纠正） | 执行环境行提示「请先创建执行环境并配置入口 URL」，[开始执行] 禁用；用户到测试环境页创建后重开弹窗 |
 | 模型不可用 | Toast「所选模型不可用，请重新选择」并刷新模型列表，弹窗保持展开 |
 | AI 总开关关闭 / 无模型 | 入口禁用 + tooltip 沿总册口径 |
-| precheck 请求失败 | Toast 错误消息，弹窗不打开 |
+| precheck 请求失败 | Toast 错误消息，弹窗不打开；重试失败时弹窗内保留错误提示与 [重试]，不另设 [关闭]（用右上角 × 或 [取消] 退出） |
 | 提交失败 | Toast 错误消息，弹窗保持展开、表单值保留 |
 
 **阻断分级口径**：`precheck.blockType` 取值 `hard` / `correctable` / `null`（`runnable=true`）。`hard` 表示弹窗内不可纠正——禁用表单与 [开始执行]，仅给跳转 / 关闭动作（`plan_not_allowed`、`duplicate_running`、`no_plan_cases`）；其中 `plan_not_allowed` 仅由计划已关闭 / 已阻塞产生，已完成计划允许再次发起并回退为执行中；`correctable` 表示保留弹窗并按 `precheck.correctableActions` 就地提示需修正的控件（`no_runner`、`runner_busy`、`environment_required`）。前端以 `blockType` 决定表单是否禁用、以 `correctableActions` 决定就地提示的位置，不靠 `blockReason` 文案推断，也不渲染独立阻断提示条；服务端提交期对绕开预检的请求独立复核（1000011043 / 1000011045 / 1000011050 等），不再产生 `image_capability_required`，也不按 `imageInput` 引导改选。
@@ -472,3 +472,4 @@ flowchart TD
 | V1.0 | 2026-12-16 | 取消零候选阻断与提示（不再产生 `no_candidate`），默认重发候选为零不阻断发起（2.3）。 |
 | V1.0 | 2026-12-16 | 用例范围「所选」更名为「自定义」；步级动作上限与批次上限改普通文本输入，留空或非数字取默认（2.3）。 |
 | V1.0 | 2026-12-16 | 发起弹窗不再渲染独立阻断提示条：阻断只体现在表单可用性、执行环境 / 执行端提示行与 [开始执行] 禁用，重开弹窗即重新预检（2.3）。 |
+| V1.0 | 2026-12-16 | 预检失败提示条只保留 [重试]，移除 [关闭]，退出用右上角 × 或 [取消]（2.3）。 |

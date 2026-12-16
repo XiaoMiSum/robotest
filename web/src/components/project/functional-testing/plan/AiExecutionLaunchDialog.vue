@@ -72,7 +72,6 @@ defineExpose({ open })
       <el-alert v-if="loadError" type="error" show-icon :closable="false" :title="loadError">
         <template #default>
           <el-button size="small" plain @click="retry">重试</el-button>
-          <el-button size="small" plain @click="close">关闭</el-button>
         </template>
       </el-alert>
 
