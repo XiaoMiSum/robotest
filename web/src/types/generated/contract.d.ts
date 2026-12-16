@@ -2721,7 +2721,7 @@ export interface paths {
         };
         /**
          * UI 执行预检
-         * @description 只读提示；不写库、不抢占执行端、不返回账号凭据；批次执行不可用时返回 ui_execution_unavailable 硬阻断，不按 no_runner 处理
+         * @description 只读提示；不写库、不抢占执行端、不返回账号凭据
          */
         get: operations["precheck"];
         put?: never;
@@ -3716,7 +3716,6 @@ export interface components {
             /** Format: uuid */
             environmentId?: string;
             environmentName?: string;
-            legacyEnvironmentText?: string;
         };
         TestPlanCasesUpdateReqDTO: {
             selectedNodes: components["schemas"]["SelectedNode"][];
@@ -6245,10 +6244,10 @@ export interface components {
             /** @description 当前是否可发起；false 时按 blockType 区分硬阻断与可修正阻断 */
             runnable?: boolean;
             /**
-             * @description 阻断原因码：ai_disabled / plan_not_allowed / ui_execution_unavailable / duplicate_running / no_runner / runner_busy / environment_required / no_plan_cases
+             * @description 阻断原因码：ai_disabled / plan_not_allowed / duplicate_running / no_runner / runner_busy / environment_required / no_plan_cases
              * @enum {string}
              */
-            blockReason?: "ai_disabled" | "plan_not_allowed" | "ui_execution_unavailable" | "duplicate_running" | "no_runner" | "runner_busy" | "environment_required" | "no_plan_cases";
+            blockReason?: "ai_disabled" | "plan_not_allowed" | "duplicate_running" | "no_runner" | "runner_busy" | "environment_required" | "no_plan_cases";
             /**
              * @description hard 为弹窗内不可纠正，correctable 为可修正后重检
              * @enum {string}
@@ -6265,7 +6264,6 @@ export interface components {
             /** Format: uuid */
             boundEnvironmentId?: string;
             boundEnvironmentName?: string;
-            legacyEnvironmentText?: string;
             /** Format: int32 */
             totalAssociated?: number;
             /** Format: int32 */

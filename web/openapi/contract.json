@@ -8736,7 +8736,7 @@
           "UI 执行预检"
         ],
         "summary": "UI 执行预检",
-        "description": "只读提示；不写库、不抢占执行端、不返回账号凭据；批次执行不可用时返回 ui_execution_unavailable 硬阻断，不按 no_runner 处理",
+        "description": "只读提示；不写库、不抢占执行端、不返回账号凭据",
         "operationId": "precheck",
         "parameters": [
           {
@@ -11038,9 +11038,6 @@
             "format": "uuid"
           },
           "environmentName": {
-            "type": "string"
-          },
-          "legacyEnvironmentText": {
             "type": "string"
           }
         }
@@ -17992,11 +17989,10 @@
           },
           "blockReason": {
             "type": "string",
-            "description": "阻断原因码：ai_disabled / plan_not_allowed / ui_execution_unavailable / duplicate_running / no_runner / runner_busy / environment_required / no_plan_cases",
+            "description": "阻断原因码：ai_disabled / plan_not_allowed / duplicate_running / no_runner / runner_busy / environment_required / no_plan_cases",
             "enum": [
               "ai_disabled",
               "plan_not_allowed",
-              "ui_execution_unavailable",
               "duplicate_running",
               "no_runner",
               "runner_busy",
@@ -18047,9 +18043,6 @@
             "format": "uuid"
           },
           "boundEnvironmentName": {
-            "type": "string"
-          },
-          "legacyEnvironmentText": {
             "type": "string"
           },
           "totalAssociated": {
