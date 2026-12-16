@@ -45,9 +45,8 @@ interface TraceGroup {
 const PHASE_LABEL: Record<string, string> = {
   precondition: '预置动作（直接执行）',
   action: '执行与取证',
-  verify: '执行与取证',
 }
-const PHASE_RANK: Record<string, number> = { precondition: 0, action: 1, verify: 1 }
+const PHASE_RANK: Record<string, number> = { precondition: 0, action: 1 }
 
 /** 存量行 action_text 为空时按原语名给出动作标签，保证老数据也能读 */
 const ACTION_LABEL: Record<string, string> = {
@@ -77,8 +76,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
+/**
+ * 动作、取证观察与判定属于同一次执行（`phase=action` 与 `phase=verify` 只是落库区分）：
+ * 按用例只分「预置动作」与「执行与取证」两组，否则同一用例会出现两个同名分组。
+ */
 function phaseKey(log: UiActionLog): string {
-  return log.phase ?? 'action'
+  return log.phase === 'precondition' ? 'precondition' : 'action'
 }
 
 function phaseLabel(log: UiActionLog): string {

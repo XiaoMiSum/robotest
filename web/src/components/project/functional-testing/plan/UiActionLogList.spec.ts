@@ -128,7 +128,8 @@ describe('UiActionLogList', () => {
     wrapper.unmount()
   })
 
-  it('取证观察与紧随的判定合并为一行，判定作为观察的子行展示', () => {
+  it('同一用例的动作、取证观察与判定归入同一个「执行与取证」分组', () => {
+    const action = makeLog(7, { phase: 'action', actionText: '点击「确定」按钮' })
     const observed = makeLog(8, {
       kind: 'observe',
       phase: 'verify',
@@ -142,11 +143,13 @@ describe('UiActionLogList', () => {
       phase: 'verify',
       params: { verdict: 'pass', reason: 'necessary_evidence_met' },
     })
-    const wrapper = render({ logs: [observed, verdict], total: 2, canRedecide: true })
+    const wrapper = render({ logs: [action, observed, verdict], total: 3, canRedecide: true })
 
-    // 判定不再是独立「步骤」：同一个「执行与取证」分组里只有一条轨迹行
+    // phase=action / phase=verify 只是落库区分，同一用例只应有一个「执行与取证」分组
     expect(wrapper.findAll('.ui-trace__group')).toHaveLength(1)
-    expect(wrapper.findAll('.ui-trace__item')).toHaveLength(1)
+    expect(wrapper.text().match(/执行与取证/g)).toHaveLength(1)
+    // 判定不再是独立「步骤」：动作一行 + 取证观察行（判定作为其子行）
+    expect(wrapper.findAll('.ui-trace__item')).toHaveLength(2)
     const child = wrapper.find('.ui-trace__child')
     expect(child.exists()).toBe(true)
     expect(child.text()).toContain('判定')

@@ -888,7 +888,7 @@
     groups.forEach(function (g) { total += (g.records || []).length; });
     byId('dt-ui-trace-count').textContent = '共 ' + total + ' 条（seq 升序）';
     byId('dt-ui-trace-empty').hidden = total > 0;
-    var phaseLabel = { precondition: '预置动作（直接执行）', execute: '执行与取证', verdict: '判定' };
+    var phaseLabel = { precondition: '预置动作（直接执行）', execute: '执行与取证' };
     byId('dt-ui-trace-list').innerHTML = groups.map(function (group) {
       var caseLabel = group.caseSort !== undefined
         ? '用例 ' + (group.caseSort + 1) + (group.caseTitle ? ' · ' + group.caseTitle : '')
