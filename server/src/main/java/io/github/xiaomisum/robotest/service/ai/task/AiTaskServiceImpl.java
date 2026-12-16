@@ -58,6 +58,7 @@ import io.github.xiaomisum.robotest.service.ai.ui.UiExecutionSessionStarter;
 import io.github.xiaomisum.robotest.service.ai.ui.UiExecutionSupport;
 import io.github.xiaomisum.robotest.service.ai.ui.UiVerdictReviewService;
 import io.github.xiaomisum.robotest.service.domain.file.S3StorageService;
+import io.github.xiaomisum.robotest.service.domain.plan.TestPlanService;
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerBatchSessions;
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerInstanceService;
 import jakarta.annotation.Resource;
@@ -162,6 +163,8 @@ public class AiTaskServiceImpl implements AiTaskService {
     @Resource
     private PlanSnapshotLock planSnapshotLock;
     @Resource
+    private TestPlanService testPlanService;
+    @Resource
     private RunnerInstanceService runnerInstanceService;
     @Resource
     private AiRunnerInstanceMapper runnerInstanceMapper;
@@ -235,6 +238,8 @@ public class AiTaskServiceImpl implements AiTaskService {
                 if (!validated.snapshotRevision().equals(uiExecutionSupport.currentRevision(planId))) {
                     throw ServiceExceptionUtil.get(ErrorCodeConstants.FT_SNAPSHOT_REVISION_MISMATCH);
                 }
+                // 批次创建同事务内开始计划：失败整笔回滚，计划状态不会先于任务生效
+                testPlanService.startPlanForAiExecution(projectId, planId, userId);
                 Map<String, Object> frozen = uiExecutionSupport.freeze(validated, budget);
                 AiTask task = new AiTask();
                 task.setType(Constants.AiTaskType.UI_EXECUTION);

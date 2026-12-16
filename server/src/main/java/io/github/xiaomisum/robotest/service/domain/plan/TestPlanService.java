@@ -64,6 +64,11 @@ public interface TestPlanService {
 
     void submitExecutionRecord(UUID projectId, UUID planId, UUID userId, TestPlanRecordReqDTO reqDTO);
 
+    /**
+     * AI 批次创建同事务调用：复核计划仍可执行，待开始计划转入进行中并记录 PLAN_STARTED。
+     */
+    void startPlanForAiExecution(UUID projectId, UUID planId, UUID userId);
+
     void syncPlan(UUID projectId, UUID planId, UUID userId);
 
     /**

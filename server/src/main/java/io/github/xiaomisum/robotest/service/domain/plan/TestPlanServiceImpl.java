@@ -671,6 +671,26 @@ public class TestPlanServiceImpl implements TestPlanService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    public void startPlanForAiExecution(UUID projectId, UUID planId, UUID userId) {
+        // 批次创建已持有计划锁，此处同事务重入；锁内复核状态，避免预检后被阻塞或完成
+        planSnapshotLock.lock(planId);
+        TestPlan plan = requirePlan(projectId, planId, userId);
+        if (Constants.Status.IN_PROGRESS.equals(plan.getStatus())) {
+            return;
+        }
+        if (!Constants.Status.NEW.equals(plan.getStatus())) {
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.FT_PLAN_STATUS_NOT_ALLOWED);
+        }
+        TestPlan update = new TestPlan();
+        update.setId(planId);
+        update.setStatus(Constants.Status.IN_PROGRESS);
+        testPlanMapper.updateById(update);
+        projectActivityService.record(plan.getProjectId(), userId, "TEST_PLAN", planId,
+                plan.getName(), "PLAN_STARTED", "开始执行测试计划「" + plan.getName() + "」");
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
     public void syncPlan(UUID projectId, UUID planId, UUID userId) {
         // 与 UI 批次快照版本复核共用同一把锁：防止提交重算后新插入的快照节点漏读
         planSnapshotLock.lock(planId);

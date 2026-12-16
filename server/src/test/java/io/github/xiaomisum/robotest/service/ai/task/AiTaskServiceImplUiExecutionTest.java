@@ -5,10 +5,12 @@ import io.github.xiaomisum.robotest.framework.common.ErrorCodeConstants;
 import io.github.xiaomisum.robotest.framework.security.LoginUser;
 import io.github.xiaomisum.robotest.framework.security.ProjectAccessGuard;
 import io.github.xiaomisum.robotest.model.dto.request.ai.AiTaskSubmitReqDTO;
+import io.github.xiaomisum.robotest.model.entity.ai.AiModelConfig;
 import io.github.xiaomisum.robotest.model.entity.ai.AiRunnerInstance;
 import io.github.xiaomisum.robotest.model.entity.ai.AiTask;
 import io.github.xiaomisum.robotest.model.entity.ai.AiTaskExecution;
 import io.github.xiaomisum.robotest.model.entity.ai.AiTaskTraceEvent;
+import io.github.xiaomisum.robotest.model.entity.plan.TestPlan;
 import io.github.xiaomisum.robotest.repository.ai.AiRunnerInstanceMapper;
 import io.github.xiaomisum.robotest.repository.ai.AiTaskExecutionMapper;
 import io.github.xiaomisum.robotest.repository.ai.AiTaskMapper;
@@ -21,7 +23,9 @@ import io.github.xiaomisum.robotest.service.ai.task.type.TaskTypeAdapter;
 import io.github.xiaomisum.robotest.service.ai.task.type.TaskTypeAdapterRegistry;
 import io.github.xiaomisum.robotest.service.ai.ui.PlanSnapshotLock;
 import io.github.xiaomisum.robotest.service.ai.ui.UiExecutionAvailability;
+import io.github.xiaomisum.robotest.service.ai.ui.UiExecutionInput;
 import io.github.xiaomisum.robotest.service.ai.ui.UiExecutionSupport;
+import io.github.xiaomisum.robotest.service.domain.plan.TestPlanService;
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerInstanceService;
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerBatchSessions;
 import org.junit.jupiter.api.BeforeEach;
@@ -32,8 +36,12 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import xyz.migoo.framework.common.exception.ServiceException;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -71,6 +79,8 @@ class AiTaskServiceImplUiExecutionTest {
     @Mock private ProjectAccessGuard projectAccessGuard;
     @Mock private UiExecutionSupport uiExecutionSupport;
     @Mock private PlanSnapshotLock planSnapshotLock;
+    @Mock private TestPlanService testPlanService;
+    @Mock private PlatformTransactionManager transactionManager;
     @Mock private RunnerInstanceService runnerInstanceService;
     @Mock private RunnerBatchSessions runnerBatchSessions;
     @Mock private AiRunnerInstanceMapper runnerInstanceMapper;
@@ -123,6 +133,39 @@ class AiTaskServiceImplUiExecutionTest {
 
         assertEquals(ErrorCodeConstants.AI_TASK_TYPE_UNSUPPORTED.code(), error.getCode());
         verifyNoInteractions(taskMapper, runnerInstanceService, executionDispatcher);
+    }
+
+    @Test
+    void submitUiExecution_startsPendingPlanInCreationTransaction() {
+        UiExecutionInput input = UiExecutionInput.parse(request().getInput());
+        TestPlan plan = new TestPlan();
+        plan.setId(PLAN_ID);
+        plan.setName("回归计划");
+        AiModelConfig model = new AiModelConfig();
+        model.setId(MODEL_ID);
+        UiExecutionSupport.Validated validated =
+                new UiExecutionSupport.Validated(input, plan, List.of(), model, null, "s-frozen");
+        when(uiExecutionSupport.validate(any(), eq(PROJECT_ID))).thenReturn(validated);
+        when(uiExecutionSupport.currentRevision(PLAN_ID)).thenReturn("s-frozen");
+        when(uiExecutionSupport.freeze(any(), any()))
+                .thenReturn(new LinkedHashMap<>(Map.of("planId", PLAN_ID.toString())));
+        when(budgetGuard.sign(any(), any())).thenReturn(Map.of("maxSteps", 1));
+        when(runnerInstanceService.dispatch(any())).thenReturn(
+                new RunnerInstanceService.DispatchResult("runner-1", "cli", null, null, "conn-1"));
+        when(transactionManager.getTransaction(any())).thenReturn(mock(TransactionStatus.class));
+
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            // 提交入口仍受批次执行能力开关约束（环境重构后该判定已移除，届时一并清理本段）
+            ReflectionTestUtils.setField(availability, "enabledByConfig", true);
+            ReflectionTestUtils.setField(availability, "batchConsumerReady", true);
+            service.submit(request(), PROJECT_ID, WORKSPACE_ID, USER_ID, loginUser);
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+
+        verify(testPlanService).startPlanForAiExecution(PROJECT_ID, PLAN_ID, USER_ID);
+        verify(transactionManager).commit(any());
     }
 
     @Test

@@ -495,6 +495,54 @@ class TestPlanServiceImplTest {
         }
 
         @Test
+        void startPlanForAiExecution_newPlan_transitionsAndRecordsStarted() {
+                TestPlan plan = new TestPlan();
+                plan.setId(planId);
+                plan.setProjectId(projectId);
+                plan.setName("回归计划");
+                plan.setStatus(Constants.Status.NEW);
+                when(testPlanMapper.selectById(planId)).thenReturn(plan);
+
+                planService.startPlanForAiExecution(projectId, planId, userId);
+
+                ArgumentCaptor<TestPlan> captor = ArgumentCaptor.forClass(TestPlan.class);
+                verify(testPlanMapper).updateById(captor.capture());
+                assertEquals(Constants.Status.IN_PROGRESS, captor.getValue().getStatus());
+                verify(projectActivityService).record(projectId, userId, "TEST_PLAN", planId,
+                                "回归计划", "PLAN_STARTED", "开始执行测试计划「回归计划」");
+        }
+
+        @Test
+        void startPlanForAiExecution_inProgress_keepsStatusAndActivity() {
+                TestPlan plan = new TestPlan();
+                plan.setId(planId);
+                plan.setProjectId(projectId);
+                plan.setStatus(Constants.Status.IN_PROGRESS);
+                when(testPlanMapper.selectById(planId)).thenReturn(plan);
+
+                planService.startPlanForAiExecution(projectId, planId, userId);
+
+                verify(testPlanMapper, never()).updateById(any(TestPlan.class));
+                verifyNoInteractions(projectActivityService);
+        }
+
+        @Test
+        void startPlanForAiExecution_blocked_throwsStatusNotAllowed() {
+                TestPlan plan = new TestPlan();
+                plan.setId(planId);
+                plan.setProjectId(projectId);
+                plan.setStatus(Constants.Status.BLOCKED);
+                when(testPlanMapper.selectById(planId)).thenReturn(plan);
+
+                ServiceException exception = assertThrows(ServiceException.class,
+                                () -> planService.startPlanForAiExecution(projectId, planId, userId));
+
+                assertEquals(ErrorCodeConstants.FT_PLAN_STATUS_NOT_ALLOWED.code(), exception.getCode());
+                verify(testPlanMapper, never()).updateById(any(TestPlan.class));
+                verifyNoInteractions(projectActivityService);
+        }
+
+        @Test
         void updatePlanCases_finished_throws() {
                 TestPlan plan = new TestPlan();
                 plan.setId(planId);
