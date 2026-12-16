@@ -107,12 +107,13 @@ async function copy(section: unknown): Promise<void> {
 <template>
   <div v-if="executionId" class="trace-events">
     <div class="trace-events__head">
-      <el-button link type="primary" @click="toggle">
-        {{ expanded ? '收起轨迹 ▴' : '展开轨迹 ▾' }}
-      </el-button>
+      <span class="trace-events__section-title">任务执行轨迹</span>
       <template v-if="expanded">
         <span class="trace-events__count">共 {{ events.length }} 条</span>
       </template>
+      <el-button link type="primary" class="trace-events__toggle" @click="toggle">
+        {{ expanded ? '收起轨迹 ▴' : '展开轨迹 ▾' }}
+      </el-button>
     </div>
 
     <div v-if="expanded" class="trace-events__body">
@@ -258,6 +259,16 @@ async function copy(section: unknown): Promise<void> {
 .trace-events__count {
   color: var(--color-neutral-500);
   font-size: var(--font-size-xs);
+}
+
+/* 展开 / 收起是卡头最右侧的次要操作：标题与条数靠左，按钮靠右（交互 07 §2.5） */
+.trace-events__section-title {
+  color: var(--color-neutral-700);
+  font-weight: 600;
+}
+
+.trace-events__toggle {
+  margin-left: auto;
 }
 
 .trace-events__body {

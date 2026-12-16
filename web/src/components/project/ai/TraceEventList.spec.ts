@@ -79,6 +79,22 @@ describe('TraceEventList AI 决策原始详情', () => {
     vi.clearAllMocks()
   })
 
+  it('卡头左侧标题与条数、右侧展开收起按钮', async () => {
+    const wrapper = await mountList([decisionEvent()])
+    const head = wrapper.find('.trace-events__head')
+    expect(head.text()).toContain('任务执行轨迹')
+    const toggle = head.find('.trace-events__toggle')
+    expect(toggle.exists()).toBe(true)
+    expect(toggle.text()).toContain('展开轨迹')
+
+    await toggle.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('.trace-events__head').text()).toContain('共 1 条')
+    expect(wrapper.find('.trace-events__toggle').text()).toContain('收起轨迹')
+    wrapper.unmount()
+  })
+
   it('非决策事件不展示查看详情入口', async () => {
     const wrapper = await mountList([
       { seq: 2, eventType: 'tool_call', summary: '调用工具 x', detail: null, createdAt: '2026-11-23T02:00:00' },
