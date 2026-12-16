@@ -27,7 +27,7 @@ export function showEnvironmentCreateEntry(
   return loaded && !loadError && !loading && optionCount === 0
 }
 
-/** 下拉提示只说明缺口，历史文本不自动选中任何环境（原型 c-env-hint / e-env-hint） */
+/** 下拉提示只说明缺口（原型 c-env-hint / e-env-hint） */
 export function environmentHint(
   environment: TestPlanEnvironment | null,
   hasOptions: boolean,
@@ -37,10 +37,6 @@ export function environmentHint(
   if (!hasOptions) return '暂无测试环境'
   if (environment?.environmentId && !environment.environmentName) {
     return '原绑定环境已删除，请重新选择'
-  }
-  const legacy = environment?.legacyEnvironmentText?.trim()
-  if (!environment?.environmentId && legacy) {
-    return `旧文本值「${legacy}」不自动匹配环境，请手动绑定`
   }
   return ''
 }

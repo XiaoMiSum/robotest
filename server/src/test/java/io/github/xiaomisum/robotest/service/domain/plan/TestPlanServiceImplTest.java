@@ -257,10 +257,8 @@ class TestPlanServiceImplTest {
                 ArgumentCaptor<TestPlan> captor = ArgumentCaptor.forClass(TestPlan.class);
                 verify(testPlanMapper).insert(captor.capture());
                 assertEquals(environmentId, captor.getValue().getEnvironmentId());
-                assertNull(captor.getValue().getEnvironment());
                 assertEquals(environmentId, result.getEnvironment().getEnvironmentId());
                 assertEquals("staging", result.getEnvironment().getEnvironmentName());
-                assertNull(result.getEnvironment().getLegacyEnvironmentText());
         }
 
         @Test
@@ -277,7 +275,7 @@ class TestPlanServiceImplTest {
         }
 
         @Test
-        void updatePlan_bindsEnvironmentWithoutTouchingLegacyColumn() {
+        void updatePlan_bindsEnvironment() {
                 UUID environmentId = UUID.randomUUID();
                 FtEnvironment environment = new FtEnvironment();
                 environment.setId(environmentId);
@@ -290,7 +288,6 @@ class TestPlanServiceImplTest {
                 plan.setProjectId(projectId);
                 plan.setName("Plan");
                 plan.setStatus("new");
-                plan.setEnvironment("历史环境");
                 when(testPlanMapper.selectById(planId)).thenReturn(plan);
 
                 TestPlanUpdateReqDTO reqDTO = new TestPlanUpdateReqDTO();
@@ -301,28 +298,23 @@ class TestPlanServiceImplTest {
                 ArgumentCaptor<TestPlan> captor = ArgumentCaptor.forClass(TestPlan.class);
                 verify(testPlanMapper).updateById(captor.capture());
                 assertEquals(environmentId, captor.getValue().getEnvironmentId());
-                assertNull(captor.getValue().getEnvironment());
-                assertEquals("历史环境", plan.getEnvironment());
                 assertEquals("prod", result.getEnvironment().getEnvironmentName());
-                assertEquals("历史环境", result.getEnvironment().getLegacyEnvironmentText());
         }
 
         @Test
-        void getPlanDetail_deletedEnvironmentShowsNullNameAndLegacyText() {
+        void getPlanDetail_deletedEnvironmentShowsNullName() {
                 UUID environmentId = UUID.randomUUID();
                 TestPlan plan = new TestPlan();
                 plan.setId(planId);
                 plan.setProjectId(projectId);
                 plan.setName("Plan");
                 plan.setEnvironmentId(environmentId);
-                plan.setEnvironment("历史环境");
                 when(testPlanMapper.selectById(planId)).thenReturn(plan);
 
                 TestPlanDetailRespDTO result = planService.getPlanDetail(projectId, planId, userId);
 
                 assertEquals(environmentId, result.getEnvironment().getEnvironmentId());
                 assertNull(result.getEnvironment().getEnvironmentName());
-                assertEquals("历史环境", result.getEnvironment().getLegacyEnvironmentText());
         }
 
         @Test

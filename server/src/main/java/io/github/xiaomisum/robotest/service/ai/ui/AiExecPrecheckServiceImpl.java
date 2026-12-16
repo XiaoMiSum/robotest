@@ -100,7 +100,6 @@ public class AiExecPrecheckServiceImpl implements AiExecPrecheckService {
             resp.setBoundEnvironmentId(bound.getId());
             resp.setBoundEnvironmentName(bound.getName());
         }
-        resp.setLegacyEnvironmentText(plan.getEnvironment());
         if (bound == null) {
             return block(resp, "environment_required", "correctable", List.of("bind_environment"));
         }

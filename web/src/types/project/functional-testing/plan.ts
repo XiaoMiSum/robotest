@@ -33,11 +33,10 @@ export interface TestPlanCreatePayload {
 /** 计划状态（blocked 为阻塞态，仅负责人可恢复为 in_progress） */
 export type PlanStatus = 'new' | 'in_progress' | 'completed' | 'blocked' | 'closed'
 
-/** 计划环境绑定：历史自由文本只读回显，不自动匹配环境实体（详设 3.9） */
+/** 计划环境绑定（详设 3.9） */
 export interface TestPlanEnvironment {
   environmentId: string | null
   environmentName: string | null
-  legacyEnvironmentText: string | null
 }
 
 /** 测试计划列表项 */

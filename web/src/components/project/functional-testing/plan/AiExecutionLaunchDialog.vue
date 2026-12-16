@@ -150,9 +150,6 @@ defineExpose({ open })
                 :value="environment.id"
               />
             </el-select>
-            <div v-if="precheck.legacyEnvironmentText" class="ai-exec-dialog__hint">
-              旧环境值「{{ precheck.legacyEnvironmentText }}」待绑定，请手动选择
-            </div>
           </el-form-item>
 
           <el-form-item label="步级动作上限">

@@ -21,7 +21,6 @@ public interface TestPlanConvertMapper {
 
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "projectId", ignore = true)
-    @Mapping(target = "environment", ignore = true)
     @Mapping(target = "status", ignore = true)
     @Mapping(target = "createdAt", ignore = true)
     @Mapping(target = "updatedAt", ignore = true)

@@ -91,8 +91,8 @@ export interface PlanEnvironmentDisplay {
 }
 
 /**
- * 环境四态（交互 07 §2.6）：有绑定且有名字显示环境名，有绑定却查不到显示已删除，
- * 无绑定但有历史文本显示待绑定，历史值只回显不自动匹配环境实体。
+ * 环境展示（交互 07 §2.6）：有绑定且有名字显示环境名，有绑定却查不到显示已删除，
+ * 未绑定显示 —。
  */
 export function planEnvironment(environment: TestPlanEnvironment | null): PlanEnvironmentDisplay {
   if (!environment) return { text: '—', tone: 'unbound' }
@@ -101,10 +101,7 @@ export function planEnvironment(environment: TestPlanEnvironment | null): PlanEn
       ? { text: environment.environmentName, tone: 'bound' }
       : { text: '已删除环境', tone: 'deleted' }
   }
-  const legacy = environment.legacyEnvironmentText?.trim()
-  return legacy
-    ? { text: `待绑定：${legacy}`, tone: 'pending' }
-    : { text: '—', tone: 'unbound' }
+  return { text: '—', tone: 'unbound' }
 }
 
 /** 名称副行：有关联需求时前置需求数量；空计划只展示用例数（可能为 0） */

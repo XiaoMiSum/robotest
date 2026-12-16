@@ -30,7 +30,6 @@
 | 发起范围 `scope` | 提交批次的用例选择模式：`all`（冻结计划关联全部用例、不附 `caseIds`）/ `selected`（仅提交 `caseIds` 指定用例，非空且属于本计划） |
 | 快照版本 `snapshotRevision` | 由服务端按计划用例结构与模块锚点的规范序列计算的内容版本；precheck 返回、提交同事务重算并原子比较；执行结果变化不改变该版本，计算口径见 3.7 |
 | `actionOutcomeUnknown` | 由最近一次已终止批次的 `abort_meta.unknownCaseIds` 派生的用例标记，表示动作已派发但结果未知；不单独持久化布尔列，发起弹窗手选即视为已核实 |
-| `legacyEnvironmentText` | 计划历史自由文本环境的只读展示值；仅展示、待重新绑定，不自动匹配为环境实体 |
 
 ## 2. 数据设计
 
@@ -238,7 +237,7 @@ COMMENT ON COLUMN ui_screenshot_cleanup.next_retry_at IS '指数退避下次重�
 | ft_plan_execution_record | 执行关联与回写去重 | `execution_id uuid NULL`（逻辑关联 `ai_task_execution.id`，无物理外键）；对 `is_deleted = FALSE AND execution_id IS NOT NULL` 建立 `(snapshot_node_id, execution_id)` 部分唯一索引 `uk_ft_plan_execution_record_node_execution`。历史与人工记录保持 `NULL`。 |
 | ft_plan_execution_record | 结果枚举扩展 | `result` 既有 `VARCHAR(20)`，直接接受 `skipped`，**无 DDL**；仅更新列注释为「pass/fail/block/untested/skipped」 |
 | ft_plan_node_snapshot | 最后结果扩展 | `last_result` 同为 `VARCHAR(20)`，接受 `skipped`，无 DDL；列注释同步 |
-| ft_plan | 执行环境：保留历史列 + 新增绑定列 | `ALTER TABLE ft_plan ADD COLUMN environment_id uuid NULL;`——保留历史列 `environment varchar(200)` 原样（不删、不改类型、不回填），新增 `environment_id` 存 `ft_environment.id`（无物理外键）；`CREATE INDEX idx_ft_plan_environment_id ON ft_plan (environment_id);`（C9）。`environment_id` 为空时历史值仅经 `legacyEnvironmentText` 只读展示、待重新绑定，不自动匹配环境；绑定后展示关联环境名，关联不上（环境已删）展示「已删除环境」 |
+| ft_plan | 执行环境绑定 | `environment_id uuid` 存 `ft_environment.id`（无物理外键）；`CREATE INDEX idx_ft_plan_environment_id ON ft_plan (environment_id);`（C9）。绑定后展示关联环境名，关联不上（环境已删）展示「已删除环境」；未绑定展示未绑定。 |
 | ai_task | 过程补充记录落点 | `ALTER TABLE ai_task ADD COLUMN abort_meta jsonb NULL;`——失败 / 取消时写中断阶段、已处理条目、已写记录清单、token 与成本、中断原因，以及 `unknownCaseIds: [{snapshotNodeId, caseSort, phase, budgetSeq}]`（已派发但无结果的用例）；`unknownCaseIds` 是 `actionOutcomeUnknown` 的唯一派生来源；任务详情接口透出，避免复用 `result_meta` 污染批次汇总 |
 | ai_task | 同计划唯一运行中批次 | `CREATE UNIQUE INDEX uk_ai_task_ui_running_plan ON ai_task (project_id, (input->>'planId')) WHERE type = 'ui_execution' AND status = 'running' AND is_deleted = FALSE;`——并发提交由数据库兜底；批次进入 `closed` / `aborted` 后自动释放 |
 
@@ -390,7 +389,6 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
   "environments": [{ "id": "…", "name": "staging", "isDefault": true }],
   "boundEnvironmentId": "…",
   "boundEnvironmentName": "staging",
-  "legacyEnvironmentText": null,
   "totalAssociated": 12,
   "candidateCount": 5,
   "cases": [{ "id": "…", "title": "销售订单新建-正常流程", "priority": "P1", "documentId": "…", "lastResult": "block", "actionOutcomeUnknown": false }],
@@ -448,7 +446,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 | 接口 | 变更 |
 | ---- | ---- |
 | `POST /api/project/plans`（创建）与 `PUT …/:id` | 历史字段 `environment` 只读保留、不接收写入；新增 `environmentId`（UUID，须属于当前项目，否则 1000011037），可空；仅写 `environment_id`，不改动历史列 |
-| `GET …/:id`（详情）、`GET …`（列表） | 响应 `environment` 改为 `{ "environmentId", "environmentName", "legacyEnvironmentText" }`：`environmentId` 为新绑定值，`environmentName` 为关联环境名（关联不上时 null），`legacyEnvironmentText` 为历史自由文本只读回显、待重新绑定、不自动匹配为环境实体 |
+| `GET …/:id`（详情）、`GET …`（列表） | 响应 `environment` 为 `{ "environmentId", "environmentName" }`：`environmentId` 为绑定值，`environmentName` 为关联环境名（关联不上时 null） |
 | `GET …/:id/progress` | 响应新增 `"skipped": 0`；`last_result ∈ {pass, fail, block, untested, skipped}`，`skipped` 计入已执行（`progressPercent` 分母不变、分子含 skipped），**不计入 passed** |
 | `POST …/:id/records`（提交执行记录） | `result` 取值新增 `skipped`，但**手动来源拒绝 `skipped`**（1000011039，「跳过仅由 AI 执行产生」）；AI 回写经服务内部通道写入并置 `source='ai'`；人工改判写入置 `source='manual'` |
 
@@ -726,7 +724,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 
 - 页头统计由「通过/失败/阻塞/待执行/共 N」扩为「通过/失败/阻塞/**跳过**/待执行/共 N」（消费 3.9 progress 新增字段）；节点图标五态（`skipped` 新增徽标样式）。
 - 手动标记工具栏仍为四态按钮（不提供跳过）；服务端 3.9 双保险拒绝。
-- 列表与详情的 `environment` 列改渲染 `environmentName`（关联不上显示「已删除环境」）；未绑定新环境但存在历史值时，只读展示 `legacyEnvironmentText` 并提示「历史环境待重新绑定」，不自动匹配为环境实体。
+- 列表与详情的 `environment` 列改渲染 `environmentName`（关联不上显示「已删除环境」）；未绑定时显示未绑定。
 - 创建计划表单「执行环境」由自由文本改为**环境下拉**（数据源 `GET /api/project/ft-environments`，无环境时提示先建并给跳转）。
 
 ## 6. 实施说明
@@ -745,7 +743,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 4. `ui_action_log` 加 `action_text varchar(500)` 可空列与列注释（2.1.3，存量行不回填，前端降级推导）；
 5. `ft_plan` 保留历史列 `environment varchar(200)` 原样，新增 `environment_id uuid` 与索引 `idx_ft_plan_environment_id`（2.2，存量历史值不改写、不回填）；
 6. 更新 `schema.sql` 两处列注释（`result`、`last_result`）与新增表 / 新列 / 新索引；
-7. **无数据回填、不自动匹配**：不将历史自由文本解析匹配为环境实体，历史值仅经 `legacyEnvironmentText` 只读展示、待用户重新绑定（2.2、3.9）；
+7. **环境绑定**：计划环境通过 `environment_id` 绑定 `ft_environment`，不保留历史自由文本字段（2.2、3.9）；
 8. **基线 + 版本化脚本双交付**（数据库规范 §5）：全量基线 `server/src/main/resources/db/schema.sql` 与版本化迁移目录 `server/src/main/resources/db/migration/` 同步维护；
    - 基线版本号：本期以 `V20261127000000__ai_ui_testing.sql` 作为迁移目录首个脚本，内容与基线增量一致；
    - 已有环境升级路径：存量库按版本号升序执行 `db/migration` 下全部脚本，执行记录表由框架迁移工具维护；新库直接以 `schema.sql` 初始化并登记基线版本为当前最大版本；

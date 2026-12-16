@@ -32,41 +32,29 @@ describe('planEnvironmentForm', () => {
       initialEnvironmentId({
         environmentId: 'env-1',
         environmentName: 'staging',
-        legacyEnvironmentText: null,
       }),
     ).toBe('env-1')
     expect(
       initialEnvironmentId({
         environmentId: 'env-1',
         environmentName: null,
-        legacyEnvironmentText: 'UAT',
       }),
     ).toBe('')
     expect(
       initialEnvironmentId({
         environmentId: null,
         environmentName: null,
-        legacyEnvironmentText: 'UAT',
       }),
     ).toBe('')
   })
 
-  it('提示覆盖无环境 / 已删除绑定 / 历史文本三种缺口，加载失败不算空态', () => {
+    it('提示覆盖无环境 / 已删除绑定缺口，加载失败不算空态', () => {
     expect(environmentHint(null, false)).toBe('暂无测试环境')
-    expect(environmentHint(null, false, true)).toBe('')
+    expect(environmentHint({ environmentId: 'env-1', environmentName: null }, true)).toBe(
+      '原绑定环境已删除，请重新选择',
+    )
     expect(environmentHint(null, true)).toBe('')
-    expect(
-      environmentHint(
-        { environmentId: 'env-1', environmentName: null, legacyEnvironmentText: null },
-        true,
-      ),
-    ).toBe('原绑定环境已删除，请重新选择')
-    expect(
-      environmentHint(
-        { environmentId: null, environmentName: null, legacyEnvironmentText: ' UAT（旧文本） ' },
-        true,
-      ),
-    ).toBe('旧文本值「UAT（旧文本）」不自动匹配环境，请手动绑定')
+    expect(environmentHint(null, true, true)).toBe('')
   })
 
   it('表单候选锁定功能测试环境服务，防止回归到接口测试环境 mock', () => {

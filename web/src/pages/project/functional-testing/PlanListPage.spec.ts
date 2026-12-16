@@ -42,7 +42,7 @@ const row: TestPlanListItem = {
   name: '支付计划',
   status: 'in_progress',
   executor: { id: 'u1', name: '张明' },
-  environment: { environmentId: 'env-1', environmentName: 'staging', legacyEnvironmentText: null },
+  environment: { environmentId: 'env-1', environmentName: 'staging' },
   startTime: null,
   endTime: null,
   createdAt: '2026-11-15T08:00:00Z',
@@ -54,7 +54,7 @@ const row: TestPlanListItem = {
 }
 const detail: TestPlanDetail = {
   id: 'p1', name: '支付计划', description: null, status: 'in_progress',
-  environment: { environmentId: 'env-1', environmentName: 'staging', legacyEnvironmentText: null }, startTime: null, endTime: null,
+  environment: { environmentId: 'env-1', environmentName: 'staging' }, startTime: null, endTime: null,
   executor: { id: 'u1', name: '张明' },
   requirements: [], requirementIds: ['req-1'],
   createdAt: '2026-11-15T08:00:00Z',

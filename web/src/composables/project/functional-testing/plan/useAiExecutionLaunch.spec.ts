@@ -40,7 +40,6 @@ function makePrecheck(overrides: Partial<UiExecPrecheck> = {}): UiExecPrecheck {
     ],
     boundEnvironmentId: 'env-1',
     boundEnvironmentName: 'staging',
-    legacyEnvironmentText: null,
     totalAssociated: 3,
     candidateCount: 2,
     cases: [

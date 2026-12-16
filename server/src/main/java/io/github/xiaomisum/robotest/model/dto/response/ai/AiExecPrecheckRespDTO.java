@@ -42,8 +42,6 @@ public class AiExecPrecheckRespDTO {
 
     private String boundEnvironmentName;
 
-    /** 历史自由文本只读回显；不参与环境实体匹配。 */
-    private String legacyEnvironmentText;
 
     private int totalAssociated;
 

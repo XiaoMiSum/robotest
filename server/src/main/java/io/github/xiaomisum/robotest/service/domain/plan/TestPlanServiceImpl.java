@@ -143,7 +143,7 @@ public class TestPlanServiceImpl implements TestPlanService {
             dto.setName(plan.getName());
             dto.setStatus(plan.getStatus());
             dto.setEnvironment(toEnvironmentInfo(plan.getEnvironmentId(),
-                    environmentNames.get(plan.getEnvironmentId()), plan.getEnvironment()));
+                    environmentNames.get(plan.getEnvironmentId())));
             dto.setStartTime(plan.getStartTime());
             dto.setEndTime(plan.getEndTime());
             dto.setCreatedAt(plan.getCreatedAt());
@@ -289,12 +289,10 @@ public class TestPlanServiceImpl implements TestPlanService {
         }
     }
 
-    private TestPlanEnvironmentRespDTO toEnvironmentInfo(UUID environmentId, String environmentName,
-            String legacyEnvironmentText) {
+    private TestPlanEnvironmentRespDTO toEnvironmentInfo(UUID environmentId, String environmentName) {
         TestPlanEnvironmentRespDTO dto = new TestPlanEnvironmentRespDTO();
         dto.setEnvironmentId(environmentId);
         dto.setEnvironmentName(environmentName);
-        dto.setLegacyEnvironmentText(legacyEnvironmentText);
         return dto;
     }
 
@@ -1123,7 +1121,7 @@ public class TestPlanServiceImpl implements TestPlanService {
         FtEnvironment environment = plan.getEnvironmentId() == null ? null
                 : environmentMapper.findByProjectIdAndId(plan.getProjectId(), plan.getEnvironmentId());
         dto.setEnvironment(toEnvironmentInfo(plan.getEnvironmentId(),
-                environment == null ? null : environment.getName(), plan.getEnvironment()));
+                environment == null ? null : environment.getName()));
         dto.setRequirements(testCaseRequirementService.listRequirementRefs(
                 plan.getProjectId(), plan.getRequirementIds()));
         return dto;
