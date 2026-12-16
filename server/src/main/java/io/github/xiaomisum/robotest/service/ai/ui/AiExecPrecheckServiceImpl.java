@@ -87,21 +87,14 @@ public class AiExecPrecheckServiceImpl implements AiExecPrecheckService {
         }
 
         resp.setRunner(runnerInstanceService.precheck(userId));
-        if (!resp.getRunner().isAvailable()) {
-            String reason = resp.getRunner().isBusy() ? "runner_busy" : "no_runner";
-            String action = resp.getRunner().isBusy() ? "wait_runner" : "start_runner";
-            return block(resp, reason, "correctable", List.of(action));
-        }
-
+        // 字段装载先于可修正阻断判定：no_runner / runner_busy / environment_required 下表单仍可编辑，
+        // 先把环境、模型、用例与参数回填，阻断只体现在提示行与 [开始执行] 禁用（交互 07 §2.3）
         List<FtEnvironment> environments = environmentMapper.listByProject(projectId);
         resp.setEnvironments(environments.stream().map(this::environmentOption).toList());
         FtEnvironment bound = boundEnvironment(plan, environments);
         if (bound != null) {
             resp.setBoundEnvironmentId(bound.getId());
             resp.setBoundEnvironmentName(bound.getName());
-        }
-        if (bound == null) {
-            return block(resp, "environment_required", "correctable", List.of("bind_environment"));
         }
 
         UUID defaultModelId = settingsReader.settings().defaultModelId();
@@ -130,6 +123,16 @@ public class AiExecPrecheckServiceImpl implements AiExecPrecheckService {
         params.setBatchTokenLimit(UiExecutionInput.TOKEN_MAX);
         params.setBatchCostLimit(UiExecutionInput.COST_MAX);
         resp.setParams(params);
+
+        // 阻断优先级仍按详设 3.7：执行端 → 有效环境 → 计划用例，仅把装载与判定解耦
+        if (!resp.getRunner().isAvailable()) {
+            String reason = resp.getRunner().isBusy() ? "runner_busy" : "no_runner";
+            String action = resp.getRunner().isBusy() ? "wait_runner" : "start_runner";
+            return block(resp, reason, "correctable", List.of(action));
+        }
+        if (bound == null) {
+            return block(resp, "environment_required", "correctable", List.of("bind_environment"));
+        }
         if (cases.isEmpty()) {
             return block(resp, "no_plan_cases", "hard", List.of());
         }
@@ -149,7 +152,7 @@ public class AiExecPrecheckServiceImpl implements AiExecPrecheckService {
         AiExecPrecheckRespDTO.ModelOption option = new AiExecPrecheckRespDTO.ModelOption();
         option.setId(model.getId());
         option.setName(model.getName());
-        option.setDefault(model.getId().equals(defaultModelId));
+        option.setIsDefault(model.getId().equals(defaultModelId));
         option.setImageInput(model.getCapabilities() != null
                 && model.getCapabilities().contains(AiSettingsReader.CAPABILITY_VISION));
         return option;
@@ -159,7 +162,7 @@ public class AiExecPrecheckServiceImpl implements AiExecPrecheckService {
         AiExecPrecheckRespDTO.EnvironmentOption option = new AiExecPrecheckRespDTO.EnvironmentOption();
         option.setId(environment.getId());
         option.setName(environment.getName());
-        option.setDefault(Boolean.TRUE.equals(environment.getIsDefault()));
+        option.setIsDefault(Boolean.TRUE.equals(environment.getIsDefault()));
         return option;
     }
 

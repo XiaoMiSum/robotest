@@ -31,6 +31,12 @@ class AiExecPrecheckSpringDocTest {
         assertTrue(schemas.values().stream()
                 .anyMatch(item -> item.getProperties() != null
                         && item.getProperties().containsKey("imageInput")));
+        // 默认模型 / 默认环境的线上字段名必须是 isDefault（详设 3.7 响应样例）
+        assertTrue(schemas.values().stream()
+                .anyMatch(item -> item.getProperties() != null
+                        && item.getProperties().containsKey("isDefault")));
+        assertFalse(schemas.get("ModelOption").getProperties().containsKey("default"));
+        assertFalse(schemas.get("EnvironmentOption").getProperties().containsKey("default"));
 
         List<String> properties = List.copyOf(schema.getProperties().keySet());
         assertTrue(properties.containsAll(List.of("runnable", "blockReason", "blockType",

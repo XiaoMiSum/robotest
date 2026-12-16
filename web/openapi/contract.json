@@ -18107,7 +18107,7 @@
           "name": {
             "type": "string"
           },
-          "default": {
+          "isDefault": {
             "type": "boolean"
           }
         }
@@ -18123,10 +18123,10 @@
           "name": {
             "type": "string"
           },
-          "imageInput": {
+          "isDefault": {
             "type": "boolean"
           },
-          "default": {
+          "imageInput": {
             "type": "boolean"
           }
         }

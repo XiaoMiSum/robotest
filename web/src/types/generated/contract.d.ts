@@ -6289,15 +6289,15 @@ export interface components {
             /** Format: uuid */
             id?: string;
             name?: string;
-            default?: boolean;
+            isDefault?: boolean;
         };
         /** @description 可选模型；imageInput 由 capabilities.vision 映射，仅作兼容信息字段，不影响发起与模型调用 */
         ModelOption: {
             /** Format: uuid */
             id?: string;
             name?: string;
+            isDefault?: boolean;
             imageInput?: boolean;
-            default?: boolean;
         };
         /** @description 提交允许的范围与默认参数上限 */
         Params: {

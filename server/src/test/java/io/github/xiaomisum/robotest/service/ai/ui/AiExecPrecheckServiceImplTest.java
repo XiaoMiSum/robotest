@@ -179,13 +179,21 @@ class AiExecPrecheckServiceImplTest {
     }
 
     @Test
-    void noRunner_isCorrectable_andRunnerSnapshotIsForwarded() {
+    void noRunner_isCorrectable_andStillReturnsSelectableFields() {
         stubMemberAndPlan();
         when(taskMapper.findRunningUiByPlanId(PROJECT_ID, PLAN_ID)).thenReturn(null);
         RunnerPrecheckSnapshotDTO runner = new RunnerPrecheckSnapshotDTO();
         runner.setAvailable(false);
         runner.setBusy(false);
         when(runnerInstanceService.precheck(USER_ID)).thenReturn(runner);
+        FtEnvironment env = new FtEnvironment();
+        env.setId(ENV_ID);
+        env.setName("staging");
+        env.setIsDefault(true);
+        when(environmentMapper.listByProject(PROJECT_ID)).thenReturn(List.of(env));
+        when(modelMapper.selectList(any(LambdaQueryWrapperX.class))).thenReturn(List.of(textModel()));
+        when(nodeSnapshotMapper.listCaseSnapshotsByPlanId(PLAN_ID))
+                .thenReturn(List.of(caseNode(UUID.randomUUID(), "untested", 1)));
 
         AiExecPrecheckRespDTO resp = service.precheck(PROJECT_ID, WORKSPACE_ID, PLAN_ID, USER_ID);
 
@@ -194,6 +202,55 @@ class AiExecPrecheckServiceImplTest {
         assertEquals("correctable", resp.getBlockType());
         assertTrue(resp.getCorrectableActions().contains("start_runner"));
         assertSame(runner, resp.getRunner());
+        // 可修正阻断下弹窗仍可编辑，模型 / 环境 / 用例 / 参数必须回填（交互 07 §2.3）
+        assertEquals(1, resp.getModels().size());
+        assertEquals(1, resp.getEnvironments().size());
+        assertTrue(resp.getEnvironments().get(0).getIsDefault());
+        assertEquals(1, resp.getTotalAssociated());
+        assertEquals(1, resp.getCases().size());
+        assertNotNull(resp.getParams());
+    }
+
+    @Test
+    void noEnvironment_isCorrectable_andStillReturnsModelsAndCases() {
+        stubMemberAndPlan();
+        when(taskMapper.findRunningUiByPlanId(PROJECT_ID, PLAN_ID)).thenReturn(null);
+        RunnerPrecheckSnapshotDTO runner = new RunnerPrecheckSnapshotDTO();
+        runner.setAvailable(true);
+        when(runnerInstanceService.precheck(USER_ID)).thenReturn(runner);
+        when(environmentMapper.listByProject(PROJECT_ID)).thenReturn(List.of());
+        when(modelMapper.selectList(any(LambdaQueryWrapperX.class))).thenReturn(List.of(textModel()));
+        when(nodeSnapshotMapper.listCaseSnapshotsByPlanId(PLAN_ID))
+                .thenReturn(List.of(caseNode(UUID.randomUUID(), "untested", 1)));
+
+        AiExecPrecheckRespDTO resp = service.precheck(PROJECT_ID, WORKSPACE_ID, PLAN_ID, USER_ID);
+
+        assertEquals("environment_required", resp.getBlockReason());
+        assertEquals("correctable", resp.getBlockType());
+        assertEquals(1, resp.getModels().size());
+        assertEquals(1, resp.getTotalAssociated());
+    }
+
+    @Test
+    void noPlanCases_isHardBlock_afterFieldsLoaded() {
+        stubMemberAndPlan();
+        when(taskMapper.findRunningUiByPlanId(PROJECT_ID, PLAN_ID)).thenReturn(null);
+        RunnerPrecheckSnapshotDTO runner = new RunnerPrecheckSnapshotDTO();
+        runner.setAvailable(true);
+        when(runnerInstanceService.precheck(USER_ID)).thenReturn(runner);
+        FtEnvironment env = new FtEnvironment();
+        env.setId(ENV_ID);
+        env.setName("staging");
+        env.setIsDefault(true);
+        when(environmentMapper.listByProject(PROJECT_ID)).thenReturn(List.of(env));
+        when(modelMapper.selectList(any(LambdaQueryWrapperX.class))).thenReturn(List.of(textModel()));
+        when(nodeSnapshotMapper.listCaseSnapshotsByPlanId(PLAN_ID)).thenReturn(List.of());
+
+        AiExecPrecheckRespDTO resp = service.precheck(PROJECT_ID, WORKSPACE_ID, PLAN_ID, USER_ID);
+
+        assertFalse(resp.isRunnable());
+        assertEquals("no_plan_cases", resp.getBlockReason());
+        assertEquals("hard", resp.getBlockType());
     }
 
     @Test
@@ -251,6 +308,8 @@ class AiExecPrecheckServiceImplTest {
         assertEquals(1, resp.getModels().size());
         assertFalse(resp.getModels().get(0).isImageInput());
         assertEquals(MODEL_ID, resp.getModels().get(0).getId());
+        // 默认模型标记按契约字段 isDefault 回传（原始 boolean 会被序列化成 default）
+        assertTrue(resp.getModels().get(0).getIsDefault());
         assertNull(resp.getBlockReason());
     }
 

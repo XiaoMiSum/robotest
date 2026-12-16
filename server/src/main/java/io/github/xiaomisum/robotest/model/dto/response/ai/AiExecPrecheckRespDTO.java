@@ -60,7 +60,8 @@ public class AiExecPrecheckRespDTO {
     public static class ModelOption {
         private UUID id;
         private String name;
-        private boolean isDefault;
+        // 用包装类型保证线上字段名为 isDefault（原始 boolean 会被序列化成 default，与契约不符）
+        private Boolean isDefault;
         private boolean imageInput;
     }
 
@@ -69,7 +70,8 @@ public class AiExecPrecheckRespDTO {
     public static class EnvironmentOption {
         private UUID id;
         private String name;
-        private boolean isDefault;
+        // 同上：isDefault 是前端回显默认环境的契约字段名
+        private Boolean isDefault;
     }
 
     @Data
