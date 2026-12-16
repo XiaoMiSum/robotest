@@ -239,7 +239,6 @@ CREATE TABLE ft_plan (
                            executor_id       UUID         NULL,
                            start_time        TIMESTAMP    NULL,
                            end_time          TIMESTAMP    NULL,
-                           environment       VARCHAR(200) NULL,
                            requirement_ids   JSONB        NULL,
                            snapshot_synced_at TIMESTAMP  NULL,
                            is_deleted        BOOLEAN      NOT NULL DEFAULT FALSE,
@@ -1477,7 +1476,6 @@ COMMENT ON COLUMN ft_plan.status IS '计划状态：new=新建, in_progress=进�
 COMMENT ON COLUMN ft_plan.executor_id IS '执行人 ID，关联 sys_user.id';
 COMMENT ON COLUMN ft_plan.start_time IS '计划开始时间';
 COMMENT ON COLUMN ft_plan.end_time IS '计划结束时间';
-COMMENT ON COLUMN ft_plan.environment IS '测试环境描述';
 COMMENT ON COLUMN ft_plan.requirement_ids IS '关联需求 ID 集合（jsonb 数组，创建时写入）';
 COMMENT ON COLUMN ft_plan.snapshot_synced_at IS '计划快照最近同步时间（快照新建/调整/同步后写入，执行顺序推荐据此提示快照过期）';
 
