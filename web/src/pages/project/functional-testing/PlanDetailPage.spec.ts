@@ -21,6 +21,14 @@ describe('PlanDetailPage 操作按钮状态显隐', () => {
     expect(pageSource).toContain('canLaunchAiExecution,')
   })
 
+  // AI 总开关关闭 / 无可用模型时入口禁用并给 reason（交互 07 §2.3、总册 4.5）
+  it('AI 执行入口按 AI 可用性禁用并复用 tooltip 给原因', () => {
+    expect(pageSource).toContain(':content="aiEntryTip"')
+    expect(pageSource).toContain(':disabled="!aiAvailable"')
+    expect(composableSource).toContain('fetchAiStatus')
+    expect(composableSource).toContain('请先在 AI 配置中添加并启用模型')
+  })
+
   it('AI 执行入口接线批次条与发起弹窗，重发复用弹窗', () => {
     expect(pageSource).toContain('AiExecutionLaunchDialog')
     expect(pageSource).toContain('AiExecutionBatchBar')

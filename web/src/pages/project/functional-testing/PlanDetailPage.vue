@@ -26,6 +26,8 @@ const {
   canAdjustCases,
   canOperateActive,
   canLaunchAiExecution,
+  aiAvailable,
+  aiEntryTip,
   canBlock,
   canResume,
   handleComplete,
@@ -189,19 +191,22 @@ function onViewRunning(taskId: string): void {
           </el-tooltip>
           <el-tooltip
             v-if="canLaunchAiExecution"
-            content="由 AI 按计划用例执行 UI 测试（Web / 桌面版一致）"
+            :content="aiEntryTip"
             placement="top"
           >
-            <el-button
-              size="small"
-              plain
-              title="AI 执行"
-              aria-label="AI 执行"
-              @click="openAiExecution()"
-            >
-              <img :src="aiIcon" alt="" class="ai-icon" />
-              AI 执行
-            </el-button>
+            <span>
+              <el-button
+                size="small"
+                plain
+                title="AI 执行"
+                aria-label="AI 执行"
+                :disabled="!aiAvailable"
+                @click="openAiExecution()"
+              >
+                <img :src="aiIcon" alt="" class="ai-icon" />
+                AI 执行
+              </el-button>
+            </span>
           </el-tooltip>
           <el-button v-if="canOperateActive" size="small" plain @click="handleSync">
             <el-icon><Refresh /></el-icon>同步用例

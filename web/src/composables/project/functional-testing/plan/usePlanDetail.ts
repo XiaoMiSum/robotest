@@ -20,6 +20,7 @@ import type {
   TestPlanProgress,
   TestPlanSnapshotNode,
 } from '@/types'
+import { fetchAiStatus } from '@/services/ai'
 import { buildPlanExecutionOrder, planExecutionOrderMap, type PlanExecutionCase } from '@/minder/adapter'
 
 // ==================== Helpers ====================
@@ -88,6 +89,24 @@ export function usePlanDetail(options: UsePlanDetailOptions) {
       detail.value?.status === 'in_progress' ||
       detail.value?.status === 'completed',
   )
+
+  // AI 总开关关闭或默认模型未启用时入口禁用并给 reason（交互 07 §2.3、总册 4.5）
+  const aiAvailable = ref(true)
+  const aiEntryTip = computed(() =>
+    aiAvailable.value
+      ? '由 AI 按计划用例执行 UI 测试（Web / 桌面版一致）'
+      : 'AI 未启用或未配置可用模型，请先在 AI 配置中添加并启用模型',
+  )
+
+  async function loadAiAvailability(): Promise<void> {
+    try {
+      aiAvailable.value = (await fetchAiStatus()).available
+    } catch {
+      // 仅用于提前禁用入口，状态接口失败不阻断发起：预检与服务端仍会独立复核
+      aiAvailable.value = true
+    }
+  }
+
   const canBlock = computed(() => canAdjustCases.value)
   const canResume = computed(() => detail.value?.status === 'blocked')
 
@@ -294,6 +313,7 @@ export function usePlanDetail(options: UsePlanDetailOptions) {
   // ==================== Lifecycle ====================
 
   onMounted(load)
+  onMounted(loadAiAvailability)
 
   return {
     // State
@@ -311,6 +331,8 @@ export function usePlanDetail(options: UsePlanDetailOptions) {
     canAdjustCases,
     canOperateActive,
     canLaunchAiExecution,
+    aiAvailable,
+    aiEntryTip,
     canBlock,
     canResume,
     // Methods

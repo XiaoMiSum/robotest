@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   blockPlan: vi.fn<() => Promise<void>>(),
   resumePlan: vi.fn<() => Promise<void>>(),
   syncPlan: vi.fn<() => Promise<void>>(),
+  fetchAiStatus: vi.fn<() => Promise<{ available: boolean }>>(),
   ElMessage: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
   ElMessageBox: { confirm: vi.fn<() => Promise<void>>() },
 }))
@@ -46,6 +47,10 @@ vi.mock('@/services/project', () => ({
   blockPlan: mocks.blockPlan,
   resumePlan: mocks.resumePlan,
   syncPlan: mocks.syncPlan,
+}))
+
+vi.mock('@/services/ai', () => ({
+  fetchAiStatus: mocks.fetchAiStatus,
 }))
 
 vi.mock('@/components/project/functional-testing/plan/PlanMindMap.vue', () => ({ default: {} }))
@@ -98,6 +103,7 @@ function setupMocks(overrides?: {
   mocks.getPlanModuleTree.mockResolvedValue(overrides?.tree ?? [])
   mocks.getPlanSnapshotTree.mockResolvedValue(overrides?.snapshotTree ?? [])
   mocks.getPlanPlannedCases.mockResolvedValue(overrides?.plannedCases ?? [])
+  mocks.fetchAiStatus.mockResolvedValue({ available: true })
 }
 
 describe('usePlanDetail', () => {
@@ -218,6 +224,37 @@ describe('usePlanDetail', () => {
         await vi.dynamicImportSettled()
         expect(s.canLaunchAiExecution.value).toBe(false)
       }
+    })
+  })
+
+  // AI 总开关关闭 / 默认模型未启用时入口禁用并给 reason（交互 07 §2.3、总册 4.5）
+  describe('computed aiAvailable', () => {
+    it('可用性就绪时入口可用，tooltip 保持原说明', async () => {
+      setupMocks()
+      const s = init()
+      await vi.dynamicImportSettled()
+
+      expect(s.aiAvailable.value).toBe(true)
+      expect(s.aiEntryTip.value).toContain('由 AI 按计划用例执行 UI 测试')
+    })
+
+    it('状态为不可用时禁用入口并提示先启用模型', async () => {
+      setupMocks()
+      mocks.fetchAiStatus.mockResolvedValue({ available: false })
+      const s = init()
+      await vi.dynamicImportSettled()
+
+      expect(s.aiAvailable.value).toBe(false)
+      expect(s.aiEntryTip.value).toContain('请先在 AI 配置中添加并启用模型')
+    })
+
+    it('状态接口失败按可用处理，不误禁用入口', async () => {
+      setupMocks()
+      mocks.fetchAiStatus.mockRejectedValueOnce(new Error('网络异常'))
+      const s = init()
+      await vi.dynamicImportSettled()
+
+      expect(s.aiAvailable.value).toBe(true)
     })
   })
 
