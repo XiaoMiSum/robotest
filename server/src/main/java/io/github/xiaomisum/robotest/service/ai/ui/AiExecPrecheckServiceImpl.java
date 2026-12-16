@@ -129,13 +129,6 @@ public class AiExecPrecheckServiceImpl implements AiExecPrecheckService {
                 .filter(item -> !item.isActionOutcomeUnknown()
                         && (isUntested(item.getLastResult()) || "block".equals(item.getLastResult())))
                 .count());
-        if (cases.isEmpty()) {
-            return block(resp, "no_plan_cases", "hard", List.of());
-        }
-        if (resp.getCandidateCount() == 0) {
-            return block(resp, "no_candidate", "correctable", List.of("select_cases"));
-        }
-
         AiExecPrecheckRespDTO.Params params = new AiExecPrecheckRespDTO.Params();
         params.setStepActionLimit(UiExecutionInput.STEP_ACTION_MAX / 4);
         params.setStepActionLimitMax(UiExecutionInput.STEP_ACTION_MAX);
@@ -144,6 +137,13 @@ public class AiExecPrecheckServiceImpl implements AiExecPrecheckService {
         params.setBatchTokenLimit(UiExecutionInput.TOKEN_MAX);
         params.setBatchCostLimit(UiExecutionInput.COST_MAX);
         resp.setParams(params);
+        if (cases.isEmpty()) {
+            return block(resp, "no_plan_cases", "hard", List.of());
+        }
+        if (resp.getCandidateCount() == 0) {
+            // 零候选只影响默认勾选：预算参数与用例清单必须随预检返回，否则手选后前端无法发起
+            return block(resp, "no_candidate", "correctable", List.of("select_cases"));
+        }
         return resp;
     }
 

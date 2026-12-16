@@ -18,6 +18,8 @@ const {
   loadError,
   submitError,
   blockText,
+  blockAlertVisible,
+  formDisabled,
   runningTaskId,
   runnerHint,
   correctableFields,
@@ -86,7 +88,7 @@ defineExpose({ open })
 
       <template v-else-if="precheck">
         <el-alert
-          v-if="!precheck.runnable"
+          v-if="blockAlertVisible"
           :type="blockAlertType"
           show-icon
           :closable="false"
@@ -128,7 +130,7 @@ defineExpose({ open })
           :title="submitError"
         />
 
-        <el-form label-width="112px" :disabled="submitting || !precheck.runnable">
+        <el-form label-width="112px" :disabled="formDisabled">
           <el-form-item label="模型">
             <el-select
               v-model="modelId"
@@ -174,12 +176,6 @@ defineExpose({ open })
                   </el-checkbox>
                 </el-checkbox-group>
               </div>
-              <el-alert
-                v-if="precheck.blockReason === 'no_candidate'"
-                type="info"
-                :closable="false"
-                title="当前没有默认重发候选，请手动勾选用例"
-              />
             </div>
           </el-form-item>
 

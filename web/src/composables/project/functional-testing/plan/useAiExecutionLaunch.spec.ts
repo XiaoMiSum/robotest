@@ -158,24 +158,77 @@ describe('useAiExecutionLaunch', () => {
     expect(launch.selectedCaseIds.value).toEqual(['c1', 'c2'])
   })
 
-  it('零候选且未手选时不可提交', async () => {
+  it('零候选可手选后直接发起，无需重拉预检', async () => {
+    mocks.fetchAiExecPrecheck.mockResolvedValue(makePrecheck({
+      runnable: false,
+      candidateCount: 0,
+      blockReason: 'no_candidate',
+      blockType: 'correctable',
+      correctableActions: ['select_cases'],
+    }))
+    mocks.submitAiTask.mockResolvedValue({ taskId: 'task-manual' })
+    const launch = create()
+
+    await launch.open()
+
+    // 零候选自动切到「所选」并保留表单，等待用户逐条手选
+    expect(launch.scope.value).toBe('selected')
+    expect(launch.selectedCaseIds.value).toEqual([])
+    expect(launch.formDisabled.value).toBe(false)
+    expect(launch.blockAlertVisible.value).toBe(true)
+    expect(launch.canSubmit.value).toBe(false)
+
+    launch.selectedCaseIds.value = ['c3']
+
+    // 手选即视为已修正：提示收起、可直接提交，不再要求重拉预检
+    expect(launch.blockAlertVisible.value).toBe(false)
+    expect(launch.canSubmit.value).toBe(true)
+    await launch.submit()
+    const input = mocks.submitAiTask.mock.calls[0][1] as Record<string, unknown>
+    expect(input.caseIds).toEqual(['c3'])
+    expect(mocks.fetchAiExecPrecheck).toHaveBeenCalledTimes(1)
+  })
+
+  it('硬阻断禁用表单，可修正阻断保留表单供手选', async () => {
+    mocks.fetchAiExecPrecheck.mockResolvedValueOnce(makePrecheck({
+      runnable: false,
+      blockReason: 'plan_not_allowed',
+      blockType: 'hard',
+    }))
+    const hard = create()
+    await hard.open()
+    expect(hard.formDisabled.value).toBe(true)
+
+    mocks.fetchAiExecPrecheck.mockResolvedValueOnce(makePrecheck({
+      runnable: false,
+      blockReason: 'runner_busy',
+      blockType: 'correctable',
+      correctableActions: ['wait_runner'],
+    }))
+    const soft = create()
+    await soft.open()
+    expect(soft.formDisabled.value).toBe(false)
+    expect(soft.canSubmit.value).toBe(false)
+  })
+
+  it('重试重新拉取预检并保留手选用例', async () => {
     mocks.fetchAiExecPrecheck
       .mockResolvedValueOnce(makePrecheck({
         runnable: false,
-        candidateCount: 0,
-        blockReason: 'no_candidate',
+        blockReason: 'runner_busy',
         blockType: 'correctable',
-        correctableActions: ['select_cases'],
+        correctableActions: ['wait_runner'],
       }))
-      .mockResolvedValueOnce(makePrecheck({ candidateCount: 0 }))
+      .mockResolvedValueOnce(makePrecheck({ snapshotRevision: 'r2' }))
     const launch = create()
 
     await launch.open(true)
     expect(launch.canSubmit.value).toBe(false)
 
-    launch.selectedCaseIds.value = ['c3']
     await launch.retry()
+
     expect(launch.canSubmit.value).toBe(true)
+    expect(launch.selectedCaseIds.value).toEqual(['c1', 'c2'])
   })
 
   it('scope=all 不附 caseIds，selected 原样提交勾选项', async () => {

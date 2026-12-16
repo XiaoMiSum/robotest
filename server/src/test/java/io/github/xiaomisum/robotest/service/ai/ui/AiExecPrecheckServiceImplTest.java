@@ -34,6 +34,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -277,6 +278,34 @@ class AiExecPrecheckServiceImplTest {
         assertFalse(resp.getModels().get(0).isImageInput());
         assertEquals(MODEL_ID, resp.getModels().get(0).getId());
         assertNull(resp.getBlockReason());
+    }
+
+    @Test
+    void noCandidate_keepsBudgetParams_andCasesForManualSelection() {
+        stubMemberAndPlan();
+        when(taskMapper.findRunningUiByPlanId(PROJECT_ID, PLAN_ID)).thenReturn(null);
+        RunnerPrecheckSnapshotDTO runner = new RunnerPrecheckSnapshotDTO();
+        runner.setAvailable(true);
+        when(runnerInstanceService.precheck(USER_ID)).thenReturn(runner);
+        FtEnvironment env = new FtEnvironment();
+        env.setId(ENV_ID);
+        env.setName("staging");
+        env.setIsDefault(true);
+        when(environmentMapper.listByProject(PROJECT_ID)).thenReturn(List.of(env));
+        when(modelMapper.selectList(any(LambdaQueryWrapperX.class))).thenReturn(List.of(textModel()));
+        when(nodeSnapshotMapper.listCaseSnapshotsByPlanId(PLAN_ID))
+                .thenReturn(List.of(caseNode(UUID.randomUUID(), "pass", 1)));
+
+        AiExecPrecheckRespDTO resp = service.precheck(PROJECT_ID, WORKSPACE_ID, PLAN_ID, USER_ID);
+
+        assertFalse(resp.isRunnable());
+        assertEquals("no_candidate", resp.getBlockReason());
+        assertEquals("correctable", resp.getBlockType());
+        // 已执行用例默认候选为零仍允许手选重跑：用例与预算参数随预检返回，前端手选即可发起
+        assertEquals(1, resp.getCases().size());
+        assertEquals(0, resp.getCandidateCount());
+        assertNotNull(resp.getParams());
+        assertEquals(UiExecutionInput.STEP_ACTION_MAX / 4, resp.getParams().getStepActionLimit());
     }
 
     private void stubMemberAndPlan() {
