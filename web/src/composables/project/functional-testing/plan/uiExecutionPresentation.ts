@@ -33,7 +33,6 @@ const BLOCK_TEXT: Record<UiExecBlockReason, string> = {
   no_runner: '无可用执行端（共享与本机均未在线）',
   runner_busy: '执行端忙，请稍后重试',
   environment_required: '请先选择已配置入口 URL 的执行环境',
-  no_candidate: '当前没有默认重发候选，请手动勾选用例',
   no_plan_cases: '当前计划没有关联用例，请先同步用例',
 }
 

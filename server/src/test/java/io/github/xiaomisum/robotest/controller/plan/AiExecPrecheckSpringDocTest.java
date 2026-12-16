@@ -43,7 +43,7 @@ class AiExecPrecheckSpringDocTest {
         assertNotNull(reason);
         assertTrue(reason.getEnum().containsAll(List.of("ai_disabled", "plan_not_allowed",
                 "ui_execution_unavailable", "duplicate_running", "no_runner", "runner_busy",
-                "environment_required", "no_candidate", "no_plan_cases")));
+                "environment_required", "no_plan_cases")));
         assertFalse(reason.getEnum().contains("image_capability_required"));
         assertTrue(reason.getDescription().contains("ui_execution_unavailable"));
 

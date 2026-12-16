@@ -76,24 +76,12 @@ export function useAiExecutionLaunch(options: UseAiExecutionLaunchOptions) {
     return fields
   })
 
-  /** no_candidate 是唯一靠手选即可消除的阻断：所选非空即视为已修正，无需重拉预检（交互 07 §2.3） */
-  const manualCandidateResolved = computed(
-    () =>
-      blockReason.value === 'no_candidate' &&
-      scope.value === 'selected' &&
-      selectedCaseIds.value.length > 0,
-  )
-  /** 手选候选后收起阻断提示，避免与可提交状态自相矛盾（原型 no_candidate 演示） */
-  const blockAlertVisible = computed(
-    () => precheck.value !== null && !precheck.value.runnable && !manualCandidateResolved.value,
-  )
   /** 只有硬阻断在弹窗内不可纠正，其余保留表单供手选或重检（详设 09 §3.7 阻断分级） */
   const formDisabled = computed(() => submitting.value || blockType.value === 'hard')
 
   const canSubmit = computed(() => {
     const data = precheck.value
-    if (!data || loading.value || submitting.value || loadError.value) return false
-    if (!data.runnable && !manualCandidateResolved.value) return false
+    if (!data || !data.runnable || loading.value || submitting.value || loadError.value) return false
     if (!data.snapshotRevision || !modelId.value || !environmentId.value) return false
     if (models.value.length === 0 || environments.value.length === 0) return false
     const params = data.params
@@ -128,11 +116,6 @@ export function useAiExecutionLaunch(options: UseAiExecutionLaunchOptions) {
           .filter((item) => !item.actionOutcomeUnknown && ['untested', 'block'].includes(item.lastResult))
           .map((item) => item.id)
       : []
-    // 零候选没有可预勾选项：直接切到「所选」并清空，让用户逐条手选重跑（交互 07 §2.3）
-    if (data.blockReason === 'no_candidate') {
-      scope.value = 'selected'
-      selectedCaseIds.value = []
-    }
     const params = data.params
     stepActionLimit.value = params?.stepActionLimit ?? null
     batchActionLimit.value = params?.batchActionLimit ?? null
@@ -231,7 +214,6 @@ export function useAiExecutionLaunch(options: UseAiExecutionLaunchOptions) {
     blockType,
     blockReason,
     blockText,
-    blockAlertVisible,
     formDisabled,
     runningTaskId,
     runnerHint,

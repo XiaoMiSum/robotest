@@ -18,7 +18,6 @@ const {
   loadError,
   submitError,
   blockText,
-  blockAlertVisible,
   formDisabled,
   runningTaskId,
   runnerHint,
@@ -88,7 +87,7 @@ defineExpose({ open })
 
       <template v-else-if="precheck">
         <el-alert
-          v-if="blockAlertVisible"
+          v-if="!precheck.runnable"
           :type="blockAlertType"
           show-icon
           :closable="false"

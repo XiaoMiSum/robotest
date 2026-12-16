@@ -459,7 +459,6 @@
         <label><input type="radio" name="ai-exec-demo" value="no_runner"> 无执行端</label>
         <label><input type="radio" name="ai-exec-demo" value="runner_busy"> 执行端忙</label>
         <label><input type="radio" name="ai-exec-demo" value="environment_required"> 环境未配置</label>
-        <label><input type="radio" name="ai-exec-demo" value="no_candidate"> 无重发候选</label>
       </div>
       <div class="alert alert--warning" id="ai-exec-block" hidden>
         <span data-icon="alert-triangle" aria-hidden="true"></span>
@@ -956,8 +955,7 @@
     no_plan_cases: { tone: 'warning', text: '当前计划没有关联用例，请先同步用例', jump: '去同步用例' },
     no_runner: { tone: 'danger', text: '无可用执行端（公共与本机均未在线）', retry: true },
     runner_busy: { tone: 'warning', text: '执行端忙，请稍后重试', retry: true },
-    environment_required: { tone: 'warning', text: '请先选择已配置入口 URL 的执行环境', jump: '去创建环境' },
-    no_candidate: { tone: 'warning', text: '当前没有默认重发候选，请手动勾选用例' }
+    environment_required: { tone: 'warning', text: '请先选择已配置入口 URL 的执行环境', jump: '去创建环境' }
   };
   function currentAiDemoState() {
     var el = document.querySelector('input[name="ai-exec-demo"]:checked');
@@ -992,11 +990,6 @@
     if (key === 'no_runner') runnerHint.textContent = '公共与本机执行端均未在线';
     if (key === 'runner_busy') runnerHint.textContent = '执行端忙，请稍后重试';
     if (key === 'environment_required') byId('ai-exec-env-hint').textContent = '请先创建执行环境并配置入口 URL';
-    if (key === 'no_candidate') {
-      byId('ai-exec-scope-selected').checked = true;
-      byId('ai-exec-tree').hidden = false;
-      byId('ai-exec-tree').querySelectorAll('input[type="checkbox"]').forEach(function (c) { c.checked = false; });
-    }
   }
   function openAiExecDialog(relaunch) {
     setAiDemoState('runnable');
@@ -1023,11 +1016,9 @@
     });
   });
   function updateSelectedScope() {
-    var demo = currentAiDemoState();
-    if (demo !== 'no_candidate' && demo !== 'runnable') return;
+    if (currentAiDemoState() !== 'runnable') return;
     var any = Array.prototype.some.call(byId('ai-exec-tree').querySelectorAll('input[type="checkbox"]'), function (c) { return c.checked; });
     byId('ai-exec-start').disabled = byId('ai-exec-scope-selected').checked && !any;
-    if (demo === 'no_candidate') byId('ai-exec-block').hidden = !byId('ai-exec-start').disabled;
   }
   byId('ai-exec-tree').addEventListener('change', updateSelectedScope);
   byId('ai-exec-block-action').addEventListener('click', function () { setAiDemoState('runnable'); });

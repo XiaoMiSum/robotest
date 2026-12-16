@@ -211,7 +211,7 @@
 | 要素 | 行为 |
 | ---- | ---- |
 | 模型 | 下拉取 `precheck.models`，默认项为 `isDefault`；任何启用可用模型均可发起，判定基于结构化观察文本、截图仅留证不送入模型；`models[].imageInput` 为兼容字段，前端不据此限制选项或提示改选；所选模型提交为 `modelId`，服务端校验可用性后作为本批次实际执行模型 |
-| 用例范围 | 显式二选一：`scope=all`（全部，提交**不附** `caseIds`）/ `scope=selected`（仅勾选用例，`caseIds` 非空，按文档分组树形勾选取 `precheck.cases`），默认 `all`。**停批后重发**默认 `scope=selected`，预勾选 `lastResult` 为未执行 / `block` 且 `actionOutcomeUnknown=false` 的用例；默认候选为零时 [开始执行] 禁用，手动勾选其他用例后可提交；`actionOutcomeUnknown=true` 时须先核实目标状态再手动勾选 |
+| 用例范围 | 显式二选一：`scope=all`（全部，提交**不附** `caseIds`）/ `scope=selected`（仅勾选用例，`caseIds` 非空，按文档分组树形勾选取 `precheck.cases`），默认 `all`。**停批后重发**默认 `scope=selected`，预勾选 `lastResult` 为未执行 / `block` 且 `actionOutcomeUnknown=false` 的用例；默认候选为零不阻断发起，手动勾选其他用例后按所选提交；`actionOutcomeUnknown=true` 时须先核实目标状态再手动勾选 |
 | 快照版本 | `precheck` 返回 `snapshotRevision`，提交原样携带；提交期服务端比对计划当前快照版本，过期则拒绝并提示「计划已更新，请重新确认用例范围」，弹窗保留表单并重拉 `precheck` |
 | 执行端提示 | 按 `precheck.runner.preferred` 显示一行灰字（`cli` →「将由公共执行端执行」/ `desktop-hosted` →「将在本机执行（桌面版）」）；`runner.available=false`（`blockReason=no_runner`）时红色提示条「无可用执行端（公共与本机均未在线）」+ [重试] 重新 precheck（运维部署公共实例或桌面版拉起本机实例后可消除），[开始执行] 禁用；`runner.busy=true`（`blockReason=runner_busy`）时黄色提示条「执行端忙，请稍后重试」+ [重试]，[开始执行] 禁用 |
 | 执行环境 | 下拉取 `precheck.environments`；默认回显 `boundEnvironmentId`，环境已删或未绑定则默认选项目默认环境；列表为空时提示「请先在测试环境创建环境」并禁用 [开始执行] |
@@ -231,13 +231,12 @@
 | `ui_execution_unavailable`（硬阻断） | 提示「批次执行暂不可用」；[开始执行] 禁用，仅提供关闭，不提示启动 Runner |
 | `runner_busy`（可纠正） | 弹窗内黄色提示条「执行端忙，请稍后重试」+ [重试] 重新 precheck；[开始执行] 禁用；绕开预检提交由服务端拒绝（1000011045） |
 | `environment_required`（可纠正） | 弹窗内提示「请先选择已配置入口 URL 的执行环境」并禁用 [开始执行]；无环境时给 [去创建环境] 跳转测试环境页 |
-| `no_candidate`（可纠正） | 弹窗内提示「当前没有默认重发候选，请手动勾选用例」；保留树形勾选，用户手选后 [开始执行] 启用 |
 | 模型不可用 | Toast「所选模型不可用，请重新选择」并刷新模型列表，弹窗保持展开 |
 | AI 总开关关闭 / 无模型 | 入口禁用 + tooltip 沿总册口径 |
 | precheck 请求失败 | Toast 错误消息，弹窗不打开 |
 | 提交失败 | Toast 错误消息，弹窗保持展开、表单值保留 |
 
-**阻断分级口径**：`precheck.blockType` 取值 `hard` / `correctable` / `null`（`runnable=true`）。`hard` 表示弹窗内不可纠正——禁用 [开始执行]，仅给跳转 / 关闭动作（`plan_not_allowed`、`duplicate_running`、`no_plan_cases`）；其中 `plan_not_allowed` 仅由计划已关闭 / 已阻塞产生，已完成计划允许再次发起并回退为执行中；`correctable` 表示保留弹窗并按 `precheck.correctableActions` 引导修正后自动重检（`no_runner`、`runner_busy`、`environment_required`、`no_candidate`）。前端以 `blockType` 决定弹窗是否保留、以 `correctableActions` 决定引导动作，不靠 `blockReason` 文案推断；服务端提交期对绕开预检的请求独立复核（1000011043 / 1000011045 / 1000011050 等），不再产生 `image_capability_required`，也不按 `imageInput` 引导改选。
+**阻断分级口径**：`precheck.blockType` 取值 `hard` / `correctable` / `null`（`runnable=true`）。`hard` 表示弹窗内不可纠正——禁用 [开始执行]，仅给跳转 / 关闭动作（`plan_not_allowed`、`duplicate_running`、`no_plan_cases`）；其中 `plan_not_allowed` 仅由计划已关闭 / 已阻塞产生，已完成计划允许再次发起并回退为执行中；`correctable` 表示保留弹窗并按 `precheck.correctableActions` 引导修正后自动重检（`no_runner`、`runner_busy`、`environment_required`）。前端以 `blockType` 决定弹窗是否保留、以 `correctableActions` 决定引导动作，不靠 `blockReason` 文案推断；服务端提交期对绕开预检的请求独立复核（1000011043 / 1000011045 / 1000011050 等），不再产生 `image_capability_required`，也不按 `imageInput` 引导改选。
 
 > 公共执行端为免鉴权注册的部署能力，不限制可访问的环境与账号、不强制只读；执行端须部署在可信网络、目标系统为测试副本，写操作风险由目标账号权限承担。
 
@@ -470,3 +469,4 @@ flowchart TD
 | V1.0 | 2026-12-16 | 发起入口放开已完成计划：显示条件改为 new/in_progress/completed，已完成计划发起即回退为执行中；`plan_not_allowed` 仅表示计划已关闭 / 已阻塞（2.3）。 |
 | V1.0 | 2026-12-16 | 执行轨迹改为按用例一张卡片：默认收起，卡头展示判定徽标与轨迹条数、右侧展开 / 收起，卡片背景按判定取左深右浅渐变（无判定降级为存在失败节点），预置动作改为卡内分隔行；通用轨迹展开 / 收起按钮移到右侧（2.5）。 |
 | V1.0 | 2026-12-16 | 移除判定复核区：执行详情不再展示抽样复核进度、逐条复核与提交入口（2.5）。 |
+| V1.0 | 2026-12-16 | 取消零候选阻断与提示（不再产生 `no_candidate`），默认重发候选为零不阻断发起（2.3）。 |

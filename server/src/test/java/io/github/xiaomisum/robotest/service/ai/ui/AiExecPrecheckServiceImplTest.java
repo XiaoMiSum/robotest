@@ -281,7 +281,7 @@ class AiExecPrecheckServiceImplTest {
     }
 
     @Test
-    void noCandidate_keepsBudgetParams_andCasesForManualSelection() {
+    void zeroCandidate_staysRunnable_forManualRelaunch() {
         stubMemberAndPlan();
         when(taskMapper.findRunningUiByPlanId(PROJECT_ID, PLAN_ID)).thenReturn(null);
         RunnerPrecheckSnapshotDTO runner = new RunnerPrecheckSnapshotDTO();
@@ -298,12 +298,11 @@ class AiExecPrecheckServiceImplTest {
 
         AiExecPrecheckRespDTO resp = service.precheck(PROJECT_ID, WORKSPACE_ID, PLAN_ID, USER_ID);
 
-        assertFalse(resp.isRunnable());
-        assertEquals("no_candidate", resp.getBlockReason());
-        assertEquals("correctable", resp.getBlockType());
-        // 已执行用例默认候选为零仍允许手选重跑：用例与预算参数随预检返回，前端手选即可发起
-        assertEquals(1, resp.getCases().size());
+        // 默认重发候选为零只影响「自定义」下的预勾选，不阻断发起（详设 09 §3.7）
+        assertTrue(resp.isRunnable());
+        assertNull(resp.getBlockReason());
         assertEquals(0, resp.getCandidateCount());
+        assertEquals(1, resp.getCases().size());
         assertNotNull(resp.getParams());
         assertEquals(UiExecutionInput.STEP_ACTION_MAX / 4, resp.getParams().getStepActionLimit());
     }

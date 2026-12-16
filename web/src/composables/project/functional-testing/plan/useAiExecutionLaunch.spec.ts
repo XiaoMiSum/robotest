@@ -158,35 +158,17 @@ describe('useAiExecutionLaunch', () => {
     expect(launch.selectedCaseIds.value).toEqual(['c1', 'c2'])
   })
 
-  it('零候选可手选后直接发起，无需重拉预检', async () => {
-    mocks.fetchAiExecPrecheck.mockResolvedValue(makePrecheck({
-      runnable: false,
-      candidateCount: 0,
-      blockReason: 'no_candidate',
-      blockType: 'correctable',
-      correctableActions: ['select_cases'],
-    }))
-    mocks.submitAiTask.mockResolvedValue({ taskId: 'task-manual' })
+  it('零候选不阻断发起，按当前范围直接可提交', async () => {
+    mocks.fetchAiExecPrecheck.mockResolvedValue(makePrecheck({ candidateCount: 0 }))
     const launch = create()
 
     await launch.open()
 
-    // 零候选自动切到「所选」并保留表单，等待用户逐条手选
-    expect(launch.scope.value).toBe('selected')
-    expect(launch.selectedCaseIds.value).toEqual([])
+    expect(launch.blockReason.value).toBeNull()
+    expect(launch.blockText.value).toBe('')
+    expect(launch.scope.value).toBe('all')
     expect(launch.formDisabled.value).toBe(false)
-    expect(launch.blockAlertVisible.value).toBe(true)
-    expect(launch.canSubmit.value).toBe(false)
-
-    launch.selectedCaseIds.value = ['c3']
-
-    // 手选即视为已修正：提示收起、可直接提交，不再要求重拉预检
-    expect(launch.blockAlertVisible.value).toBe(false)
     expect(launch.canSubmit.value).toBe(true)
-    await launch.submit()
-    const input = mocks.submitAiTask.mock.calls[0][1] as Record<string, unknown>
-    expect(input.caseIds).toEqual(['c3'])
-    expect(mocks.fetchAiExecPrecheck).toHaveBeenCalledTimes(1)
   })
 
   it('硬阻断禁用表单，可修正阻断保留表单供手选', async () => {

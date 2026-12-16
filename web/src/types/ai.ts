@@ -374,7 +374,6 @@ export type UiExecBlockReason =
   | 'no_runner'
   | 'runner_busy'
   | 'environment_required'
-  | 'no_candidate'
   | 'no_plan_cases'
 
 export interface UiExecModelOption {
