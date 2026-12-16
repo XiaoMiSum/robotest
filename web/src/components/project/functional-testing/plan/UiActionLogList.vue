@@ -572,11 +572,9 @@ function previewUrls(refValue: string): string[] {
 
 .ui-trace__group {
   margin-bottom: var(--space-md);
-  padding-left: var(--space-sm);
-  border-left: 3px solid var(--color-neutral-200);
 
   &--failed {
-    border-left-color: var(--color-danger);
+    background: linear-gradient(90deg, var(--color-danger-light), transparent 60%);
   }
 }
 
@@ -605,26 +603,25 @@ function previewUrls(refValue: string): string[] {
   list-style: none;
 }
 
+/* 时间线竖线只由轨迹行绘制一条：分组不再叠第二层，失败 / 取证判定行只换线色 */
 .ui-trace__item {
-  padding: var(--space-xs) 0;
+  padding: var(--space-xs) 0 var(--space-xs) var(--space-sm);
   border-bottom: 1px solid var(--color-neutral-100);
+  border-left: 2px solid var(--color-neutral-200);
 
   &--failed {
-    border-left: 3px solid var(--color-danger);
-    padding-left: var(--space-sm);
+    border-left-color: var(--color-danger);
   }
 
   &--verdict {
-    border-left: 3px solid var(--color-primary-500);
-    padding-left: var(--space-sm);
+    border-left-color: var(--color-primary-500);
   }
 }
 
-/* 判定挂在取证观察行内：左侧竖线与分组同色，表示它是这一行的结论而不是新步骤 */
+/* 判定挂在取证观察行内：靠缩进与「判定」标签表达从属，不再加第二条竖线 */
 .ui-trace__child {
   margin-top: var(--space-xs);
   padding: var(--space-xs) 0 0 var(--space-sm);
-  border-left: 3px solid var(--color-primary-500);
 }
 
 .ui-trace__child-label {

@@ -147,8 +147,8 @@
   .ui-trace__item { padding: 4px 0 4px 12px; border-left: 2px solid var(--n-200); font-size: var(--font-size-sm); }
   .ui-trace__item--failed { border-left-color: var(--st-danger); }
   .ui-trace__item--verdict { border-left-color: var(--brand-500); }
-  /* 判定是取证的结论，不是独立步骤：挂在取证观察行下，避免时间线里出现两条并列的「步骤」 */
-  .ui-trace__child { margin-top: 6px; padding: 6px 0 0 12px; border-left: 2px solid var(--brand-500); display: flex; flex-direction: column; gap: 6px; }
+  /* 判定是取证的结论，不是独立步骤：挂在取证观察行下，靠缩进 + 「判定」标签表达从属，不再加第二条竖线 */
+  .ui-trace__child { margin-top: 6px; padding: 6px 0 0 12px; display: flex; flex-direction: column; gap: 6px; }
   .ui-trace__child-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
   .ui-trace__child-label { color: var(--brand-600); font-size: var(--font-size-xs); font-weight: 600; }
   .ui-trace__row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
