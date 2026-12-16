@@ -1,5 +1,3 @@
-import type { UiExecBlockReason } from '@/types'
-
 /** 失败原因码中文映射（交互 07 §4.2）；未知码保留原文并提示升级客户端 */
 const REASON_CODE_TEXT: Record<string, string> = {
   not_visible: '元素不可见',
@@ -22,22 +20,6 @@ export function reasonCodeText(code: string | null | undefined): string {
 export function reasonCodeTooltip(code: string | null | undefined): string {
   if (!code || code in REASON_CODE_TEXT) return ''
   return '未知原因码，请升级客户端'
-}
-
-/** 预检阻断文案：前端不靠 blockReason 文案推断分级，仅按 blockType 决定弹窗保留与否 */
-const BLOCK_TEXT: Record<UiExecBlockReason, string> = {
-  ai_disabled: 'AI 能力未启用，无法发起 UI 执行',
-  plan_not_allowed: '当前计划状态不可发起 AI 执行',
-  ui_execution_unavailable: '批次执行暂不可用',
-  duplicate_running: '该计划已有进行中的批次',
-  no_runner: '无可用执行端（共享与本机均未在线）',
-  runner_busy: '执行端忙，请稍后重试',
-  environment_required: '请先选择已配置入口 URL 的执行环境',
-  no_plan_cases: '当前计划没有关联用例，请先同步用例',
-}
-
-export function uiExecBlockText(reason: UiExecBlockReason | null): string {
-  return reason ? BLOCK_TEXT[reason] : ''
 }
 
 /** 可修正动作落到具体表单控件，供高亮与引导使用 */

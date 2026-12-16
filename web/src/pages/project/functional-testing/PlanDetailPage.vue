@@ -96,6 +96,7 @@ async function onAiLaunched(taskId: string): Promise<void> {
   await batchBarRef.value?.adoptTask(taskId)
 }
 
+/** 提交撞上重复批次时直接跳到进行中批次，不用用户自己找入口 */
 function onViewRunning(taskId: string): void {
   void router.push(`/workspace/projects/ai/tasks/${taskId}`)
 }
@@ -336,7 +337,6 @@ function onViewRunning(taskId: string): void {
       :plan-id="planId"
       @launched="onAiLaunched"
       @view-running="onViewRunning"
-      @sync-cases="handleSync"
     />
   </div>
 </template>

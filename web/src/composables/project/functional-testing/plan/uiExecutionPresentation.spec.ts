@@ -3,7 +3,6 @@ import {
   abortReasonLabel,
   reasonCodeText,
   reasonCodeTooltip,
-  uiExecBlockText,
   UI_EXEC_ACTION_FIELDS,
   uiVerdictCounts,
   verdictLabel,
@@ -17,12 +16,6 @@ describe('UI 执行展示口径', () => {
     expect(reasonCodeTooltip('future_code')).toBe('未知原因码，请升级客户端')
     expect(reasonCodeTooltip('covered')).toBe('')
     expect(reasonCodeText(null)).toBe('')
-  })
-
-  it('阻断文案覆盖硬阻断与可修正分支', () => {
-    expect(uiExecBlockText('no_runner')).toBe('无可用执行端（共享与本机均未在线）')
-    expect(uiExecBlockText('ui_execution_unavailable')).toBe('批次执行暂不可用')
-    expect(uiExecBlockText(null)).toBe('')
   })
 
   it('可修正动作映射到具体控件', () => {

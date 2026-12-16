@@ -402,7 +402,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 
 - **校验顺序**：项目成员校验先于资源读取；随后检查总开关、计划状态（`new` / `in_progress` / `completed` 允许发起；已关闭 / 已阻塞返回 `plan_not_allowed`）、批次执行能力、同计划重复批次、执行端、至少一个有效环境、存在可用模型（不要求图像输入能力）、计划是否有用例。批次功能未启用或服务端尚无可接管批次的执行器时，返回 `runnable=false`、`blockReason=ui_execution_unavailable`、`blockType=hard`、`correctableActions=[]`；此时不以 Runner 在线状态替代批次执行能力。预检只提示，提交以 3.8 为准。无在线执行端为 `no_runner`，在线但全忙为 `runner_busy`；模型不可用时沿用总册入口禁用提示，UI 执行不再产生 `image_capability_required`，模型选择不按 `imageInput` 限制。
 - **执行端容量提示**：预检中的公共容量仅表示在线且空闲的 `cli` 实例数，不做环境 / 账号过滤；提交事务内按 4.1 的可用性判据抢占。
-- **阻断分级**：`blockType=hard` 表示弹窗内不可纠正（`plan_not_allowed`、`ui_execution_unavailable`、`duplicate_running`、`no_plan_cases`）；`blockType=correctable` 表示弹窗保留、按 `correctableActions` 修正后重检或手选可消除（`no_runner`、`runner_busy`、`environment_required`）。`no_plan_cases` 指计划无关联用例；默认重发候选为零只影响「自定义」下的预勾选，不产生阻断。UI 执行不再产生 `image_capability_required` 阻断，模型选择不按 `imageInput` 限制或引导改选。`plan_not_allowed` 仅由计划已关闭 / 已阻塞产生，已完成计划允许再次发起（发起即回退为 `in_progress`，见 3.8）。
+- **阻断分级**：`blockType=hard` 表示弹窗内不可纠正（`plan_not_allowed`、`duplicate_running`、`no_plan_cases`）；`blockType=correctable` 表示弹窗保留、按 `correctableActions` 修正后重检（`no_runner`、`runner_busy`、`environment_required`）。前端不渲染独立阻断提示条，`hard` 只禁用表单与 [开始执行] 并给跳转 / 关闭动作，`correctable` 只在执行环境行或执行端提示行就地显示原因。`no_plan_cases` 指计划无关联用例；默认重发候选为零只影响「自定义」下的预勾选，不产生阻断。UI 执行不再产生 `image_capability_required` 阻断，模型选择不按 `imageInput` 限制或引导改选。`plan_not_allowed` 仅由计划已关闭 / 已阻塞产生，已完成计划允许再次发起（发起即回退为 `in_progress`，见 3.8）。
 - **快照版本计算**：服务端按 `plan_id` 读取 `is_deleted=false` 的用例结构节点（`is_associated=true` 且 `type ∈ {case, precondition, step, expected}`）与模块锚点节点（`ft_plan_module_snapshot` 中 `type ∈ {document, directory}` 且被上述用例引用或其祖先），对 `{id, type, title, parentId, sortOrder, documentSnapshotId, priority, isAssociated}` 与 `{id, planId, originalModuleId, parentId, name, type, sortOrder}` 分别按 `sortOrder, id` 排序后做规范化 JSON（固定键序、无空白差异），取 SHA-256 十六进制串作为 `snapshotRevision`。结果字段 `last_result / last_executor_id / last_executed_at` 不参与计算；环境选择变化不改变该版本。提交与所有改写快照结构的入口（同步、调整用例、重规划、追加执行记录、计划状态迁移、排序采纳）共用按计划维度的 Redis 分布式锁（Key `robotest:plan-snapshot:lock:{planId}`，值取 `UUID` 持有者标识，租期 60s，获取等待上限 10s、每 50ms 重试；同事务内可重入，事务提交或回滚后按持有者校验释放，进程崩溃由租期兜底），锁内重算并比较，不一致即 1000011048，抢锁超时即 1000011054；`ai_task.input` 保存本次版本与冻结结构，供回放核对。Redis 不可用时该路径失败关闭（拒绝写入），不降级为无锁并发生成快照版本。
 - **说明**：`snapshotRevision` 仅校验计划中的用例结构与模块锚点，不因结果变化或改选环境而失效；实际选择的环境在提交时单独校验并冻结。无有效绑定时默认选项目默认环境；历史环境文本只读，不参与匹配。`candidateCount` 表示默认重发候选数，只影响「自定义」下的预勾选，不产生阻断、不限制后续手动选择。`runner.preferred` 为预检时按 4.1 选出的实例模式。`cases[].lastResult` 为 `untested` 或 `block` 且 `actionOutcomeUnknown=false` 才默认勾选；`actionOutcomeUnknown` 从本计划最近一次 `aborted` 任务的 `abort_meta.unknownCaseIds` 派生，手选提交即视为已核实，下一次批次终态后由新批次结果取代。`models[].imageInput` 由 AI 底座模型配置 `capabilities` 是否含 `vision` 映射（AI 底座 2.3、4.2），保留为兼容字段；UI 执行不据此限制选项、不产生阻断，也不影响模型调用（判定为纯文本）。
 
@@ -706,10 +706,10 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 ```
 
 - 用例范围按 3.8 提交，树形勾选按文档分组。停批后重发时按 3.7 初始化勾选；默认候选为零不阻断发起，用户在「自定义」中手选后启用。结果未知须先核实目标状态再手选。提交携带 `precheck.snapshotRevision`；收到 1000011048 时重新预检并要求用户确认范围。
-- 执行端提示：按 `precheck.runner.preferred` 一行灰字（`cli` →「将由公共执行端执行」/ `desktop-hosted` →「将在本机执行（桌面版）」）；`available=false`（`no_runner`）时红色提示条「无可用执行端」+ [重试]，[开始执行] 禁用（双端同规则）；`busy=true`（`runner_busy`）时黄色提示条「执行端忙，请稍后重试」+ [重试]，[开始执行] 禁用。
-- 提交成功 → 关弹窗 → 页头出现进行中批次条（进度通道，见 5.4）；按 `blockType` 分支：`hard` 时禁用发起并给跳转 / 关闭动作（`duplicate_running` → 跳进行中批次，`plan_not_allowed`（已关闭 / 已阻塞）→ 入口不出现，`no_plan_cases` → 提示先关联用例）；`correctable` 时保留弹窗并按 `correctableActions` 引导修正（`environment_required` 先创建 / 选择环境，`no_runner` / `runner_busy` 重试）。绕开预检提交由服务端以 1000011043 / 1000011050 等拒绝；模型不可用时按 1000011044 处理，不再因图像能力阻断。
+- 执行端提示：按 `precheck.runner.preferred` 一行灰字（`cli` →「将由公共执行端执行」/ `desktop-hosted` →「将在本机执行（桌面版）」）；`available=false`（`no_runner`）时该行改为红色「公共与本机执行端均未在线」，`busy=true`（`runner_busy`）时改为「执行端忙，请稍后重试」，两种情况 [开始执行] 禁用（双端同规则），重新打开弹窗即重新预检。
+- 提交成功 → 关弹窗 → 页头出现进行中批次条（进度通道，见 5.4）；弹窗不渲染独立阻断提示条，`blockType` 只决定表单可用性：`hard` 时禁用表单与 [开始执行]（`plan_not_allowed`（已关闭 / 已阻塞）→ 入口不出现，`duplicate_running` → 用户从页头批次条进入进行中批次，`no_plan_cases` → 用户关闭弹窗后先同步用例）；`correctable` 时保留表单并按 `correctableActions` 提示需引导的控件（`environment_required` 在执行环境行提示先创建环境，`no_runner` / `runner_busy` 在执行端提示行显示原因），[开始执行] 由 `runnable` 决定。绕开预检提交由服务端以 1000011043 / 1000011050 等拒绝；模型不可用时按 1000011044 处理，不再因图像能力阻断。
 - 模型不可用（1000011044）时 Toast 提示并保留弹窗，刷新模型列表。
-- 加载失败/提交失败消息提示；`runnable=false` 原因文案映射。
+- 加载失败/提交失败消息提示。
 
 ### 5.4 执行中呈现与执行详情（双端一致）
 
@@ -823,3 +823,4 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 | V1.0 | 2026-12-16 | 移除判定复核：删除 2.1.6、3.10.1 与抽样登记，错误码 1000011053 注销，执行详情不再渲染复核区；`ui_verdict_review` 表与迁移保留在基线中，应用不再读写（2.1、3.11、4.3、5.4、6.2）。 |
 | V1.0 | 2026-12-16 | 取消零候选阻断：默认重发候选为零不再产生 `no_candidate`、不再提示手选，仅影响「自定义」下的预勾选（3.7）。 |
 | V1.0 | 2026-12-16 | 用例范围「所选」更名为「自定义」；步级动作上限与批次上限改普通文本输入，留空或非数字取默认（5.3）。 |
+| V1.0 | 2026-12-16 | 发起弹窗移除独立阻断提示条及其 [重试] / [查看进行中批次] / [去同步用例] / [去创建环境] / [关闭] 按钮，阻断改为表单禁用与执行环境行 / 执行端提示行就地提示（3.7、5.3）。 |

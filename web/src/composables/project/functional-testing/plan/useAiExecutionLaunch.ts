@@ -3,7 +3,7 @@ import { ElMessage } from 'element-plus'
 import { submitAiTask } from '@/services/ai'
 import { fetchAiExecPrecheck } from '@/services/project/functional-testing/plan'
 import type { UiExecBlockType, UiExecSubmitInput, UiExecPrecheck } from '@/types'
-import { uiExecBlockText, UI_EXEC_ACTION_FIELDS } from './uiExecutionPresentation'
+import { UI_EXEC_ACTION_FIELDS } from './uiExecutionPresentation'
 
 /** 发起失败码（详设 09 §3.7 / ErrorCodeConstants）：前端只做引导，服务端仍独立复核 */
 const SNAPSHOT_MISMATCH = 1000011048
@@ -64,7 +64,6 @@ export function useAiExecutionLaunch(options: UseAiExecutionLaunchOptions) {
 
   const blockType = computed<UiExecBlockType | null>(() => precheck.value?.blockType ?? null)
   const blockReason = computed(() => precheck.value?.blockReason ?? null)
-  const blockText = computed(() => uiExecBlockText(blockReason.value))
   const runningTaskId = computed(() => precheck.value?.progress?.runningTaskId ?? null)
 
   const runnerHint = computed(() => {
@@ -221,7 +220,6 @@ export function useAiExecutionLaunch(options: UseAiExecutionLaunchOptions) {
     cases,
     blockType,
     blockReason,
-    blockText,
     formDisabled,
     runningTaskId,
     runnerHint,

@@ -90,7 +90,7 @@ describe('useAiExecutionLaunch', () => {
     expect(launch.canSubmit.value).toBe(true)
   })
 
-  it('硬阻断不可提交且文案来自 blockReason', async () => {
+  it('硬阻断不可提交且禁用表单', async () => {
     mocks.fetchAiExecPrecheck.mockResolvedValue(makePrecheck({
       runnable: false,
       blockReason: 'ui_execution_unavailable',
@@ -101,7 +101,7 @@ describe('useAiExecutionLaunch', () => {
     await launch.open()
 
     expect(launch.canSubmit.value).toBe(false)
-    expect(launch.blockText.value).toBe('批次执行暂不可用')
+    expect(launch.formDisabled.value).toBe(true)
   })
 
   it('可修正阻断按 correctableActions 定位控件', async () => {
@@ -165,7 +165,6 @@ describe('useAiExecutionLaunch', () => {
     await launch.open()
 
     expect(launch.blockReason.value).toBeNull()
-    expect(launch.blockText.value).toBe('')
     expect(launch.scope.value).toBe('all')
     expect(launch.formDisabled.value).toBe(false)
     expect(launch.canSubmit.value).toBe(true)

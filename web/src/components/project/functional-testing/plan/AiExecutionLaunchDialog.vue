@@ -7,7 +7,6 @@ const props = defineProps<{ planId: string }>()
 const emit = defineEmits<{
   launched: [taskId: string]
   'view-running': [taskId: string]
-  'sync-cases': []
 }>()
 
 const {
@@ -17,9 +16,7 @@ const {
   precheck,
   loadError,
   submitError,
-  blockText,
   formDisabled,
-  runningTaskId,
   runnerHint,
   correctableFields,
   canSubmit,
@@ -42,12 +39,6 @@ const {
   planId: props.planId,
   onLaunched: (taskId) => emit('launched', taskId),
   onViewRunning: (taskId) => emit('view-running', taskId),
-})
-
-const blockAlertType = computed(() => {
-  const reason = precheck.value?.blockReason
-  if (reason === 'no_runner' || reason === 'ui_execution_unavailable') return 'error'
-  return 'warning'
 })
 
 /** precheck 仅回 documentId，按文档分组便于树形勾选 */
@@ -86,41 +77,6 @@ defineExpose({ open })
       </el-alert>
 
       <template v-else-if="precheck">
-        <el-alert
-          v-if="!precheck.runnable"
-          :type="blockAlertType"
-          show-icon
-          :closable="false"
-          :title="blockText"
-        >
-          <template #default>
-            <el-button
-              v-if="runningTaskId"
-              size="small"
-              plain
-              @click="emit('view-running', runningTaskId)"
-            >查看进行中批次</el-button>
-            <el-button
-              v-if="precheck.blockReason === 'no_runner' || precheck.blockReason === 'runner_busy'"
-              size="small"
-              plain
-              @click="retry"
-            >重试</el-button>
-            <el-button
-              v-if="precheck.blockReason === 'no_plan_cases'"
-              size="small"
-              plain
-              @click="emit('sync-cases')"
-            >去同步用例</el-button>
-            <router-link
-              v-if="precheck.blockReason === 'environment_required'"
-              to="/workspace/projects/functional-testing?tab=ft-environments"
-              @click="close"
-            >去创建环境</router-link>
-            <el-button size="small" plain @click="close">关闭</el-button>
-          </template>
-        </el-alert>
-
         <el-alert
           v-if="submitError"
           type="error"
