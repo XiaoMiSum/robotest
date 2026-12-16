@@ -71,9 +71,11 @@ public class AiExecPrecheckServiceImpl implements AiExecPrecheckService {
         AiExecPrecheckRespDTO.Progress progress = new AiExecPrecheckRespDTO.Progress();
         resp.setProgress(progress);
         TestPlan plan = planMapper.selectById(planId);
+        // 已完成计划允许再次发起（发起即回退执行中）；已关闭 / 已阻塞仍为 plan_not_allowed
         if (plan == null || !projectId.equals(plan.getProjectId())
                 || (!Constants.Status.NEW.equals(plan.getStatus())
-                && !Constants.Status.IN_PROGRESS.equals(plan.getStatus()))) {
+                && !Constants.Status.IN_PROGRESS.equals(plan.getStatus())
+                && !Constants.Status.COMPLETED.equals(plan.getStatus()))) {
             return block(resp, "plan_not_allowed", "hard", List.of());
         }
         // 批次执行能力先于 Runner 判定：无消费者时不能以 Runner 在线替代，也不落到 no_runner。

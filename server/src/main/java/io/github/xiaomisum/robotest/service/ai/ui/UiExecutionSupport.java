@@ -60,8 +60,10 @@ public class UiExecutionSupport {
         if (plan == null || (projectId != null && !projectId.equals(plan.getProjectId()))) {
             throw ServiceExceptionUtil.get(ErrorCodeConstants.TEST_PLAN_NOT_FOUND);
         }
+        // 已完成计划允许再次发起（含已执行用例），发起事务内回退为进行中；已关闭 / 已阻塞不可发起
         if (!Constants.Status.NEW.equals(plan.getStatus())
-                && !Constants.Status.IN_PROGRESS.equals(plan.getStatus())) {
+                && !Constants.Status.IN_PROGRESS.equals(plan.getStatus())
+                && !Constants.Status.COMPLETED.equals(plan.getStatus())) {
             throw ServiceExceptionUtil.get(ErrorCodeConstants.FT_PLAN_STATUS_NOT_ALLOWED);
         }
         List<TestPlanNodeSnapshot> allCases = nodeSnapshotMapper.listCaseSnapshotsByPlanId(plan.getId());

@@ -513,6 +513,24 @@ class TestPlanServiceImplTest {
         }
 
         @Test
+        void startPlanForAiExecution_completedPlan_restartsInProgress() {
+                TestPlan plan = new TestPlan();
+                plan.setId(planId);
+                plan.setProjectId(projectId);
+                plan.setName("回归计划");
+                plan.setStatus(Constants.Status.COMPLETED);
+                when(testPlanMapper.selectById(planId)).thenReturn(plan);
+
+                planService.startPlanForAiExecution(projectId, planId, userId);
+
+                ArgumentCaptor<TestPlan> captor = ArgumentCaptor.forClass(TestPlan.class);
+                verify(testPlanMapper).updateById(captor.capture());
+                assertEquals(Constants.Status.IN_PROGRESS, captor.getValue().getStatus());
+                verify(projectActivityService).record(projectId, userId, "TEST_PLAN", planId,
+                                "回归计划", "PLAN_STARTED", "开始执行测试计划「回归计划」");
+        }
+
+        @Test
         void startPlanForAiExecution_inProgress_keepsStatusAndActivity() {
                 TestPlan plan = new TestPlan();
                 plan.setId(planId);

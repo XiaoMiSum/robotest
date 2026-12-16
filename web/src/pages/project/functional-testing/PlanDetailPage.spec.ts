@@ -5,11 +5,17 @@ import composableSource from '../../../composables/project/functional-testing/pl
 // 详情页操作按钮按状态显隐，状态判定集中在组合式函数以便单测覆盖
 describe('PlanDetailPage 操作按钮状态显隐', () => {
   it('同步与完成共用活跃态，阻塞共用活跃态，恢复按已阻塞状态', () => {
-    // AI 执行入口与同步/完成/下一个共用活跃态，故计数为 4
-    expect(pageSource.match(/v-if="canOperateActive"/g)).toHaveLength(4)
+    // 下一个待执行用例 / 同步 / 完成共用活跃态，故计数为 3
+    expect(pageSource.match(/v-if="canOperateActive"/g)).toHaveLength(3)
     expect(pageSource).toContain('v-if="canBlock"')
     expect(pageSource).toContain('v-if="canResume"')
     expect(pageSource).toContain('v-if="canAdjustCases"')
+  })
+
+  // 已完成计划仍可再次发起 AI 执行（发起即回退执行中），入口不与活跃态共用
+  it('AI 执行入口按 canLaunchAiExecution 显隐，覆盖已完成计划', () => {
+    expect(pageSource).toContain('v-if="canLaunchAiExecution"')
+    expect(pageSource).toContain('canLaunchAiExecution,')
   })
 
   it('AI 执行入口接线批次条与发起弹窗，重发复用弹窗', () => {

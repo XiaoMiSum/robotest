@@ -200,6 +200,27 @@ describe('usePlanDetail', () => {
     })
   })
 
+  // 已完成计划允许再次发起 AI 执行（发起即回退执行中，详设 09 3.8）；已关闭 / 已阻塞不可发起
+  describe('computed canLaunchAiExecution', () => {
+    it('status 为 new / in_progress / completed 时返回 true', async () => {
+      for (const status of ['new', 'in_progress', 'completed'] as const) {
+        setupMocks({ plan: makePlan({ status }) })
+        const s = init()
+        await vi.dynamicImportSettled()
+        expect(s.canLaunchAiExecution.value).toBe(true)
+      }
+    })
+
+    it('status 为 closed / blocked 时返回 false', async () => {
+      for (const status of ['closed', 'blocked'] as const) {
+        setupMocks({ plan: makePlan({ status }) })
+        const s = init()
+        await vi.dynamicImportSettled()
+        expect(s.canLaunchAiExecution.value).toBe(false)
+      }
+    })
+  })
+
   // 操作显隐只随计划状态变化，权限码不再参与前端判定（详设 3.2）
   describe('computed 操作显隐', () => {
     it('活跃态可同步完成与阻塞，不可恢复', async () => {

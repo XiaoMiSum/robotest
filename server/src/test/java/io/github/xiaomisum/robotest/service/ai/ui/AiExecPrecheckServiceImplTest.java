@@ -149,6 +149,44 @@ class AiExecPrecheckServiceImplTest {
     }
 
     @Test
+    void completedPlan_passesPlanStatusGate_forRelaunch() {
+        when(settingsReader.settings()).thenReturn(
+                new AiSettingsReader.AiSettings(true, MODEL_ID, 600, 2));
+        TestPlan plan = new TestPlan();
+        plan.setId(PLAN_ID);
+        plan.setProjectId(PROJECT_ID);
+        plan.setStatus(Constants.Status.COMPLETED);
+        when(planMapper.selectById(PLAN_ID)).thenReturn(plan);
+        RunnerPrecheckSnapshotDTO runner = new RunnerPrecheckSnapshotDTO();
+        runner.setAvailable(false);
+        runner.setBusy(false);
+        when(runnerInstanceService.precheck(USER_ID)).thenReturn(runner);
+
+        AiExecPrecheckRespDTO resp = service.precheck(PROJECT_ID, WORKSPACE_ID, PLAN_ID, USER_ID);
+
+        // 已完成计划通过状态门，阻断落到执行端可用性而非 plan_not_allowed
+        assertEquals("no_runner", resp.getBlockReason());
+    }
+
+    @Test
+    void closedPlan_isHardPlanNotAllowed() {
+        when(settingsReader.settings()).thenReturn(
+                new AiSettingsReader.AiSettings(true, MODEL_ID, 600, 2));
+        TestPlan plan = new TestPlan();
+        plan.setId(PLAN_ID);
+        plan.setProjectId(PROJECT_ID);
+        plan.setStatus(Constants.Status.CLOSED);
+        when(planMapper.selectById(PLAN_ID)).thenReturn(plan);
+
+        AiExecPrecheckRespDTO resp = service.precheck(PROJECT_ID, WORKSPACE_ID, PLAN_ID, USER_ID);
+
+        assertFalse(resp.isRunnable());
+        assertEquals("plan_not_allowed", resp.getBlockReason());
+        assertEquals("hard", resp.getBlockType());
+        verifyNoInteractions(runnerInstanceService);
+    }
+
+    @Test
     void duplicateRunning_isHardBlock_withoutRunnerOrEnvironmentLookup() {
         stubMemberAndPlan();
         AiTask running = new AiTask();

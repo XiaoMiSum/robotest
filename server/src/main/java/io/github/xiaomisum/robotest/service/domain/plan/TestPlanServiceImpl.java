@@ -672,13 +672,15 @@ public class TestPlanServiceImpl implements TestPlanService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void startPlanForAiExecution(UUID projectId, UUID planId, UUID userId) {
-        // 批次创建已持有计划锁，此处同事务重入；锁内复核状态，避免预检后被阻塞或完成
+        // 批次创建已持有计划锁，此处同事务重入；锁内复核状态，避免预检后被阻塞或关闭
         planSnapshotLock.lock(planId);
         TestPlan plan = requirePlan(projectId, planId, userId);
         if (Constants.Status.IN_PROGRESS.equals(plan.getStatus())) {
             return;
         }
-        if (!Constants.Status.NEW.equals(plan.getStatus())) {
+        // 已完成计划再次发起即回退进行中：允许重跑已执行用例，统计按最新判定聚合
+        if (!Constants.Status.NEW.equals(plan.getStatus())
+                && !Constants.Status.COMPLETED.equals(plan.getStatus())) {
             throw ServiceExceptionUtil.get(ErrorCodeConstants.FT_PLAN_STATUS_NOT_ALLOWED);
         }
         TestPlan update = new TestPlan();

@@ -63,12 +63,15 @@ class UiExecutionSupportTest {
 
         TestPlanNodeSnapshot node = new TestPlanNodeSnapshot();
         node.setId(CASE_ID);
-        when(nodeSnapshotMapper.listCaseSnapshotsByPlanId(PLAN_ID)).thenReturn(List.of(node));
+        // 计划状态门即失败的用例不会消费快照与环境桩，故按需放行
+        org.mockito.Mockito.lenient().when(nodeSnapshotMapper.listCaseSnapshotsByPlanId(PLAN_ID))
+                .thenReturn(List.of(node));
 
         FtEnvironment environment = new FtEnvironment();
         environment.setId(ENV_ID);
         environment.setEntryUrl("https://example.test/login");
-        when(environmentMapper.findByProjectIdAndId(PROJECT_ID, ENV_ID)).thenReturn(environment);
+        org.mockito.Mockito.lenient().when(environmentMapper.findByProjectIdAndId(PROJECT_ID, ENV_ID))
+                .thenReturn(environment);
     }
 
     @Test
@@ -137,6 +140,35 @@ class UiExecutionSupportTest {
                 () -> support.validate(input(MODEL_ID.toString()), PROJECT_ID));
 
         assertEquals(ErrorCodeConstants.FT_MODEL_UNAVAILABLE.code(), thrown.getCode());
+    }
+
+    @Test
+    void completedPlan_canBeLaunchedAgain() {
+        TestPlan completed = new TestPlan();
+        completed.setId(PLAN_ID);
+        completed.setProjectId(PROJECT_ID);
+        completed.setStatus(Constants.Status.COMPLETED);
+        when(testPlanMapper.selectById(PLAN_ID)).thenReturn(completed);
+        when(revisionCalculator.calculate(any(), any())).thenReturn("rev");
+        when(modelMapper.selectById(MODEL_ID)).thenReturn(model(true));
+
+        UiExecutionSupport.Validated validated = support.validate(input(MODEL_ID.toString()), PROJECT_ID);
+
+        assertEquals(Constants.Status.COMPLETED, validated.plan().getStatus());
+    }
+
+    @Test
+    void closedPlan_isRejectedWithStatusNotAllowed() {
+        TestPlan closed = new TestPlan();
+        closed.setId(PLAN_ID);
+        closed.setProjectId(PROJECT_ID);
+        closed.setStatus(Constants.Status.CLOSED);
+        when(testPlanMapper.selectById(PLAN_ID)).thenReturn(closed);
+
+        ServiceException thrown = assertThrows(ServiceException.class,
+                () -> support.validate(input(MODEL_ID.toString()), PROJECT_ID));
+
+        assertEquals(ErrorCodeConstants.FT_PLAN_STATUS_NOT_ALLOWED.code(), thrown.getCode());
     }
 
     private static Map<String, Object> input(String modelId) {

@@ -25,6 +25,7 @@ const {
   plannedCases,
   canAdjustCases,
   canOperateActive,
+  canLaunchAiExecution,
   canBlock,
   canResume,
   handleComplete,
@@ -186,7 +187,7 @@ function onViewRunning(taskId: string): void {
             </span>
           </el-tooltip>
           <el-tooltip
-            v-if="canOperateActive"
+            v-if="canLaunchAiExecution"
             content="由 AI 按计划用例执行 UI 测试（Web / 桌面版一致）"
             placement="top"
           >

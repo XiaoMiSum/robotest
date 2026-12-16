@@ -81,6 +81,13 @@ export function usePlanDetail(options: UsePlanDetailOptions) {
 
   // 与后端状态机一致：活跃态允许执行与阻塞，已阻塞仅允许恢复（详设 3.2）
   const canOperateActive = computed(() => canAdjustCases.value)
+  // 已完成计划仍可再次发起 AI 执行（发起即回退进行中，详设 09 3.8）；已关闭 / 已阻塞不可发起
+  const canLaunchAiExecution = computed(
+    () =>
+      detail.value?.status === 'new' ||
+      detail.value?.status === 'in_progress' ||
+      detail.value?.status === 'completed',
+  )
   const canBlock = computed(() => canAdjustCases.value)
   const canResume = computed(() => detail.value?.status === 'blocked')
 
@@ -303,6 +310,7 @@ export function usePlanDetail(options: UsePlanDetailOptions) {
     // Computed
     canAdjustCases,
     canOperateActive,
+    canLaunchAiExecution,
     canBlock,
     canResume,
     // Methods

@@ -674,6 +674,9 @@
 
   function isActive() { return status === 'new' || status === 'in_progress'; }
 
+  // 已完成计划仍可再次发起 AI 执行（发起即回退执行中，交互 07 §2.3）；已关闭 / 已阻塞不展示入口
+  function canLaunchAi() { return isActive() || status === 'completed'; }
+
   function findCase(id) {
     var keys = Object.keys(DOCS);
     for (var i = 0; i < keys.length; i++) {
@@ -766,11 +769,11 @@
     orderBtn.disabled = counts.total === 0;
     orderWrap.title = counts.total === 0 ? '计划关联用例为空，无法推荐执行顺序' : '按 AI 建议调整计划执行顺序';
 
-    // AI 执行入口：活跃态显示，空用例时禁用（后端仍独立复核）
+    // AI 执行入口：活跃态与已完成态显示（已完成发起即回退执行中），空用例时禁用（后端仍独立复核）
     var aiBtn = byId('act-ai-exec');
     var aiWrap = byId('act-ai-exec-wrap');
-    aiBtn.hidden = !active;
-    aiWrap.hidden = !active;
+    aiBtn.hidden = !canLaunchAi();
+    aiWrap.hidden = !canLaunchAi();
     aiBtn.disabled = counts.total === 0;
     aiWrap.title = counts.total === 0 ? '当前计划没有关联用例，请先同步用例' : '由 AI 按计划用例执行 UI 测试';
   }
@@ -1044,6 +1047,8 @@
   byId('ai-exec-start').addEventListener('click', function () {
     if (byId('ai-exec-start').disabled) return;
     closeAiExecDialog();
+    // 已完成计划再次发起：后端在创建事务内把计划回退为执行中（详设 09 3.8），原型同步演示
+    if (status === 'completed') { status = 'in_progress'; renderAll(); }
     setBatchState('running');
     toast('AI 执行已开始', 'success');
   });
