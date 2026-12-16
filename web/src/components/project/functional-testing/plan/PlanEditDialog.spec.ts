@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import dialogSource from './PlanEditDialog.vue?raw'
+import dialogSourceRaw from './PlanEditDialog.vue?raw'
+
+// Windows 工作区按 autocrlf 检出为 CRLF，多行断言前统一归一化（CI 为 LF）
+const dialogSource = dialogSourceRaw.replace(/\r\n/g, '\n')
 
 describe('PlanEditDialog environment binding', () => {
   it('环境绑定按环境 Id 回填与提交，空选择不误清关联', () => {

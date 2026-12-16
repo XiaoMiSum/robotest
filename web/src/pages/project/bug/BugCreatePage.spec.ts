@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import pageSource from './BugCreatePage.vue?raw'
+import pageSourceRaw from './BugCreatePage.vue?raw'
+
+// Windows 工作区按 autocrlf 检出为 CRLF，多行断言前统一归一化（CI 为 LF）
+const pageSource = pageSourceRaw.replace(/\r\n/g, '\n')
 
 describe('BugCreatePage AI 建议弹窗（交互 2.2）', () => {
   it('结果弹窗展示原值与产物对照，不再逐项采纳', () => {

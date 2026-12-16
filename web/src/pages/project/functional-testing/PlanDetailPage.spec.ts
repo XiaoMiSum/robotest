@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import pageSource from './PlanDetailPage.vue?raw'
+import pageSourceRaw from './PlanDetailPage.vue?raw'
 import composableSource from '../../../composables/project/functional-testing/plan/usePlanDetail.ts?raw'
+
+// Windows 工作区按 autocrlf 检出为 CRLF，多行断言前统一归一化（CI 为 LF）
+const pageSource = pageSourceRaw.replace(/\r\n/g, '\n')
 
 // 详情页操作按钮按状态显隐，状态判定集中在组合式函数以便单测覆盖
 describe('PlanDetailPage 操作按钮状态显隐', () => {

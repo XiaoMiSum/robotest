@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import source from './CaseMindMap.vue?raw'
+import sourceRaw from './CaseMindMap.vue?raw'
+
+// Windows 工作区按 autocrlf 检出为 CRLF，多行断言前统一归一化（CI 为 LF）
+const source = sourceRaw.replace(/\r\n/g, '\n')
 
 describe('CaseMindMap · 工具条单行排版（交互 04 §1.2）', () => {
   it('非全屏收纳脑图编辑功能，全屏恢复全平铺', () => {

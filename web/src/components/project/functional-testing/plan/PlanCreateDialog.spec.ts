@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import dialogSource from './PlanCreateDialog.vue?raw'
+import dialogSourceRaw from './PlanCreateDialog.vue?raw'
+
+// Windows 工作区按 autocrlf 检出为 CRLF，多行断言前统一归一化（CI 为 LF）
+const dialogSource = dialogSourceRaw.replace(/\r\n/g, '\n')
 
 describe('PlanCreateDialog time fields', () => {
   it('起止时间以无时区墙钟值提交', () => {
