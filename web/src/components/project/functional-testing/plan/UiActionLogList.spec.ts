@@ -128,6 +128,46 @@ describe('UiActionLogList', () => {
     wrapper.unmount()
   })
 
+  it('取证观察与紧随的判定合并为一行，判定作为观察的子行展示', () => {
+    const observed = makeLog(8, {
+      kind: 'observe',
+      phase: 'verify',
+      action: 'observe',
+      params: null,
+      observationDigest: '页面「我的空间」/workspaces · 无弹窗 · 无提示条 · 元素 12 个',
+      observation: { title: '我的空间', url: '/workspaces', elements: [{ ref: 'e1' }] },
+    })
+    const verdict = makeLog(9, {
+      kind: 'verdict',
+      phase: 'verify',
+      params: { verdict: 'pass', reason: 'necessary_evidence_met' },
+    })
+    const wrapper = render({ logs: [observed, verdict], total: 2, canRedecide: true })
+
+    // 判定不再是独立「步骤」：同一个「执行与取证」分组里只有一条轨迹行
+    expect(wrapper.findAll('.ui-trace__group')).toHaveLength(1)
+    expect(wrapper.findAll('.ui-trace__item')).toHaveLength(1)
+    const child = wrapper.find('.ui-trace__child')
+    expect(child.exists()).toBe(true)
+    expect(child.text()).toContain('判定')
+    expect(child.text()).toContain('#9')
+    expect(child.text()).toContain('通过')
+    expect(child.text()).not.toContain('观察：页面「我的空间」')
+    wrapper.unmount()
+  })
+
+  it('没有前置观察的判定仍单独成行', () => {
+    const wrapper = render({
+      logs: [makeLog(11, { kind: 'verdict', phase: 'verify', params: { verdict: 'block' } })],
+      total: 1,
+    })
+
+    expect(wrapper.findAll('.ui-trace__item')).toHaveLength(1)
+    expect(wrapper.find('.ui-trace__child').exists()).toBe(false)
+    expect(wrapper.text()).toContain('阻塞')
+    wrapper.unmount()
+  })
+
   it('分页与截断提示走独立事件与提示条', () => {
     const wrapper = render({
       logs: [makeLog(1, { observationDigest: 'sha256:abc truncated' })],

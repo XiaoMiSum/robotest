@@ -147,6 +147,10 @@
   .ui-trace__item { padding: 4px 0 4px 12px; border-left: 2px solid var(--n-200); font-size: var(--font-size-sm); }
   .ui-trace__item--failed { border-left-color: var(--st-danger); }
   .ui-trace__item--verdict { border-left-color: var(--brand-500); }
+  /* 判定是取证的结论，不是独立步骤：挂在取证观察行下，避免时间线里出现两条并列的「步骤」 */
+  .ui-trace__child { margin-top: 6px; padding: 6px 0 0 12px; border-left: 2px solid var(--brand-500); display: flex; flex-direction: column; gap: 6px; }
+  .ui-trace__child-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+  .ui-trace__child-label { color: var(--brand-600); font-size: var(--font-size-xs); font-weight: 600; }
   .ui-trace__row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
   .ui-trace__seq { flex-shrink: 0; color: var(--n-400); font-variant-numeric: tabular-nums; }
   .ui-trace__summary { flex: 1; min-width: 0; color: var(--n-700); overflow-wrap: anywhere; }
@@ -620,7 +624,8 @@
           { type: 'action', seq: 6, actionText: '点击「新建订单」按钮', digest: '页面「订单管理」/orders/new · 无弹窗 · 无提示条 · 元素 104 个', createdAt: '2026-11-20T09:42:22Z' },
           { type: 'action_failed', seq: 7, reasonCode: 'covered', actionText: '点击「提交订单」按钮', digest: '页面「订单管理」/orders/new · 弹窗 1 个「确认提交订单？取消 确定」· 无提示条', observe: '{"title":"订单管理","url":"/orders/new","semantic":{"dialogs":["确认提交订单？取消 确定"],"toasts":[],"pageType":"form"},"elements":[{"ref":"e1","role":"button","text":"取消"},{"ref":"e2","role":"button","text":"确定"}],"truncated":false}', createdAt: '2026-11-20T09:42:28Z' },
           { type: 'action', seq: 8, actionText: '执行脚本', params: 'return document.querySelector("#submit-btn").disabled;', digest: '页面「订单管理」/orders/new · 脚本返回 false', createdAt: '2026-11-20T09:42:31Z' },
-          { type: 'verdict', seq: 9, verdict: 'fail', evidence: '出现反证：页面提示「库存不足」，判定失败', digest: '页面「订单管理」/orders/new · 弹窗已关闭 · 提示条「库存不足」· 元素 88 个', observe: '{"title":"订单管理","url":"/orders/new","semantic":{"dialogs":[],"toasts":["库存不足"],"pageType":"form"},"elements":[{"ref":"e1","role":"alert","text":"库存不足"}],"truncated":false}', expected: [
+          { type: 'observe', seq: 9, digest: '页面「订单管理」/orders/new · 无弹窗 · 提示条「库存不足」· 元素 88 个', shots: [SHOT_PLACEHOLDER], observe: '{"title":"订单管理","url":"/orders/new","semantic":{"dialogs":[],"toasts":["库存不足"],"pageType":"form"},"elements":[{"ref":"e1","role":"alert","text":"库存不足"}],"truncated":false}', createdAt: '2026-11-20T09:42:38Z' },
+          { type: 'verdict', seq: 10, verdict: 'fail', evidence: '出现反证：页面提示「库存不足」，判定失败', digest: '页面「订单管理」/orders/new · 弹窗已关闭 · 提示条「库存不足」· 元素 88 个', observe: '{"title":"订单管理","url":"/orders/new","semantic":{"dialogs":[],"toasts":["库存不足"],"pageType":"form"},"elements":[{"ref":"e1","role":"alert","text":"库存不足"}],"truncated":false}', expected: [
             { text: '提交后提示下单成功', verdict: 'fail', evidence: '页面提示「库存不足」', shots: [SHOT_PLACEHOLDER] },
             { text: '生成订单号', verdict: 'block', evidence: '未见订单号，证据不足', shots: [] }
           ], createdAt: '2026-11-20T09:42:40Z' }
@@ -894,60 +899,101 @@
         esc(phaseLabel[group.phase] || group.phase || '阶段') + '</span>' +
         (group.failed ? '<span class="text-danger text-xs">预置失败即整批终止，不生成用例判定</span>' : '') +
         '</div>';
-      var items = (group.records || []).map(function (r) {
-        var open = openUiSeq === r.seq;
-        var row = '<li class="ui-trace__item' +
-          (r.type === 'action_failed' ? ' ui-trace__item--failed' : r.type === 'verdict' ? ' ui-trace__item--verdict' : '') + '">' +
-          '<div class="ui-trace__row"><span class="ui-trace__seq">#' + r.seq + '</span>';
-        if (r.type === 'action_failed') {
-          var reason = REASON_CODE[r.reasonCode] || '未知原因码，请升级客户端';
-          row += '<span class="ui-trace__summary ui-trace__reason">✕ ' + esc(r.actionText || r.summary || '—') + ' · ' + esc(reason) + '</span>' +
-            '<span class="tag tag--sm tag--danger" title="' + esc(r.reasonCode) + '">⚠ ' + esc(r.reasonCode) + '</span>' +
-            (r.observe ? '<button class="btn btn--link btn--sm" type="button" data-ui-seq="' + r.seq + '">' +
-              (open ? '收起完整观察 ▴' : '查看完整观察 ▾') + '</button>' : '');
-        } else if (r.type === 'verdict') {
-          var vm = VERDICT_META[r.verdict] || VERDICT_META.block;
-          row += '<span class="ui-verdict ' + vm.cls + '">' + esc(vm.label) + '</span>' +
-            '<span class="ui-trace__summary">' + esc(r.evidence || '—') + '</span>' +
-            (r.observe ? '<button class="btn btn--link btn--sm" type="button" data-ui-seq="' + r.seq + '">' +
-              (open ? '收起完整观察 ▴' : '查看完整观察 ▾') + '</button>' : '') +
-            '<button class="btn btn--link btn--sm" type="button" data-op="redecide">改判</button>';
-        } else if (r.type === 'note') {
-          row += '<span class="ui-trace__summary ui-trace__note">ℹ ' + esc(r.summary) + '</span>';
-        } else {
-          row += '<span class="ui-trace__summary">' + esc(r.actionText || r.summary || '—') + '</span>';
-        }
-        row += '<time class="ui-trace__time">' + esc(fmtTime(r.createdAt)) + '</time></div>';
-        if (r.digest) {
-          row += '<p class="ui-trace__observe">' + (r.type === 'action_failed' ? '失败观察：' : '观察：') + esc(r.digest) + '</p>';
-        }
-        if (r.observe && open) {
-          row += '<div class="ui-trace__detail"><p class="ui-trace__note">完整观察（元素表折叠查看）</p>' +
-            '<div class="ui-trace__code ui-trace__json">' + esc(r.observe) + '</div></div>';
-        }
-        if (r.type === 'action' && r.params) {
-          row += '<div class="ui-trace__code">' + esc(r.params) + '</div>';
-        }
-        if (r.type === 'verdict') {
-          var expected = (r.expected || []).map(function (x) {
-            var xm = VERDICT_META[x.verdict] || VERDICT_META.block;
-            var shots = (x.shots || []).map(function (src) {
-              return '<img class="ui-trace__shot" src="' + esc(src) + '" alt="证据截图" data-op="shot">';
-            }).join('');
-            return '<div class="ui-trace__expected"><span class="ui-verdict ' + xm.cls + '">' + esc(xm.label) + '</span>' +
-              '<span class="ui-trace__expected-text">预期：' + esc(x.text) + '</span>' +
-              '<span class="ui-trace__note">证据：' + esc(x.evidence || '—') + '</span>' +
-              (shots ? '<span class="ui-trace__shots">' + shots + '</span>' : '') + '</div>';
-          }).join('');
-          row += '<div class="ui-trace__detail">' +
-            (expected || '<p class="ui-trace__note">无逐项预期（预置失败不产生判定）</p>') +
-            '<p class="ui-trace__note">人工改判保留原判定与证据历史，新判定追加留痕，不覆盖原记录</p></div>';
-        }
-        return row + '</li>';
-      }).join('');
+      // 判定紧跟取证观察时挂在观察行下（判定是取证的结论，不是独立步骤）；没有前置观察时仍单独成行
+      var items = '';
+      var records = group.records || [];
+      for (var index = 0; index < records.length; index++) {
+        var record = records[index];
+        var nested = record.type === 'observe' && records[index + 1] && records[index + 1].type === 'verdict'
+          ? records[index + 1]
+          : null;
+        if (nested !== null) index += 1;
+        items += renderUiRecord(record, nested);
+      }
       return '<div class="ui-trace__group' + (group.failed ? ' ui-trace__group--failed' : '') + '">' + head +
         '<ul class="ui-trace__list">' + items + '</ul></div>';
     }).join('');
+  }
+
+  function verdictShots(item) {
+    return (item.shots || []).map(function (src) {
+      return '<img class="ui-trace__shot" src="' + esc(src) + '" alt="证据截图" data-op="shot">';
+    }).join('');
+  }
+
+  function renderUiVerdictBody(verdict, child) {
+    var expected = (verdict.expected || []).map(function (x) {
+      var xm = VERDICT_META[x.verdict] || VERDICT_META.block;
+      var itemShots = verdictShots(x);
+      return '<div class="ui-trace__expected"><span class="ui-verdict ' + xm.cls + '">' + esc(xm.label) + '</span>' +
+        '<span class="ui-trace__expected-text">预期：' + esc(x.text) + '</span>' +
+        '<span class="ui-trace__note">证据：' + esc(x.evidence || '—') + '</span>' +
+        (itemShots ? '<span class="ui-trace__shots">' + itemShots + '</span>' : '') + '</div>';
+    }).join('');
+    var detail = '<div class="ui-trace__detail">' +
+      (expected || '<p class="ui-trace__note">无逐项预期（预置失败不产生判定）</p>') +
+      '<p class="ui-trace__note">人工改判保留原判定与证据历史，新判定追加留痕，不覆盖原记录</p></div>';
+    if (!child) return detail;
+    return verdictHead(verdict, true) + detail;
+  }
+
+  function verdictHead(verdict, withLabel) {
+    var vm = VERDICT_META[verdict.verdict] || VERDICT_META.block;
+    var shots = verdictShots(verdict);
+    return '<div class="ui-trace__child-head">' +
+      (withLabel ? '<span class="ui-trace__child-label">判定</span><span class="ui-trace__seq">#' + verdict.seq + '</span>' : '') +
+      '<span class="ui-verdict ' + vm.cls + '">' + esc(vm.label) + '</span>' +
+      '<span class="ui-trace__summary">' + esc(verdict.evidence || '—') + '</span>' +
+      (verdict.observe ? '<button class="btn btn--link btn--sm" type="button" data-ui-seq="' + verdict.seq + '">' +
+        (openUiSeq === verdict.seq ? '收起完整观察 ▴' : '查看完整观察 ▾') + '</button>' : '') +
+      '<button class="btn btn--link btn--sm" type="button" data-op="redecide">改判</button>' +
+      (withLabel ? '<time class="ui-trace__time">' + esc(fmtTime(verdict.createdAt)) + '</time>' : '') +
+      '</div>' + (withLabel && shots ? '<div class="ui-trace__shots">' + shots + '</div>' : '');
+  }
+
+  function renderUiRecord(r, nestedVerdict) {
+    var open = openUiSeq === r.seq;
+    var classes = 'ui-trace__item' + (r.type === 'action_failed' ? ' ui-trace__item--failed' : '')
+      + (r.type === 'verdict' || r.type === 'observe' ? ' ui-trace__item--verdict' : '');
+    var row = '<li class="' + classes + '">' +
+      '<div class="ui-trace__row"><span class="ui-trace__seq">#' + r.seq + '</span>';
+    if (r.type === 'action_failed') {
+      var reason = REASON_CODE[r.reasonCode] || '未知原因码，请升级客户端';
+      row += '<span class="ui-trace__summary ui-trace__reason">✕ ' + esc(r.actionText || r.summary || '—') + ' · ' + esc(reason) + '</span>' +
+        '<span class="tag tag--sm tag--danger" title="' + esc(r.reasonCode) + '">⚠ ' + esc(r.reasonCode) + '</span>' +
+        (r.observe ? '<button class="btn btn--link btn--sm" type="button" data-ui-seq="' + r.seq + '">' +
+          (open ? '收起完整观察 ▴' : '查看完整观察 ▾') + '</button>' : '');
+    } else if (r.type === 'observe') {
+      row += '<span class="ui-trace__summary">观察页面并截图取证</span>' +
+        (nestedVerdict ? '' : '<span class="ui-trace__note">取证观察</span>') +
+        (r.observe ? '<button class="btn btn--link btn--sm" type="button" data-ui-seq="' + r.seq + '">' +
+          (open ? '收起完整观察 ▴' : '查看完整观察 ▾') + '</button>' : '');
+    } else if (r.type === 'verdict') {
+      // 没有前置取证观察的判定（如人工改判追加的记录）保持原样单行展示
+      row += verdictHead(r, false);
+    } else if (r.type === 'note') {
+      row += '<span class="ui-trace__summary ui-trace__note">ℹ ' + esc(r.summary) + '</span>';
+    } else {
+      row += '<span class="ui-trace__summary">' + esc(r.actionText || r.summary || '—') + '</span>';
+    }
+    row += '<time class="ui-trace__time">' + esc(fmtTime(r.createdAt)) + '</time></div>';
+    if (r.digest) {
+      row += '<p class="ui-trace__observe">' + (r.type === 'action_failed' ? '失败观察：' : '观察：') + esc(r.digest) + '</p>';
+    }
+    if (r.observe && open) {
+      row += '<div class="ui-trace__detail"><p class="ui-trace__note">完整观察（元素表折叠查看）</p>' +
+        '<div class="ui-trace__code ui-trace__json">' + esc(r.observe) + '</div></div>';
+    }
+    if (r.type === 'action' && r.params) {
+      row += '<div class="ui-trace__code">' + esc(r.params) + '</div>';
+    }
+    if (r.type === 'verdict') {
+      row += renderUiVerdictBody(r, false);
+    }
+    if (nestedVerdict !== null) {
+      row += '<div class="ui-trace__child">' + renderUiVerdictBody(nestedVerdict, true) + '</div>';
+    }
+    return row + '</li>';
   }
 
   function renderVerdictReview(scene) {

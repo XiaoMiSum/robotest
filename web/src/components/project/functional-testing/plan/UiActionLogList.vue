@@ -26,6 +26,12 @@ const emit = defineEmits<{
   redecide: [log: UiActionLog]
 }>()
 
+interface TraceEntry {
+  log: UiActionLog
+  /** 紧紧跟在取证观察后的判定：作为观察的结论挂在同一行，避免时间线出现两条并列的「步骤」 */
+  verdict: UiActionLog | null
+}
+
 interface TraceGroup {
   key: string
   caseLabel: string
@@ -33,6 +39,7 @@ interface TraceGroup {
   precondition: boolean
   failed: boolean
   logs: UiActionLog[]
+  entries: TraceEntry[]
 }
 
 const PHASE_LABEL: Record<string, string> = {
@@ -71,11 +78,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function phaseKey(log: UiActionLog): string {
-  return log.kind === 'verdict' ? 'verdict' : log.phase ?? 'action'
+  return log.phase ?? 'action'
 }
 
 function phaseLabel(log: UiActionLog): string {
-  if (log.kind === 'verdict') return '判定'
   return PHASE_LABEL[phaseKey(log)] ?? log.phase ?? '阶段'
 }
 
@@ -87,6 +93,30 @@ function caseLabelOf(log: UiActionLog): string {
   if (log.caseSort === null) return '批次'
   const title = log.caseTitle?.trim()
   return title ? `用例 ${log.caseSort + 1} · ${title}` : `用例 ${log.caseSort + 1}`
+}
+
+/**
+ * 判定是取证观察的结论而非独立步骤：紧跟 `observe` 的 `verdict` 合并成一条，确保页面时间线与
+ * 原型一致（一个「执行与取证」分组 + 缩进的判定子行）。没有前置观察的判定（人工改判追加）仍单独成行。
+ */
+function buildEntries(logs: UiActionLog[]): TraceEntry[] {
+  const ordered = [...logs].sort((left, right) => (left.seq ?? 0) - (right.seq ?? 0))
+  const entries: TraceEntry[] = []
+  for (let index = 0; index < ordered.length; index++) {
+    const log = ordered[index] as UiActionLog
+    const next = ordered[index + 1]
+    if (log.kind === 'observe' && next?.kind === 'verdict') {
+      entries.push({ log, verdict: next })
+      index++
+      continue
+    }
+    entries.push({ log, verdict: null })
+  }
+  return entries
+}
+
+function verdictLog(entry: TraceEntry): UiActionLog {
+  return entry.verdict ?? entry.log
 }
 
 const groups = computed<TraceGroup[]>(() => {
@@ -102,20 +132,23 @@ const groups = computed<TraceGroup[]>(() => {
         precondition: phaseKey(log) === 'precondition',
         failed: false,
         logs: [],
+        entries: [],
       }
       buckets.set(key, group)
     }
     if (log.kind === 'action_failed') group.failed = true
     group.logs.push(log)
   }
-  return [...buckets.values()].sort((left, right) => {
-    const rankLeft = rank(left.logs[0] as UiActionLog)
-    const rankRight = rank(right.logs[0] as UiActionLog)
-    if (rankLeft !== rankRight) return rankLeft - rankRight
-    const sortLeft = left.logs[0]?.caseSort ?? -1
-    const sortRight = right.logs[0]?.caseSort ?? -1
-    return sortLeft - sortRight
-  })
+  return [...buckets.values()]
+    .sort((left, right) => {
+      const rankLeft = rank(left.logs[0] as UiActionLog)
+      const rankRight = rank(right.logs[0] as UiActionLog)
+      if (rankLeft !== rankRight) return rankLeft - rankRight
+      const sortLeft = left.logs[0]?.caseSort ?? -1
+      const sortRight = right.logs[0]?.caseSort ?? -1
+      return sortLeft - sortRight
+    })
+    .map((group) => ({ ...group, entries: buildEntries(group.logs) }))
 })
 
 const openSeqs = ref<Set<number>>(new Set())
@@ -350,123 +383,152 @@ function previewUrls(refValue: string): string[] {
 
         <ul class="ui-trace__list">
           <li
-            v-for="log in group.logs"
-            :key="log.id"
+            v-for="entry in group.entries"
+            :key="entry.log.id"
             class="ui-trace__item"
             :class="{
-              'ui-trace__item--failed': log.kind === 'action_failed',
-              'ui-trace__item--verdict': log.kind === 'verdict',
+              'ui-trace__item--failed': entry.log.kind === 'action_failed',
+              'ui-trace__item--verdict': entry.log.kind === 'verdict' || entry.log.kind === 'observe',
             }"
           >
-            <div class="ui-trace__row">
-              <span class="ui-trace__seq">#{{ log.seq ?? '-' }}</span>
+            <template v-if="entry.log.kind !== 'verdict'">
+              <div class="ui-trace__row">
+                <span class="ui-trace__seq">#{{ entry.log.seq ?? '-' }}</span>
 
-              <template v-if="log.kind === 'action_failed'">
-                <span class="ui-trace__summary ui-trace__reason">
-                  ✕ {{ actionText(log) }} · {{ reasonCodeText(log.reasonCode) }}
-                </span>
-                <el-tooltip
-                  v-if="reasonCodeTooltip(log.reasonCode)"
-                  :content="reasonCodeTooltip(log.reasonCode)"
-                  placement="top"
-                >
-                  <el-tag size="small" type="danger" effect="plain">⚠ {{ log.reasonCode }}</el-tag>
-                </el-tooltip>
-                <el-tag v-else size="small" type="danger" effect="plain">⚠ {{ log.reasonCode }}</el-tag>
-                <el-button
-                  v-if="fullObservation(log)"
-                  link
-                  size="small"
-                  @click="toggle(log.seq)"
-                >{{ isOpen(log.seq) ? '收起完整观察 ▴' : '查看完整观察 ▾' }}</el-button>
-              </template>
+                <template v-if="entry.log.kind === 'action_failed'">
+                  <span class="ui-trace__summary ui-trace__reason">
+                    ✕ {{ actionText(entry.log) }} · {{ reasonCodeText(entry.log.reasonCode) }}
+                  </span>
+                  <el-tooltip
+                    v-if="reasonCodeTooltip(entry.log.reasonCode)"
+                    :content="reasonCodeTooltip(entry.log.reasonCode)"
+                    placement="top"
+                  >
+                    <el-tag size="small" type="danger" effect="plain">⚠ {{ entry.log.reasonCode }}</el-tag>
+                  </el-tooltip>
+                  <el-tag v-else size="small" type="danger" effect="plain">⚠ {{ entry.log.reasonCode }}</el-tag>
+                  <el-button
+                    v-if="fullObservation(entry.log)"
+                    link
+                    size="small"
+                    @click="toggle(entry.log.seq)"
+                  >{{ isOpen(entry.log.seq) ? '收起完整观察 ▴' : '查看完整观察 ▾' }}</el-button>
+                </template>
 
-              <template v-else-if="log.kind === 'verdict'">
-                <el-tag size="small" :type="verdictTagType(log)" effect="dark">
-                  {{ verdictLabel(verdictOf(log)) }}
+                <template v-else-if="entry.log.kind === 'decompose'">
+                  <span class="ui-trace__summary ui-trace__note">
+                    ℹ {{ observationText(entry.log) || '无步骤用例拆解完成' }}
+                  </span>
+                </template>
+
+                <template v-else-if="entry.log.kind === 'observe'">
+                  <span class="ui-trace__summary">观察页面并截图取证</span>
+                  <el-button
+                    v-if="fullObservation(entry.log)"
+                    link
+                    size="small"
+                    @click="toggle(entry.log.seq)"
+                  >{{ isOpen(entry.log.seq) ? '收起完整观察 ▴' : '查看完整观察 ▾' }}</el-button>
+                </template>
+
+                <template v-else>
+                  <span class="ui-trace__summary">▶ {{ actionText(entry.log) }}</span>
+                </template>
+
+                <time class="ui-trace__time">{{ formatDateTime(entry.log.createdAt) }}</time>
+              </div>
+
+              <p v-if="observationText(entry.log) && entry.log.kind !== 'decompose'" class="ui-trace__observe">
+                {{ observeLabel(entry.log) }}：{{ observationText(entry.log) }}
+              </p>
+
+              <code v-if="evaluateSource(entry.log)" class="ui-trace__code">{{ evaluateSource(entry.log) }}</code>
+
+              <pre
+                v-if="fullObservation(entry.log) && isOpen(entry.log.seq)"
+                class="ui-trace__code ui-trace__json"
+              >{{ fullObservation(entry.log) }}</pre>
+            </template>
+
+            <div
+              v-if="entry.verdict || entry.log.kind === 'verdict'"
+              :class="{ 'ui-trace__child': entry.verdict !== null }"
+            >
+              <div class="ui-trace__row">
+                <span v-if="entry.verdict" class="ui-trace__child-label">判定</span>
+                <span class="ui-trace__seq">#{{ verdictLog(entry).seq ?? '-' }}</span>
+                <el-tag size="small" :type="verdictTagType(verdictLog(entry))" effect="dark">
+                  {{ verdictLabel(verdictOf(verdictLog(entry))) }}
                 </el-tag>
-                <span class="ui-trace__summary">{{ verdictReason(log) }}</span>
+                <span class="ui-trace__summary">{{ verdictReason(verdictLog(entry)) }}</span>
                 <el-button
-                  v-if="fullObservation(log)"
+                  v-if="fullObservation(verdictLog(entry))"
                   link
                   size="small"
-                  @click="toggle(log.seq)"
-                >{{ isOpen(log.seq) ? '收起完整观察 ▴' : '查看完整观察 ▾' }}</el-button>
+                  @click="toggle(verdictLog(entry).seq)"
+                >{{ isOpen(verdictLog(entry).seq) ? '收起完整观察 ▴' : '查看完整观察 ▾' }}</el-button>
                 <el-button
                   v-if="canRedecide"
                   link
                   type="primary"
                   size="small"
-                  @click="emit('redecide', log)"
+                  @click="emit('redecide', verdictLog(entry))"
                 >改判</el-button>
-              </template>
+                <time class="ui-trace__time">{{ formatDateTime(verdictLog(entry).createdAt) }}</time>
+              </div>
 
-              <template v-else-if="log.kind === 'decompose'">
-                <span class="ui-trace__summary ui-trace__note">
-                  ℹ {{ observationText(log) || '无步骤用例拆解完成' }}
-                </span>
-              </template>
+              <p v-if="entry.verdict === null && observationText(entry.log)" class="ui-trace__observe">
+                {{ observeLabel(entry.log) }}：{{ observationText(entry.log) }}
+              </p>
 
-              <template v-else>
-                <span class="ui-trace__summary">▶ {{ actionText(log) }}</span>
-              </template>
+              <div class="ui-trace__detail ui-trace__detail--verdict">
+                <div v-for="(item, index) in expectedItems(verdictLog(entry))" :key="index" class="ui-trace__expected">
+                  <el-tag size="small" effect="plain">{{ verdictLabel(expectedVerdict(item)) }}</el-tag>
+                  <span class="ui-trace__expected-text">预期：{{ expectedText(item) }}</span>
+                  <span class="ui-trace__note">证据：{{ expectedEvidence(item) }}</span>
+                  <span v-if="expectedRef(item)" class="ui-trace__shots">
+                    <template v-if="shotState(expectedRef(item)) === 'ready'">
+                      <el-image
+                        :src="shotUrl(expectedRef(item))"
+                        :preview-src-list="previewUrls(expectedRef(item))"
+                        fit="cover"
+                        class="ui-trace__shot"
+                        alt="证据截图"
+                      />
+                    </template>
+                    <span v-else class="ui-trace__note">
+                      {{ expectedRef(item) }}（{{ shotState(expectedRef(item)) === 'failed' ? '换签失败，暂不展示' : '换签中' }}）
+                    </span>
+                  </span>
+                </div>
+                <p v-if="expectedItems(verdictLog(entry)).length === 0" class="ui-trace__note">
+                  逐项预期证据未在明细中返回，见执行记录
+                </p>
+                <p class="ui-trace__note">
+                  人工改判保留原判定与证据历史，新判定追加留痕，不覆盖原记录
+                </p>
 
-              <time class="ui-trace__time">{{ formatDateTime(log.createdAt) }}</time>
-            </div>
-
-            <p v-if="observationText(log) && log.kind !== 'decompose'" class="ui-trace__observe">
-              {{ observeLabel(log) }}：{{ observationText(log) }}
-            </p>
-
-            <code v-if="evaluateSource(log)" class="ui-trace__code">{{ evaluateSource(log) }}</code>
-
-            <div v-if="log.kind === 'verdict'" class="ui-trace__detail ui-trace__detail--verdict">
-              <div v-for="(item, index) in expectedItems(log)" :key="index" class="ui-trace__expected">
-                <el-tag size="small" effect="plain">{{ verdictLabel(expectedVerdict(item)) }}</el-tag>
-                <span class="ui-trace__expected-text">预期：{{ expectedText(item) }}</span>
-                <span class="ui-trace__note">证据：{{ expectedEvidence(item) }}</span>
-                <span v-if="expectedRef(item)" class="ui-trace__shots">
-                  <template v-if="shotState(expectedRef(item)) === 'ready'">
+                <span v-if="verdictLog(entry).screenshotRef" class="ui-trace__shots">
+                  <template v-if="shotState(verdictLog(entry).screenshotRef ?? '') === 'ready'">
                     <el-image
-                      :src="shotUrl(expectedRef(item))"
-                      :preview-src-list="previewUrls(expectedRef(item))"
+                      :src="shotUrl(verdictLog(entry).screenshotRef ?? '')"
+                      :preview-src-list="previewUrls(verdictLog(entry).screenshotRef ?? '')"
                       fit="cover"
                       class="ui-trace__shot"
                       alt="证据截图"
                     />
                   </template>
                   <span v-else class="ui-trace__note">
-                    {{ expectedRef(item) }}（{{ shotState(expectedRef(item)) === 'failed' ? '换签失败，暂不展示' : '换签中' }}）
+                    {{ verdictLog(entry).screenshotRef }}（{{ shotState(verdictLog(entry).screenshotRef ?? '') === 'failed' ? '换签失败，暂不展示' : '换签中' }}）
                   </span>
                 </span>
               </div>
-              <p v-if="expectedItems(log).length === 0" class="ui-trace__note">
-                逐项预期证据未在明细中返回，见执行记录
-              </p>
-              <p class="ui-trace__note">
-                人工改判保留原判定与证据历史，新判定追加留痕，不覆盖原记录
-              </p>
 
-              <span v-if="log.screenshotRef" class="ui-trace__shots">
-                <template v-if="shotState(log.screenshotRef) === 'ready'">
-                  <el-image
-                    :src="shotUrl(log.screenshotRef)"
-                    :preview-src-list="previewUrls(log.screenshotRef)"
-                    fit="cover"
-                    class="ui-trace__shot"
-                    alt="证据截图"
-                  />
-                </template>
-                <span v-else class="ui-trace__note">
-                  {{ log.screenshotRef }}（{{ shotState(log.screenshotRef) === 'failed' ? '换签失败，暂不展示' : '换签中' }}）
-                </span>
-              </span>
+              <pre
+                v-if="fullObservation(verdictLog(entry)) && isOpen(verdictLog(entry).seq)"
+                class="ui-trace__code ui-trace__json"
+              >{{ fullObservation(verdictLog(entry)) }}</pre>
             </div>
-
-            <pre
-              v-if="fullObservation(log) && isOpen(log.seq)"
-              class="ui-trace__code ui-trace__json"
-            >{{ fullObservation(log) }}</pre>
           </li>
         </ul>
       </section>
@@ -553,6 +615,19 @@ function previewUrls(refValue: string): string[] {
     border-left: 3px solid var(--color-primary-500);
     padding-left: var(--space-sm);
   }
+}
+
+/* 判定挂在取证观察行内：左侧竖线与分组同色，表示它是这一行的结论而不是新步骤 */
+.ui-trace__child {
+  margin-top: var(--space-xs);
+  padding: var(--space-xs) 0 0 var(--space-sm);
+  border-left: 3px solid var(--color-primary-500);
+}
+
+.ui-trace__child-label {
+  color: var(--color-primary-600);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
 }
 
 .ui-trace__row {
