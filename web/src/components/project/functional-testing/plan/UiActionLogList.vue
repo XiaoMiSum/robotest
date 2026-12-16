@@ -30,23 +30,28 @@ interface TraceEntry {
   log: UiActionLog
   /** 紧紧跟在取证观察后的判定：作为观察的结论挂在同一行，避免时间线出现两条并列的「步骤」 */
   verdict: UiActionLog | null
+  /** 预置动作行前的分隔文案：同一用例卡内按阶段分隔，不再单独成组 */
+  separator: string | null
 }
 
-interface TraceGroup {
+interface TraceCase {
   key: string
   caseLabel: string
-  phaseLabel: string
-  precondition: boolean
-  failed: boolean
-  logs: UiActionLog[]
+  count: number
+  /** 该用例最后一条判定的原始取值：卡头徽标与背景着色都取它，重判后自然跟随最新判定 */
+  verdict: string | null
+  /** 判定优先，无判定时降级为「存在失败节点」，两者皆无则不着色 */
+  tone: string
   entries: TraceEntry[]
 }
 
-const PHASE_LABEL: Record<string, string> = {
-  precondition: '预置动作（直接执行）',
-  action: '执行与取证',
+/** 判定取值到卡片色调的映射：跳过在视觉上沿用弱化灰，与批次汇总色保持一致 */
+const TONE_BY_VERDICT: Record<string, string> = {
+  pass: 'pass',
+  fail: 'fail',
+  block: 'block',
+  skipped: 'skip',
 }
-const PHASE_RANK: Record<string, number> = { precondition: 0, action: 1 }
 
 /** 存量行 action_text 为空时按原语名给出动作标签，保证老数据也能读 */
 const ACTION_LABEL: Record<string, string> = {
@@ -78,18 +83,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /**
  * 动作、取证观察与判定属于同一次执行（`phase=action` 与 `phase=verify` 只是落库区分）：
- * 按用例只分「预置动作」与「执行与取证」两组，否则同一用例会出现两个同名分组。
+ * 同一用例只出一张卡片，预置动作改为卡内分隔行，避免同一用例被拆成多个同名分组。
  */
-function phaseKey(log: UiActionLog): string {
-  return log.phase === 'precondition' ? 'precondition' : 'action'
-}
-
-function phaseLabel(log: UiActionLog): string {
-  return PHASE_LABEL[phaseKey(log)] ?? log.phase ?? '阶段'
-}
-
-function rank(log: UiActionLog): number {
-  return PHASE_RANK[phaseKey(log)] ?? 2
+function caseKeyOf(log: UiActionLog): string {
+  return String(log.caseSort ?? 'batch')
 }
 
 function caseLabelOf(log: UiActionLog): string {
@@ -100,20 +97,26 @@ function caseLabelOf(log: UiActionLog): string {
 
 /**
  * 判定是取证观察的结论而非独立步骤：紧跟 `observe` 的 `verdict` 合并成一条，确保页面时间线与
- * 原型一致（一个「执行与取证」分组 + 缩进的判定子行）。没有前置观察的判定（人工改判追加）仍单独成行。
+ * 原型一致（卡内一条执行记录 + 缩进的判定子行）。没有前置观察的判定（人工改判追加）仍单独成行。
  */
 function buildEntries(logs: UiActionLog[]): TraceEntry[] {
   const ordered = [...logs].sort((left, right) => (left.seq ?? 0) - (right.seq ?? 0))
   const entries: TraceEntry[] = []
+  let preconditionMarked = false
   for (let index = 0; index < ordered.length; index++) {
     const log = ordered[index] as UiActionLog
     const next = ordered[index + 1]
+    let separator: string | null = null
+    if (log.phase === 'precondition' && !preconditionMarked) {
+      separator = '预置动作（直接执行）'
+      preconditionMarked = true
+    }
     if (log.kind === 'observe' && next?.kind === 'verdict') {
-      entries.push({ log, verdict: next })
+      entries.push({ log, verdict: next, separator })
       index++
       continue
     }
-    entries.push({ log, verdict: null })
+    entries.push({ log, verdict: null, separator })
   }
   return entries
 }
@@ -122,38 +125,60 @@ function verdictLog(entry: TraceEntry): UiActionLog {
   return entry.verdict ?? entry.log
 }
 
-const groups = computed<TraceGroup[]>(() => {
-  const buckets = new Map<string, TraceGroup>()
+function verdictValueOf(log: UiActionLog | null): string | null {
+  const value = log?.params?.verdict
+  return typeof value === 'string' ? value.toLowerCase() : null
+}
+
+const cases = computed<TraceCase[]>(() => {
+  const buckets = new Map<string, UiActionLog[]>()
   for (const log of props.logs) {
-    const key = `${log.caseSort ?? -1}|${phaseKey(log)}`
-    let group = buckets.get(key)
-    if (!group) {
-      group = {
-        key,
-        caseLabel: caseLabelOf(log),
-        phaseLabel: phaseLabel(log),
-        precondition: phaseKey(log) === 'precondition',
-        failed: false,
-        logs: [],
-        entries: [],
-      }
-      buckets.set(key, group)
-    }
-    if (log.kind === 'action_failed') group.failed = true
-    group.logs.push(log)
+    const key = caseKeyOf(log)
+    const bucket = buckets.get(key)
+    if (bucket) bucket.push(log)
+    else buckets.set(key, [log])
   }
-  return [...buckets.values()]
-    .sort((left, right) => {
-      const rankLeft = rank(left.logs[0] as UiActionLog)
-      const rankRight = rank(right.logs[0] as UiActionLog)
-      if (rankLeft !== rankRight) return rankLeft - rankRight
-      const sortLeft = left.logs[0]?.caseSort ?? -1
-      const sortRight = right.logs[0]?.caseSort ?? -1
-      return sortLeft - sortRight
+  return [...buckets.entries()]
+    .sort(([left], [right]) => {
+      const rank = (key: string): number => (key === 'batch' ? Number.MAX_SAFE_INTEGER : Number(key))
+      return rank(left) - rank(right)
     })
-    .map((group) => ({ ...group, entries: buildEntries(group.logs) }))
+    .map(([key, logs]) => {
+      const entries = buildEntries(logs)
+      const failed = logs.some((log) => log.kind === 'action_failed')
+      let verdict: string | null = null
+      for (const entry of entries) {
+        const log = verdictLog(entry)
+        if (log.kind !== 'verdict') continue
+        verdict = verdictValueOf(log) ?? verdict
+      }
+      const tone = verdict ? TONE_BY_VERDICT[verdict] ?? '' : failed ? 'failed' : ''
+      return {
+        key,
+        caseLabel: caseLabelOf(logs[0] as UiActionLog),
+        count: logs.length,
+        verdict,
+        tone,
+        entries,
+      }
+    })
 })
 
+/** 默认全部收起：轨迹条数多时先给用例清单，逐条展开按需查看 */
+const openCases = ref<Set<string>>(new Set())
+
+function isCaseOpen(key: string): boolean {
+  return openCases.value.has(key)
+}
+
+function toggleCase(key: string): void {
+  const next = new Set(openCases.value)
+  if (next.has(key)) next.delete(key)
+  else next.add(key)
+  openCases.value = next
+}
+
+/** 完整观察仍按行折叠：整页 JSON 默认不铺开，避免把卡片撑满 */
 const openSeqs = ref<Set<number>>(new Set())
 
 function isOpen(seq: number | null): boolean {
@@ -251,11 +276,14 @@ function verdictOf(log: UiActionLog): string {
   return typeof value === 'string' ? value.toLowerCase() : 'block'
 }
 
-function verdictTagType(log: UiActionLog): 'success' | 'danger' | 'info' {
-  const value = verdictOf(log)
+function verdictTagTypeOf(value: string | null): 'success' | 'danger' | 'info' {
   if (value === 'pass') return 'success'
   if (value === 'fail') return 'danger'
   return 'info'
+}
+
+function verdictTagType(log: UiActionLog): 'success' | 'danger' | 'info' {
+  return verdictTagTypeOf(verdictOf(log))
 }
 
 function verdictReason(log: UiActionLog): string {
@@ -363,37 +391,47 @@ function previewUrls(refValue: string): string[] {
 
     <div v-loading="loading" class="ui-trace__body">
       <el-empty
-        v-if="!loading && !error && groups.length === 0"
+        v-if="!loading && !error && cases.length === 0"
         description="尚未产生轨迹"
         :image-size="60"
       />
 
       <section
-        v-for="group in groups"
-        :key="group.key"
-        class="ui-trace__group"
-        :class="{ 'ui-trace__group--failed': group.failed }"
+        v-for="card in cases"
+        :key="card.key"
+        class="ui-trace__card"
+        :class="card.tone ? `ui-trace__card--${card.tone}` : ''"
       >
-        <header class="ui-trace__group-head">
-          <span class="ui-trace__case">{{ group.caseLabel }}</span>
-          <el-tag size="small" :type="group.precondition ? 'danger' : 'info'" effect="plain">
-            {{ group.phaseLabel }}
+        <header class="ui-trace__card-head">
+          <span class="ui-trace__case">{{ card.caseLabel }}</span>
+          <el-tag
+            v-if="card.verdict"
+            size="small"
+            :type="verdictTagTypeOf(card.verdict)"
+            effect="dark"
+          >
+            {{ verdictLabel(card.verdict) }}
           </el-tag>
-          <span v-if="group.failed" class="ui-trace__group-note">
-            预置失败即整批终止，不生成用例判定
+          <el-tag v-else size="small" type="info" effect="plain">未判定</el-tag>
+          <span class="ui-trace__meta">{{ card.count }} 条轨迹</span>
+          <span v-if="card.tone === 'failed'" class="ui-trace__group-note">
+            存在失败节点，未生成用例判定
           </span>
+          <el-button link size="small" class="ui-trace__toggle" @click="toggleCase(card.key)">
+            {{ isCaseOpen(card.key) ? '收起 ▴' : '展开 ▾' }}
+          </el-button>
         </header>
 
-        <ul class="ui-trace__list">
-          <li
-            v-for="entry in group.entries"
-            :key="entry.log.id"
-            class="ui-trace__item"
-            :class="{
-              'ui-trace__item--failed': entry.log.kind === 'action_failed',
-              'ui-trace__item--verdict': entry.log.kind === 'verdict' || entry.log.kind === 'observe',
-            }"
-          >
+        <ul v-if="isCaseOpen(card.key)" class="ui-trace__list">
+          <template v-for="entry in card.entries" :key="entry.log.id">
+            <li v-if="entry.separator" class="ui-trace__phase">{{ entry.separator }}</li>
+            <li
+              class="ui-trace__item"
+              :class="{
+                'ui-trace__item--failed': entry.log.kind === 'action_failed',
+                'ui-trace__item--verdict': entry.log.kind === 'verdict' || entry.log.kind === 'observe',
+              }"
+            >
             <template v-if="entry.log.kind !== 'verdict'">
               <div class="ui-trace__row">
                 <span class="ui-trace__seq">#{{ entry.log.seq ?? '-' }}</span>
@@ -533,6 +571,7 @@ function previewUrls(refValue: string): string[] {
               >{{ fullObservation(verdictLog(entry)) }}</pre>
             </div>
           </li>
+          </template>
         </ul>
       </section>
     </div>
@@ -570,20 +609,56 @@ function previewUrls(refValue: string): string[] {
   margin-bottom: var(--space-sm);
 }
 
-.ui-trace__group {
-  margin-bottom: var(--space-md);
+/* 用例卡片：背景按判定取左深右浅渐变；无判定时降级为「存在失败节点」，两者皆无不着色 */
+.ui-trace__card {
+  padding: var(--space-xs) var(--space-sm) var(--space-sm);
+  border-radius: var(--radius-md);
 
+  & + & {
+    margin-top: var(--space-sm);
+  }
+
+  &--pass {
+    background: linear-gradient(90deg, var(--color-success-light), transparent 60%);
+  }
+
+  &--fail,
   &--failed {
     background: linear-gradient(90deg, var(--color-danger-light), transparent 60%);
   }
+
+  &--block {
+    background: linear-gradient(90deg, var(--color-blocked-light), transparent 60%);
+  }
+
+  &--skip {
+    background: linear-gradient(90deg, var(--color-neutral-100), transparent 60%);
+  }
 }
 
-.ui-trace__group-head {
+.ui-trace__card-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-sm);
   margin-bottom: var(--space-xs);
+}
+
+.ui-trace__toggle {
+  margin-left: auto;
+}
+
+.ui-trace__meta {
+  color: var(--color-neutral-500);
+  font-size: var(--font-size-xs);
+}
+
+/* 预置动作是同一用例卡内的阶段分隔行，不再单独成组 */
+.ui-trace__phase {
+  padding: var(--space-xs) 0;
+  border-bottom: 1px solid var(--color-neutral-100);
+  color: var(--color-neutral-500);
+  font-size: var(--font-size-xs);
 }
 
 .ui-trace__case {

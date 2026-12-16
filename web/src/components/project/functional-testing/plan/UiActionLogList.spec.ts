@@ -57,6 +57,12 @@ function render(overrides: Record<string, unknown> = {}) {
   })
 }
 
+/** 默认全部收起是产品口径：断言行内细节前先展开要看的用例 */
+async function expandAll(wrapper: ReturnType<typeof render>) {
+  const buttons = wrapper.findAll('button').filter((item) => item.text() === '展开 ▾')
+  for (const button of buttons) await button.trigger('click')
+}
+
 describe('UiActionLogList', () => {
   it('无轨迹与加载失败分别显示空态和重试', () => {
     const empty = render()
@@ -70,7 +76,24 @@ describe('UiActionLogList', () => {
     failed.unmount()
   })
 
-  it('预置动作阶段置顶并标记分组失败', () => {
+  it('用例默认收起，展开后才渲染轨迹行', async () => {
+    const wrapper = render({
+      logs: [makeLog(1, { actionText: '点击「新建空间」按钮' })],
+      total: 1,
+    })
+
+    expect(wrapper.findAll('.ui-trace__card')).toHaveLength(1)
+    expect(wrapper.find('.ui-trace__card-head').text()).toContain('1 条轨迹')
+    expect(wrapper.find('.ui-trace__item').exists()).toBe(false)
+
+    await expandAll(wrapper)
+
+    expect(wrapper.find('.ui-trace__item').exists()).toBe(true)
+    expect(wrapper.text()).toContain('▶ 点击「新建空间」按钮')
+    wrapper.unmount()
+  })
+
+  it('同一用例一张卡：预置动作改为卡内分隔行并降级为失败色', async () => {
     const wrapper = render({
       logs: [
         makeLog(2, { caseSort: 1, phase: 'action' }),
@@ -79,19 +102,63 @@ describe('UiActionLogList', () => {
       total: 2,
     })
 
-    const groups = wrapper.findAll('.ui-trace__group')
-    expect(groups).toHaveLength(2)
-    expect(groups[0]?.text()).toContain('预置动作（直接执行）')
-    expect(groups[0]?.text()).toContain('预置失败即整批终止，不生成用例判定')
-    expect(groups[1]?.text()).toContain('用例 2')
+    const cards = wrapper.findAll('.ui-trace__card')
+    expect(cards).toHaveLength(2)
+    expect(cards[0]?.text()).toContain('用例 1')
+    expect(cards[0]?.text()).toContain('存在失败节点，未生成用例判定')
+    expect(cards[0]?.classes()).toContain('ui-trace__card--failed')
+    expect(cards[1]?.text()).toContain('用例 2')
+
+    await expandAll(wrapper)
+    expect(wrapper.findAll('.ui-trace__phase')).toHaveLength(1)
+    expect(wrapper.find('.ui-trace__phase').text()).toBe('预置动作（直接执行）')
+    expect(cards[0]?.findAll('.ui-trace__item')).toHaveLength(1)
     wrapper.unmount()
   })
 
-  it('未知原因码显示原始码并把引导文案放到 tooltip', () => {
+  it('卡片背景按用例最后一条判定取值着色，判定优先于失败节点', async () => {
+    const wrapper = render({
+      logs: [
+        makeLog(1, { kind: 'action_failed', reasonCode: 'timeout' }),
+        makeLog(2, { kind: 'verdict', phase: 'verify', params: { verdict: 'PASS' } }),
+        makeLog(3, { caseSort: 1, kind: 'verdict', phase: 'verify', params: { verdict: 'skipped' } }),
+        makeLog(4, { caseSort: 2, kind: 'verdict', phase: 'verify', params: { verdict: 'block' } }),
+      ],
+      total: 4,
+    })
+
+    const cards = wrapper.findAll('.ui-trace__card')
+    expect(cards[0]?.classes()).toContain('ui-trace__card--pass')
+    expect(cards[0]?.text()).toContain('通过')
+    expect(cards[0]?.text()).not.toContain('存在失败节点')
+    expect(cards[1]?.classes()).toContain('ui-trace__card--skip')
+    expect(cards[1]?.text()).toContain('跳过')
+    expect(cards[2]?.classes()).toContain('ui-trace__card--block')
+    expect(cards[2]?.text()).toContain('阻塞')
+    wrapper.unmount()
+  })
+
+  it('重判后取最后一条判定作为用例判定', () => {
+    const wrapper = render({
+      logs: [
+        makeLog(1, { kind: 'verdict', phase: 'verify', params: { verdict: 'fail' } }),
+        makeLog(2, { kind: 'verdict', phase: 'verify', params: { verdict: 'pass' } }),
+      ],
+      total: 2,
+    })
+
+    const card = wrapper.find('.ui-trace__card')
+    expect(card.classes()).toContain('ui-trace__card--pass')
+    expect(card.find('.ui-trace__card-head').text()).toContain('通过')
+    wrapper.unmount()
+  })
+
+  it('未知原因码显示原始码并把引导文案放到 tooltip', async () => {
     const wrapper = render({
       logs: [makeLog(1, { kind: 'action_failed', reasonCode: 'future_code' })],
       total: 1,
     })
+    await expandAll(wrapper)
 
     expect(wrapper.text()).toContain('future_code')
     expect(wrapper.text()).not.toContain('未知原因码，请升级客户端')
@@ -99,12 +166,13 @@ describe('UiActionLogList', () => {
     wrapper.unmount()
   })
 
-  it('evaluate 源码逐字展示在代码块', () => {
+  it('evaluate 源码逐字展示在代码块', async () => {
     const source = 'return document.querySelector("#submit-btn").disabled;'
     const wrapper = render({
       logs: [makeLog(1, { action: 'evaluate', params: { source } })],
       total: 1,
     })
+    await expandAll(wrapper)
 
     expect(wrapper.find('code').text()).toBe(source)
     wrapper.unmount()
@@ -118,6 +186,7 @@ describe('UiActionLogList', () => {
       screenshotRef: 'ai-ui/task/session/shot.png',
     })
     const wrapper = render({ logs: [verdict], total: 1, canRedecide: true })
+    await expandAll(wrapper)
     await flushPromises()
 
     expect(wrapper.text()).toContain('通过')
@@ -128,7 +197,7 @@ describe('UiActionLogList', () => {
     wrapper.unmount()
   })
 
-  it('同一用例的动作、取证观察与判定归入同一个「执行与取证」分组', () => {
+  it('同一用例的动作、取证观察与判定只在同一张卡里成行', async () => {
     const action = makeLog(7, { phase: 'action', actionText: '点击「确定」按钮' })
     const observed = makeLog(8, {
       kind: 'observe',
@@ -144,10 +213,11 @@ describe('UiActionLogList', () => {
       params: { verdict: 'pass', reason: 'necessary_evidence_met' },
     })
     const wrapper = render({ logs: [action, observed, verdict], total: 3, canRedecide: true })
+    await expandAll(wrapper)
 
-    // phase=action / phase=verify 只是落库区分，同一用例只应有一个「执行与取证」分组
-    expect(wrapper.findAll('.ui-trace__group')).toHaveLength(1)
-    expect(wrapper.text().match(/执行与取证/g)).toHaveLength(1)
+    // phase=action / phase=verify 只是落库区分，同一用例只应有一张卡
+    expect(wrapper.findAll('.ui-trace__card')).toHaveLength(1)
+    expect(wrapper.findAll('.ui-trace__card-head')).toHaveLength(1)
     // 判定不再是独立「步骤」：动作一行 + 取证观察行（判定作为其子行）
     expect(wrapper.findAll('.ui-trace__item')).toHaveLength(2)
     const child = wrapper.find('.ui-trace__child')
@@ -159,11 +229,12 @@ describe('UiActionLogList', () => {
     wrapper.unmount()
   })
 
-  it('没有前置观察的判定仍单独成行', () => {
+  it('没有前置观察的判定仍单独成行', async () => {
     const wrapper = render({
       logs: [makeLog(11, { kind: 'verdict', phase: 'verify', params: { verdict: 'block' } })],
       total: 1,
     })
+    await expandAll(wrapper)
 
     expect(wrapper.findAll('.ui-trace__item')).toHaveLength(1)
     expect(wrapper.find('.ui-trace__child').exists()).toBe(false)
@@ -186,24 +257,22 @@ describe('UiActionLogList', () => {
     wrapper.unmount()
   })
 
-  it('分组头展示用例标题，动作行直接展示自然语言描述', () => {
+  it('卡片头展示用例标题与轨迹条数', () => {
     const wrapper = render({
       logs: [
-        makeLog(1, {
-          caseSort: 0,
-          caseTitle: '新建工作空间',
-          actionText: '点击「新建空间」按钮',
-        }),
+        makeLog(1, { caseSort: 0, caseTitle: '新建工作空间' }),
+        makeLog(2, { caseSort: 0, caseTitle: '新建工作空间', actionText: '点击「确定」按钮' }),
       ],
-      total: 1,
+      total: 2,
     })
 
     expect(wrapper.find('.ui-trace__case').text()).toBe('用例 1 · 新建工作空间')
-    expect(wrapper.text()).toContain('▶ 点击「新建空间」按钮')
+    expect(wrapper.find('.ui-trace__card-head').text()).toContain('2 条轨迹')
+    expect(wrapper.find('.ui-trace__card-head').text()).toContain('未判定')
     wrapper.unmount()
   })
 
-  it('存量行按参数降级推导动作，机器摘要不展示', () => {
+  it('存量行按参数降级推导动作，机器摘要不展示', async () => {
     const wrapper = render({
       logs: [
         makeLog(1, {
@@ -214,6 +283,7 @@ describe('UiActionLogList', () => {
       ],
       total: 1,
     })
+    await expandAll(wrapper)
 
     expect(wrapper.text()).toContain('填写 · 请输入名称「测试工作空间」')
     expect(wrapper.text()).not.toContain('5d713168')
@@ -232,6 +302,7 @@ describe('UiActionLogList', () => {
       ],
       total: 1,
     })
+    await expandAll(wrapper)
 
     expect(wrapper.text()).toContain('失败观察：页面「我的空间」/workspaces')
     expect(wrapper.find('.ui-trace__json').exists()).toBe(false)
