@@ -7,7 +7,7 @@ import io.github.xiaomisum.robotest.model.entity.tcase.TestCaseNode;
 import io.github.xiaomisum.robotest.repository.requirement.RequirementMapper;
 import io.github.xiaomisum.robotest.repository.tcase.TestCaseDocumentMapper;
 import io.github.xiaomisum.robotest.repository.tcase.TestCaseNodeMapper;
-import io.github.xiaomisum.robotest.service.ai.vector.VectorIndexService;
+import io.github.xiaomisum.robotest.service.ai.vector.VectorIndexWriter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -69,7 +69,7 @@ class DocumentPersistenceHandlerTest {
     @Mock
     private TestCaseNodeMapper testCaseNodeMapper;
     @Mock
-    private VectorIndexService vectorIndexService;
+    private VectorIndexWriter vectorIndexWriter;
     @Mock
     private TestCaseDocumentMapper testCaseDocumentMapper;
     @Mock
@@ -177,7 +177,7 @@ class DocumentPersistenceHandlerTest {
 
         verify(testCaseNodeMapper).updateAttrsWithVersion(UPDATE_NODE_ID, 3, "登录用例", "case", "P0", 0,
                 true, List.of("登录", "限制"), false, null);
-        verify(vectorIndexService).upsertTestCase(DOC_ID, USER_ID);
+        verify(vectorIndexWriter).upsertTestCase(DOC_ID, USER_ID);
     }
 
     @Test

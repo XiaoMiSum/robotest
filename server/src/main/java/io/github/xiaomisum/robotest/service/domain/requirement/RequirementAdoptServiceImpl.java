@@ -11,7 +11,7 @@ import io.github.xiaomisum.robotest.repository.tcase.ProjectModuleMapper;
 import io.github.xiaomisum.robotest.service.ai.task.AdoptContext;
 import io.github.xiaomisum.robotest.service.ai.task.AdoptOutcome;
 import io.github.xiaomisum.robotest.service.ai.task.ResultMetaReader;
-import io.github.xiaomisum.robotest.service.ai.vector.VectorIndexService;
+import io.github.xiaomisum.robotest.service.ai.vector.VectorIndexWriter;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Component;
 import xyz.migoo.framework.common.exception.ServiceExceptionUtil;
@@ -52,9 +52,9 @@ public class RequirementAdoptServiceImpl implements RequirementAdoptService {
     private ProjectModuleMapper projectModuleMapper;
     @Resource
     private RequirementCodeAllocator codeAllocator;
-    /** 向量索引（WP-4.5）：采纳新增条目入索引（详设 4.4） */
+    /** 向量索引（WP-4.5）：采纳新增条目提交后入索引（详设 4.4） */
     @Resource
-    private VectorIndexService vectorIndexService;
+    private VectorIndexWriter vectorIndexWriter;
 
     @Override
     public AdoptOutcome adopt(AdoptContext context) {
@@ -66,7 +66,7 @@ public class RequirementAdoptServiceImpl implements RequirementAdoptService {
         if (!Constants.AiProposalAction.REJECTED.equals(context.action())) {
             createdId = createRequirement(context, record).getId();
             adoptedRef = Map.of("requirementId", createdId.toString());
-            vectorIndexService.upsertRequirement(createdId, context.operatorId());
+            vectorIndexWriter.upsertRequirement(createdId, context.operatorId());
         }
 
         Map<String, Object> merged = mergeAdoptResult(record, context, createdId);

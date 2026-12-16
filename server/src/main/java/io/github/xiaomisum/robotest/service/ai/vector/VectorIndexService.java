@@ -25,9 +25,10 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * 向量索引服务（详设 4.4）：写侧保存链路同步重嵌（用户裁决——故障上抛牵连保存），
+ * 向量索引服务（详设 4.4）：写侧入口由 {@link VectorIndexWriter} 在业务事务提交后以独立事务调用，
+ * 索引失败不影响已提交业务数据（滞后由 {@code vector_reindex} 重建补偿）；本类保留同步实现供写入器与重建策略复用。
  * 未配置 / 未启用 / 全量重建中一律静默跳过（4.5 降级口径：保存不因向量底座缺失而失败）。
- * 重嵌发生在落库之前，失败时索引与业务数据同步回滚，不留半套分块。
+ * 分块替换先删后插，在调用方事务内整笔生效，不留半套分块。
  */
 @Component
 public class VectorIndexService {
@@ -181,7 +182,7 @@ public class VectorIndexService {
 
     private void apply(AiEmbeddingConfig config, String type, UUID entityId, UUID projectId, UUID userId,
             String content) {
-        // 先向量化后落库：嵌入失败时业务保存随异常整体回滚，索引不产生半套分块
+        // 先向量化后落库：嵌入失败时索引不产生半套分块（由调用方事务整笔回滚）
         EmbedRows embedRows = embedRows(config, type, entityId, projectId, userId, content);
         replace(type, entityId, embedRows.rows());
     }

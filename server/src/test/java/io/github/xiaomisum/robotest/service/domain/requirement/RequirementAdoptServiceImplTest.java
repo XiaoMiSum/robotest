@@ -10,7 +10,7 @@ import io.github.xiaomisum.robotest.repository.tcase.ProjectModuleMapper;
 import io.github.xiaomisum.robotest.service.ai.task.AdoptContext;
 import io.github.xiaomisum.robotest.service.ai.task.AdoptFixtures;
 import io.github.xiaomisum.robotest.service.ai.task.AdoptOutcome;
-import io.github.xiaomisum.robotest.service.ai.vector.VectorIndexService;
+import io.github.xiaomisum.robotest.service.ai.vector.VectorIndexWriter;
 import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import xyz.migoo.framework.mybatis.core.LambdaUpdateWrapperX;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
@@ -71,7 +71,7 @@ class RequirementAdoptServiceImplTest {
     private static final UUID CREATED_ID = UUID.randomUUID();
 
     @Mock
-    private VectorIndexService vectorIndexService;
+    private VectorIndexWriter vectorIndexWriter;
     @Mock
     private RequirementSplitRecordMapper splitRecordMapper;
     @Mock

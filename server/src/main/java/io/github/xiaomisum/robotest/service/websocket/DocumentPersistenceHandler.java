@@ -13,7 +13,7 @@ import io.github.xiaomisum.robotest.model.entity.tcase.TestCaseNode;
 import io.github.xiaomisum.robotest.repository.requirement.RequirementMapper;
 import io.github.xiaomisum.robotest.repository.tcase.TestCaseDocumentMapper;
 import io.github.xiaomisum.robotest.repository.tcase.TestCaseNodeMapper;
-import io.github.xiaomisum.robotest.service.ai.vector.VectorIndexService;
+import io.github.xiaomisum.robotest.service.ai.vector.VectorIndexWriter;
 import jakarta.annotation.Resource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -58,14 +58,15 @@ public class DocumentPersistenceHandler {
     private RequirementMapper requirementMapper;
     @Resource
     private ProjectAccessGuard projectAccessGuard;
-    /** 向量索引（WP-4.5）：WS 内容类变更触发整文档重嵌（详设 4.4） */
+    /** 向量索引（WP-4.5）：WS 内容类变更提交后重嵌（详设 4.4） */
     @Resource
-    private VectorIndexService vectorIndexService;
+    private VectorIndexWriter vectorIndexWriter;
 
     @Async
     @Transactional(rollbackFor = Exception.class)
     public void persist(UUID docId, String message, WebSocketSession session) {
-        // 内容类变更待重嵌标记（详设 4.4）：重嵌放 try 外，失败上抛令本次持久化整体回滚；
+        // 内容类变更待重嵌标记（详设 4.4）：重嵌在事务提交后独立执行，失败只记日志，
+        // 不回滚已落库的节点帧（否则用例与需求关联会随向量底座故障一起丢失）；
         // 权限拒绝与解析失败走原有 catch 分支，标记未置位自然跳过
         boolean contentChanged = false;
         UUID operatorId = null;
@@ -114,7 +115,7 @@ public class DocumentPersistenceHandler {
         }
         if (contentChanged && operatorId != null) {
             // 增/改/删标题进索引正文（4.4）；移动与布局不动内容不重嵌
-            vectorIndexService.upsertTestCase(docId, operatorId);
+            vectorIndexWriter.upsertTestCase(docId, operatorId);
         }
     }
 

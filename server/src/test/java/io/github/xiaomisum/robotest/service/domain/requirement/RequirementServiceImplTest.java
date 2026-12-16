@@ -30,6 +30,7 @@ import io.github.xiaomisum.robotest.repository.workspace.ProjectMapper;
 import io.github.xiaomisum.robotest.repository.workspace.WorkspaceUserMapper;
 import io.github.xiaomisum.robotest.service.ai.task.AiTaskService;
 import io.github.xiaomisum.robotest.service.ai.vector.VectorIndexService;
+import io.github.xiaomisum.robotest.service.ai.vector.VectorIndexWriter;
 import io.github.xiaomisum.robotest.service.domain.file.FileResourceService;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -102,6 +103,8 @@ class RequirementServiceImplTest {
     private RequirementMapper requirementMapper;
     @Mock
     private VectorIndexService vectorIndexService;
+    @Mock
+    private VectorIndexWriter vectorIndexWriter;
     @Mock
     private RequirementChangeLogMapper changeLogMapper;
     @Mock

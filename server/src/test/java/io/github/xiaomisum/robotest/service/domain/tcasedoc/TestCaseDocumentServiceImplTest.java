@@ -5,6 +5,7 @@ import io.github.xiaomisum.robotest.framework.security.ProjectAccessGuard;
 import io.github.xiaomisum.robotest.model.dto.request.tcase.TestCaseDocumentUpdateReqDTO;
 import io.github.xiaomisum.robotest.model.entity.tcase.TestCaseDocument;
 import io.github.xiaomisum.robotest.repository.tcase.TestCaseDocumentMapper;
+import io.github.xiaomisum.robotest.service.ai.vector.VectorIndexWriter;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -34,6 +35,9 @@ class TestCaseDocumentServiceImplTest {
 
     @Mock
     private ProjectAccessGuard projectAccessGuard;
+
+    @Mock
+    private VectorIndexWriter vectorIndexWriter;
 
     @InjectMocks
     private TestCaseDocumentServiceImpl service;

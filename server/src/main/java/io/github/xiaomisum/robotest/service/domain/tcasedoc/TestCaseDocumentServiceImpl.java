@@ -14,6 +14,7 @@ import io.github.xiaomisum.robotest.repository.tcase.ProjectModuleMapper;
 import io.github.xiaomisum.robotest.repository.tcase.TestCaseDocumentMapper;
 import io.github.xiaomisum.robotest.repository.tcase.TestCaseNodeMapper;
 import io.github.xiaomisum.robotest.service.ai.vector.VectorIndexService;
+import io.github.xiaomisum.robotest.service.ai.vector.VectorIndexWriter;
 import io.github.xiaomisum.robotest.service.project.ProjectActivityService;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
@@ -40,7 +41,10 @@ public class TestCaseDocumentServiceImpl implements TestCaseDocumentService {
     private TestCaseDocumentConvertMapper testCaseDocumentConvertMapper;
     @Resource
     private ProjectActivityService projectActivityService;
-    /** 向量索引（WP-4.5）：用例文档增改删同步重嵌/移出（详设 4.4） */
+    /** 向量索引（WP-4.5）：用例文档增改提交后重嵌（详设 4.4） */
+    @Resource
+    private VectorIndexWriter vectorIndexWriter;
+    /** 向量索引（WP-4.5）：删除移出索引（详设 4.4） */
     @Resource
     private VectorIndexService vectorIndexService;
 
@@ -98,7 +102,7 @@ public class TestCaseDocumentServiceImpl implements TestCaseDocumentService {
         testCaseNodeMapper.insert(rootNode);
         projectActivityService.record(projectId, userId, "TEST_CASE_DOCUMENT", document.getId(),
                 document.getName(), "CASE_CREATED", "创建用例「" + document.getName() + "」");
-        vectorIndexService.upsertTestCase(document.getId(), userId);
+        vectorIndexWriter.upsertTestCase(document.getId(), userId);
 
         return testCaseDocumentConvertMapper.toRespDTO(document);
     }
@@ -144,7 +148,7 @@ public class TestCaseDocumentServiceImpl implements TestCaseDocumentService {
         }
         if (reqDTO.getName() != null) {
             // 详设 4.4：题名是索引正文，仅名称变更重嵌；移动与布局不动内容
-            vectorIndexService.upsertTestCase(documentId, userId);
+            vectorIndexWriter.upsertTestCase(documentId, userId);
         }
         return testCaseDocumentConvertMapper.toRespDTO(document);
     }

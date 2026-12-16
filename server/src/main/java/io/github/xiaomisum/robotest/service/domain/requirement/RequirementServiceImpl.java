@@ -32,6 +32,7 @@ import io.github.xiaomisum.robotest.repository.workspace.ProjectMapper;
 import io.github.xiaomisum.robotest.repository.workspace.WorkspaceUserMapper;
 import io.github.xiaomisum.robotest.service.ai.task.AiTaskService;
 import io.github.xiaomisum.robotest.service.ai.vector.VectorIndexService;
+import io.github.xiaomisum.robotest.service.ai.vector.VectorIndexWriter;
 import io.github.xiaomisum.robotest.service.domain.file.FilePurpose;
 import io.github.xiaomisum.robotest.service.domain.file.FileResourceService;
 import jakarta.annotation.Resource;
@@ -88,7 +89,10 @@ public class RequirementServiceImpl implements RequirementService {
     private RequirementCodeAllocator codeAllocator;
     @Resource
     private AiTaskService aiTaskService;
-    /** 向量索引（WP-4.5）：写侧同步重嵌入口，门禁未就绪时内部静默跳过（详设 4.4） */
+    /** 向量索引（WP-4.5）：写侧提交后重嵌入口，门禁未就绪时内部静默跳过（详设 4.4） */
+    @Resource
+    private VectorIndexWriter vectorIndexWriter;
+    /** 向量索引（WP-4.5）：归档移出索引（详设 4.4） */
     @Resource
     private VectorIndexService vectorIndexService;
     /** 文件底座（WP-2.0）：导入源文件落盘与详情来源附件回看 */
@@ -161,7 +165,7 @@ public class RequirementServiceImpl implements RequirementService {
         item.setStatus(Constants.RequirementStatus.DRAFT);
         item.setSource("manual");
         codeAllocator.insertWithCodeAllocation(projectId, item);
-        vectorIndexService.upsertRequirement(item.getId(), userId);
+        vectorIndexWriter.upsertRequirement(item.getId(), userId);
         return buildDetail(item);
     }
 
@@ -237,8 +241,8 @@ public class RequirementServiceImpl implements RequirementService {
                     versionChanged, versionCleared, priorityChanged, priorityCleared, ownerChanged, tagsChanged);
         }
         if (titleChanged || descriptionChanged) {
-            // 详设 4.4：仅正文（题/描述）进入索引，其余字段变更不重嵌；失败上抛牵连保存回滚
-            vectorIndexService.upsertRequirement(id, userId);
+            // 详设 4.4：仅正文（题/描述）进入索引，其余字段变更不重嵌；重嵌提交后执行，失败不阻断保存
+            vectorIndexWriter.upsertRequirement(id, userId);
         }
         return buildDetail(requirementMapper.selectById(id));
     }
@@ -298,7 +302,7 @@ public class RequirementServiceImpl implements RequirementService {
         requirementMapper.updateById(update);
         writeStatusChangeLog(item, Constants.RequirementStatus.DRAFT, userId);
         // 详设 4.4：取消归档回草稿重新入索引
-        vectorIndexService.upsertRequirement(id, userId);
+        vectorIndexWriter.upsertRequirement(id, userId);
         return buildDetail(requirementMapper.selectById(id));
     }
 
