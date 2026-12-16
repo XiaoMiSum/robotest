@@ -18,6 +18,8 @@ const {
   submitError,
   formDisabled,
   runnerHint,
+  runnerBlocked,
+  environmentHint,
   correctableFields,
   canSubmit,
   modelId,
@@ -150,6 +152,9 @@ defineExpose({ open })
                 :value="environment.id"
               />
             </el-select>
+            <span v-if="environmentHint" class="ai-exec-dialog__hint">
+              {{ environmentHint }}
+            </span>
           </el-form-item>
 
           <el-form-item label="步级动作上限">
@@ -200,7 +205,10 @@ defineExpose({ open })
           </el-form-item>
 
           <el-form-item v-if="runnerHint" label="执行端">
-            <span class="ai-exec-dialog__hint">{{ runnerHint }}</span>
+            <span
+              class="ai-exec-dialog__hint"
+              :class="{ 'ai-exec-dialog__hint--blocked': runnerBlocked }"
+            >{{ runnerHint }}</span>
           </el-form-item>
 
           <el-form-item label="说明">
@@ -252,6 +260,10 @@ defineExpose({ open })
 .ai-exec-dialog__hint {
   color: var(--color-neutral-500);
   font-size: var(--font-size-sm);
+}
+
+.ai-exec-dialog__hint--blocked {
+  color: var(--color-danger);
 }
 
 .ai-exec-dialog__limit-input {

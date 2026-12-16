@@ -85,7 +85,9 @@ describe('useAiExecutionLaunch', () => {
     expect(launch.environmentId.value).toBe('env-1')
     expect(launch.scope.value).toBe('all')
     expect(launch.stepActionLimit.value).toBe('50')
-    expect(launch.runnerHint.value).toBe('将由共享执行端执行')
+    expect(launch.runnerHint.value).toBe('将由公共执行端执行')
+    expect(launch.runnerBlocked.value).toBe(false)
+    expect(launch.environmentHint.value).toBe('')
     expect(launch.canSubmit.value).toBe(true)
   })
 
@@ -116,6 +118,61 @@ describe('useAiExecutionLaunch', () => {
 
     expect(launch.correctableFields.value.has('runner')).toBe(true)
     expect(launch.correctableFields.value.has('cases')).toBe(false)
+  })
+
+  // 无在线执行端时 preferred 为空，提示行不能因此整行消失（交互 07 §2.3）
+  it('执行端阻断给出红字原因，环境为空时就地提示', async () => {
+    mocks.fetchAiExecPrecheck.mockResolvedValueOnce(makePrecheck({
+      runnable: false,
+      blockReason: 'no_runner',
+      blockType: 'correctable',
+      correctableActions: ['start_runner'],
+      runner: { available: false, busy: false, preferred: null, count: 0, capacity: 0, busyCount: 0 },
+      // 服务端装载顺序修正前的兼容场景：列表为空也要提示，而不是静默空下拉
+      environments: [],
+      boundEnvironmentId: null,
+      boundEnvironmentName: null,
+    }))
+    const noRunner = create()
+    await noRunner.open()
+    expect(noRunner.runnerHint.value).toBe('公共与本机执行端均未在线')
+    expect(noRunner.runnerBlocked.value).toBe(true)
+    expect(noRunner.environmentHint.value).toBe('请先创建执行环境并配置入口 URL')
+
+    mocks.fetchAiExecPrecheck.mockResolvedValueOnce(makePrecheck({
+      runnable: false,
+      blockReason: 'runner_busy',
+      blockType: 'correctable',
+      correctableActions: ['wait_runner'],
+      runner: { available: false, busy: true, preferred: null, count: 0, capacity: 0, busyCount: 1 },
+    }))
+    const busy = create()
+    await busy.open()
+    expect(busy.runnerHint.value).toBe('执行端忙，请稍后重试')
+    expect(busy.runnerBlocked.value).toBe(true)
+    expect(busy.environmentHint.value).toBe('')
+  })
+
+  // 服务端已在可修正阻断下回填列表：模型 / 环境 / 用例仍可回显，只有提交被拦
+  it('no_runner 下仍回显模型、环境与用例，仅不可提交', async () => {
+    mocks.fetchAiExecPrecheck.mockResolvedValue(makePrecheck({
+      runnable: false,
+      blockReason: 'no_runner',
+      blockType: 'correctable',
+      correctableActions: ['start_runner'],
+      runner: { available: false, busy: false, preferred: null, count: 0, capacity: 0, busyCount: 0 },
+    }))
+    const launch = create()
+
+    await launch.open()
+
+    expect(launch.models.value).toHaveLength(2)
+    expect(launch.environments.value).toHaveLength(2)
+    expect(launch.cases.value).toHaveLength(3)
+    expect(launch.modelId.value).toBe('m1')
+    expect(launch.environmentId.value).toBe('env-1')
+    expect(launch.formDisabled.value).toBe(false)
+    expect(launch.canSubmit.value).toBe(false)
   })
 
   it('纯文本模型可选中并正常提交', async () => {

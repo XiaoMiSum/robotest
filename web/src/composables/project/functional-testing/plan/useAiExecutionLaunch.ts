@@ -67,11 +67,25 @@ export function useAiExecutionLaunch(options: UseAiExecutionLaunchOptions) {
   const runningTaskId = computed(() => precheck.value?.progress?.runningTaskId ?? null)
 
   const runnerHint = computed(() => {
+    // 执行端自身的阻断优先于模式文案，否则无在线实例时整行提示为空（交互 07 §2.3）
+    if (precheck.value?.blockReason === 'no_runner') return '公共与本机执行端均未在线'
+    if (precheck.value?.blockReason === 'runner_busy') return '执行端忙，请稍后重试'
     const preferred = precheck.value?.runner?.preferred
-    if (preferred === 'cli') return '将由共享执行端执行'
+    if (preferred === 'cli') return '将由公共执行端执行'
     if (preferred === 'desktop-hosted') return '将在本机执行（桌面版）'
     return ''
   })
+
+  /** 只有执行端阻断把提示行转红；环境等其它阻断就地提示在各自行 */
+  const runnerBlocked = computed(
+    () =>
+      precheck.value?.blockReason === 'no_runner' || precheck.value?.blockReason === 'runner_busy',
+  )
+
+  /** 环境列表为空时就地提示，不渲染独立阻断条（交互 07 §2.3） */
+  const environmentHint = computed(() =>
+    environments.value.length === 0 ? '请先创建执行环境并配置入口 URL' : '',
+  )
 
   /** 按服务端 correctableActions 定位需高亮的控件，不根据 reason 文案猜测 */
   const correctableFields = computed<Set<CorrectableField>>(() => {
@@ -223,6 +237,8 @@ export function useAiExecutionLaunch(options: UseAiExecutionLaunchOptions) {
     formDisabled,
     runningTaskId,
     runnerHint,
+    runnerBlocked,
+    environmentHint,
     correctableFields,
     canSubmit,
     modelId,
