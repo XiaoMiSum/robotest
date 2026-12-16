@@ -6628,56 +6628,6 @@
         }
       }
     },
-    "/api/ai/tasks/{taskId}/verdict-reviews/{recordId}": {
-      "post": {
-        "tags": [
-          "AI 任务"
-        ],
-        "operationId": "submitVerdictReview",
-        "parameters": [
-          {
-            "name": "taskId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "recordId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AiVerdictReviewSubmitReqDTO"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "*/*": {
-                "schema": {
-                  "$ref": "#/components/schemas/ResultAiVerdictReviewRespDTO"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/ai/tasks/{taskId}/proposals/confirm": {
       "post": {
         "tags": [
@@ -9594,46 +9544,6 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ResultAiTaskRespDTO"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/ai/tasks/{taskId}/verdict-reviews": {
-      "get": {
-        "tags": [
-          "AI 任务"
-        ],
-        "operationId": "getVerdictReviews",
-        "parameters": [
-          {
-            "name": "taskId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "executionId",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "*/*": {
-                "schema": {
-                  "$ref": "#/components/schemas/ResultAiVerdictReviewListRespDTO"
                 }
               }
             }
@@ -15793,86 +15703,6 @@
           }
         }
       },
-      "AiVerdictReviewSubmitReqDTO": {
-        "type": "object",
-        "properties": {
-          "result": {
-            "type": "string",
-            "minLength": 1,
-            "pattern": "consistent|inconsistent"
-          },
-          "note": {
-            "type": "string",
-            "maxLength": 1000,
-            "minLength": 0
-          }
-        },
-        "required": [
-          "result"
-        ]
-      },
-      "AiVerdictReviewRespDTO": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "recordId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "snapshotNodeId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "caseSort": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "caseTitle": {
-            "type": "string"
-          },
-          "aiResult": {
-            "type": "string"
-          },
-          "aiNote": {
-            "type": "string"
-          },
-          "screenshotRef": {
-            "type": "string"
-          },
-          "reviewResult": {
-            "type": "string"
-          },
-          "reviewNote": {
-            "type": "string"
-          },
-          "reviewerId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "reviewedAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        }
-      },
-      "ResultAiVerdictReviewRespDTO": {
-        "type": "object",
-        "properties": {
-          "code": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "data": {
-            "$ref": "#/components/schemas/AiVerdictReviewRespDTO"
-          },
-          "msg": {
-            "type": "string"
-          }
-        }
-      },
       "AiTaskConfirmReqDTO": {
         "type": "object",
         "properties": {
@@ -20968,44 +20798,6 @@
           },
           "data": {
             "$ref": "#/components/schemas/PageResultAiTaskRespDTO"
-          },
-          "msg": {
-            "type": "string"
-          }
-        }
-      },
-      "AiVerdictReviewListRespDTO": {
-        "type": "object",
-        "properties": {
-          "list": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AiVerdictReviewRespDTO"
-            }
-          },
-          "total": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "requiredCount": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "reviewedCount": {
-            "type": "integer",
-            "format": "int64"
-          }
-        }
-      },
-      "ResultAiVerdictReviewListRespDTO": {
-        "type": "object",
-        "properties": {
-          "code": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "data": {
-            "$ref": "#/components/schemas/AiVerdictReviewListRespDTO"
           },
           "msg": {
             "type": "string"
