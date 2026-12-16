@@ -35,17 +35,17 @@ class AiExecPrecheckSpringDocTest {
         List<String> properties = List.copyOf(schema.getProperties().keySet());
         assertTrue(properties.containsAll(List.of("runnable", "blockReason", "blockType",
                 "correctableActions", "snapshotRevision", "scopes", "models", "environments",
-                "boundEnvironmentId", "boundEnvironmentName", "legacyEnvironmentText",
+                "boundEnvironmentId", "boundEnvironmentName",
                 "totalAssociated", "candidateCount", "cases", "params", "runner", "progress")));
         assertEquals("UI 执行发起预检结果", schema.getDescription());
 
         Schema<?> reason = (Schema<?>) schema.getProperties().get("blockReason");
         assertNotNull(reason);
         assertTrue(reason.getEnum().containsAll(List.of("ai_disabled", "plan_not_allowed",
-                "ui_execution_unavailable", "duplicate_running", "no_runner", "runner_busy",
+                "duplicate_running", "no_runner", "runner_busy",
                 "environment_required", "no_plan_cases")));
         assertFalse(reason.getEnum().contains("image_capability_required"));
-        assertTrue(reason.getDescription().contains("ui_execution_unavailable"));
+        assertTrue(reason.getDescription().contains("no_runner"));
 
         Schema<?> type = (Schema<?>) schema.getProperties().get("blockType");
         assertNotNull(type);
@@ -67,6 +67,6 @@ class AiExecPrecheckSpringDocTest {
         io.swagger.v3.oas.annotations.Operation operation =
                 method.getAnnotation(io.swagger.v3.oas.annotations.Operation.class);
         assertNotNull(operation);
-        assertTrue(operation.description().contains("ui_execution_unavailable"));
+        assertFalse(operation.description().contains("ui_execution_unavailable"));
     }
 }

@@ -22,7 +22,6 @@ import io.github.xiaomisum.robotest.service.ai.task.core.TaskExecutionDispatcher
 import io.github.xiaomisum.robotest.service.ai.task.type.TaskTypeAdapter;
 import io.github.xiaomisum.robotest.service.ai.task.type.TaskTypeAdapterRegistry;
 import io.github.xiaomisum.robotest.service.ai.ui.PlanSnapshotLock;
-import io.github.xiaomisum.robotest.service.ai.ui.UiExecutionAvailability;
 import io.github.xiaomisum.robotest.service.ai.ui.UiExecutionInput;
 import io.github.xiaomisum.robotest.service.ai.ui.UiExecutionSupport;
 import io.github.xiaomisum.robotest.service.domain.plan.TestPlanService;
@@ -89,12 +88,9 @@ class AiTaskServiceImplUiExecutionTest {
     @InjectMocks private AiTaskServiceImpl service;
 
     private LoginUser loginUser;
-    private UiExecutionAvailability availability;
 
     @BeforeEach
     void setUp() {
-        availability = new UiExecutionAvailability();
-        ReflectionTestUtils.setField(service, "uiExecutionAvailability", availability);
         loginUser = new LoginUser();
         loginUser.setId(USER_ID);
         loginUser.setActiveProjectId(PROJECT_ID);
@@ -105,28 +101,8 @@ class AiTaskServiceImplUiExecutionTest {
     }
 
     @Test
-    void configEnabled_withoutConsumer_neverCreatesTaskOrClaimsLease() {
-        // 只模拟运维打开总开关；消费者就绪未打开，配置不得放行也不代表集成
-        ReflectionTestUtils.setField(availability, "enabledByConfig", true);
-        ServiceException error = assertThrows(ServiceException.class, () -> submit());
-
-        assertEquals(ErrorCodeConstants.RUNNER_NOT_AVAILABLE.code(), error.getCode());
-        verifyNoInteractions(taskMapper, runnerInstanceService, planSnapshotLock, executionMapper,
-                executionDispatcher, uiExecutionSupport, budgetGuard);
-    }
-
-    @Test
-    void configDisabled_failsClosed_withoutDbWriteOrLease() {
-        ReflectionTestUtils.setField(availability, "enabledByConfig", false);
-
-        ServiceException error = assertThrows(ServiceException.class, () -> submit());
-
-        assertEquals(ErrorCodeConstants.RUNNER_NOT_AVAILABLE.code(), error.getCode());
-        verifyNoInteractions(taskMapper, runnerInstanceService, executionDispatcher);
-    }
-
-    @Test
     void submitInternal_rejectsUiExecution_noOrphanBatch() {
+        // UI 批次只能走专用 submitUiExecution；内部通用入口不得创建孤儿批次
         ServiceException error = assertThrows(ServiceException.class,
                 () -> service.submitInternal(Constants.AiTaskType.UI_EXECUTION,
                         request().getInput(), USER_ID, PROJECT_ID, WORKSPACE_ID));
@@ -156,9 +132,6 @@ class AiTaskServiceImplUiExecutionTest {
 
         TransactionSynchronizationManager.initSynchronization();
         try {
-            // 提交入口仍受批次执行能力开关约束（环境重构后该判定已移除，届时一并清理本段）
-            ReflectionTestUtils.setField(availability, "enabledByConfig", true);
-            ReflectionTestUtils.setField(availability, "batchConsumerReady", true);
             service.submit(request(), PROJECT_ID, WORKSPACE_ID, USER_ID, loginUser);
         } finally {
             TransactionSynchronizationManager.clearSynchronization();

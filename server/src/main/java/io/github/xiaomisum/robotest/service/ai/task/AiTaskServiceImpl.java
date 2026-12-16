@@ -48,7 +48,6 @@ import io.github.xiaomisum.robotest.service.ai.task.core.TraceRecorder;
 import io.github.xiaomisum.robotest.service.ai.task.type.TaskTypeAdapter;
 import io.github.xiaomisum.robotest.service.ai.task.type.TaskTypeAdapterRegistry;
 import io.github.xiaomisum.robotest.service.ai.ui.PlanSnapshotLock;
-import io.github.xiaomisum.robotest.service.ai.ui.UiExecutionAvailability;
 import io.github.xiaomisum.robotest.service.ai.ui.UiExecutionSessionStarter;
 import io.github.xiaomisum.robotest.service.ai.ui.UiExecutionSupport;
 import io.github.xiaomisum.robotest.service.domain.file.S3StorageService;
@@ -163,8 +162,6 @@ public class AiTaskServiceImpl implements AiTaskService {
     @Resource
     private AiRunnerInstanceMapper runnerInstanceMapper;
     @Resource
-    private UiExecutionAvailability uiExecutionAvailability;
-    @Resource
     private UiExecutionSessionStarter uiExecutionSessionStarter;
     @Resource
     private RunnerBatchSessions runnerBatchSessions;
@@ -205,11 +202,7 @@ public class AiTaskServiceImpl implements AiTaskService {
             throw ServiceExceptionUtil.get(ErrorCodeConstants.CONTEXT_HEADER_MISSING);
         }
         projectAccessGuard.requireProjectMember(projectId, workspaceId, userId);
-        // 与预检共用批次执行能力判定：消费者未就绪时配置打开也不得建任务或占租约；
-        // 就绪后由事务 afterCommit 启动批次主循环。
-        if (!uiExecutionAvailability.available()) {
-            throw ServiceExceptionUtil.get(ErrorCodeConstants.RUNNER_NOT_AVAILABLE);
-        }
+        // 批次消费者已接线（Runner v2 + 主循环）；预检与提交不再做额外能力开关拦截。
         UiExecutionSupport.Validated validated = uiExecutionSupport.validate(rawInput, projectId);
         UUID planId = validated.plan().getId();
         if (taskMapper.findRunningUiByPlanId(projectId, planId) != null) {

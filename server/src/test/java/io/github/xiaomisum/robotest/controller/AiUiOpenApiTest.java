@@ -64,7 +64,7 @@ class AiUiOpenApiTest {
                 .andExpect(jsonPath("$.components.schemas.FileAccessUrlRespDTO.properties.url").exists())
                 .andExpect(jsonPath("$.components.schemas.AiActionLogRespDTO.properties.observationDigest").exists())
                 .andExpect(jsonPath("$.components.schemas.AiExecPrecheckRespDTO.properties.blockReason.enum",
-                        hasItems("ui_execution_unavailable", "no_runner")))
+                        hasItems("no_runner", "duplicate_running")))
                 .andExpect(jsonPath("$.paths['/api/ai/runner-instances/mine'].get.responses['200']").exists())
                 .andExpect(jsonPath("$.paths['/api/ai/runner/screenshots']").doesNotExist())
                 .andReturn().getResponse();

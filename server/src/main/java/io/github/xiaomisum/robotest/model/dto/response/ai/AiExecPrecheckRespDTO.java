@@ -16,8 +16,8 @@ public class AiExecPrecheckRespDTO {
     @Schema(description = "当前是否可发起；false 时按 blockType 区分硬阻断与可修正阻断")
     private boolean runnable;
 
-    @Schema(description = "阻断原因码：ai_disabled / plan_not_allowed / ui_execution_unavailable / duplicate_running / no_runner / runner_busy / environment_required / no_plan_cases",
-            allowableValues = {"ai_disabled", "plan_not_allowed", "ui_execution_unavailable", "duplicate_running",
+    @Schema(description = "阻断原因码：ai_disabled / plan_not_allowed / duplicate_running / no_runner / runner_busy / environment_required / no_plan_cases",
+            allowableValues = {"ai_disabled", "plan_not_allowed", "duplicate_running",
                     "no_runner", "runner_busy", "environment_required", "no_plan_cases"})
     private String blockReason;
 

@@ -93,7 +93,7 @@ describe('useAiExecutionLaunch', () => {
   it('硬阻断不可提交且禁用表单', async () => {
     mocks.fetchAiExecPrecheck.mockResolvedValue(makePrecheck({
       runnable: false,
-      blockReason: 'ui_execution_unavailable',
+      blockReason: 'plan_not_allowed',
       blockType: 'hard',
     }))
     const launch = create()
