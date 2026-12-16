@@ -99,7 +99,7 @@ describe('本地固定契约页浏览器用例', () => {
       execParams: { actionTimeout: 10_000, allowEvaluate: true, readOnly: false },
       budgetSeq: 0,
     };
-    const executor = new BrowserActionExecutor(browser);
+    const executor = fastExecutor(browser);
     await executor.begin(config);
     try {
       const navigated = await executor.execute('navigate', { url: fixture.url }, config);
@@ -137,7 +137,7 @@ describe('本地固定契约页浏览器用例', () => {
   it('定位即等待：导航后晚出现的元素仍可命中', async () => {
     if (fixture === undefined || browser === undefined) throw new Error('fixture 未就绪');
     const config = browserConfig(3_000);
-    const executor = new BrowserActionExecutor(browser);
+    const executor = fastExecutor(browser);
     await executor.begin(config);
     try {
       const navigated = await executor.execute('navigate', { url: fixture.url }, config);
@@ -169,7 +169,7 @@ describe('本地固定契约页浏览器用例', () => {
   it('定位等待窗口耗尽仍零命中时回 not_found', async () => {
     if (fixture === undefined || browser === undefined) throw new Error('fixture 未就绪');
     const config = browserConfig(400);
-    const executor = new BrowserActionExecutor(browser);
+    const executor = fastExecutor(browser);
     await executor.begin(config);
     try {
       const navigated = await executor.execute('navigate', { url: fixture.url }, config);
@@ -191,7 +191,7 @@ describe('本地固定契约页浏览器用例', () => {
   it('press 缺省作用于当前焦点', async () => {
     if (fixture === undefined || browser === undefined) throw new Error('fixture 未就绪');
     const config = browserConfig(3_000);
-    const executor = new BrowserActionExecutor(browser);
+    const executor = fastExecutor(browser);
     await executor.begin(config);
     try {
       const navigated = await executor.execute('navigate', { url: fixture.url }, config);
@@ -216,7 +216,7 @@ describe('本地固定契约页浏览器用例', () => {
   it('find_text 接受 anchor 并等待文本出现', async () => {
     if (fixture === undefined || browser === undefined) throw new Error('fixture 未就绪');
     const config = browserConfig(3_000);
-    const executor = new BrowserActionExecutor(browser);
+    const executor = fastExecutor(browser);
     await executor.begin(config);
     try {
       const navigated = await executor.execute('navigate', { url: fixture.url }, config);
@@ -243,7 +243,7 @@ describe('本地固定契约页浏览器用例', () => {
   it('语义摘要只取可见弹窗：关闭后残留在 DOM 的弹窗不再上报', async () => {
     if (fixture === undefined || browser === undefined) throw new Error('fixture 未就绪');
     const config = browserConfig(1_000);
-    const executor = new BrowserActionExecutor(browser);
+    const executor = fastExecutor(browser);
     await executor.begin(config);
     try {
       const navigated = await executor.execute('navigate', { url: fixture.url }, config);
@@ -277,7 +277,7 @@ describe('本地固定契约页浏览器用例', () => {
 
   it('文本定位忽略隐藏残留按钮：回 not_found 而不是点击超时', async () => {    if (fixture === undefined || browser === undefined) throw new Error('fixture 未就绪');
     const config = browserConfig(400);
-    const executor = new BrowserActionExecutor(browser);
+    const executor = fastExecutor(browser);
     await executor.begin(config);
     try {
       const navigated = await executor.execute('navigate', { url: fixture.url }, config);
@@ -304,7 +304,7 @@ describe('本地固定契约页浏览器用例', () => {
   it('元素文本只取自身文本节点，不带子孙聚合', async () => {
     if (fixture === undefined || browser === undefined) throw new Error('fixture 未就绪');
     const config = browserConfig(1_000);
-    const executor = new BrowserActionExecutor(browser);
+    const executor = fastExecutor(browser);
     await executor.begin(config);
     try {
       const navigated = await executor.execute('navigate', { url: fixture.url }, config);
@@ -335,7 +335,7 @@ describe('本地固定契约页浏览器用例', () => {
   it('动作回执等界面稳定：异步关闭的弹窗不会以「仍打开」回传', async () => {
     if (fixture === undefined || browser === undefined) throw new Error('fixture 未就绪');
     const config = browserConfig(3_000);
-    const executor = new BrowserActionExecutor(browser);
+    const executor = fastExecutor(browser);
     await executor.begin(config);
     try {
       const navigated = await executor.execute('navigate', { url: fixture.url }, config);
@@ -371,7 +371,44 @@ describe('本地固定契约页浏览器用例', () => {
       await executor.end();
     }
   });
+
+  it('动作原语执行前先按操作节奏等待，再触碰页面', async () => {
+    if (fixture === undefined || browser === undefined) throw new Error('fixture 未就绪');
+    const config = browserConfig(3_000);
+    const executor = new BrowserActionExecutor(browser, { actionDelayMs: () => 800 });
+    await executor.begin(config);
+    try {
+      const navigated = await executor.execute('navigate', { url: fixture.url }, config);
+      assert.equal(navigated.ok, true);
+      const page = browser.contexts().at(-1)?.pages()[0];
+      assert.ok(page !== undefined);
+      await page.evaluate(() => {
+        const marker = globalThis as typeof globalThis & { __clickedAt?: number };
+        marker.__clickedAt = 0;
+        document.querySelector('[data-testid="login-submit"]')
+          ?.addEventListener('click', () => { marker.__clickedAt = Date.now(); });
+      });
+
+      const started = Date.now();
+      const clicked = await executor.execute('click', {
+        refHint: { selector: '[data-testid="login-submit"]' },
+      }, config);
+      assert.equal(clicked.ok, true);
+
+      const clickedAt = await page.evaluate(() =>
+        (globalThis as typeof globalThis & { __clickedAt?: number }).__clickedAt ?? 0);
+      // 点击早于节奏时长即说明等待排在了交互之后或根本没生效
+      assert.ok(clickedAt - started >= 800, `点击早于节奏等待：${String(clickedAt - started)}ms`);
+    } finally {
+      await executor.end();
+    }
+  });
 });
+
+/** 语义用例不关心真实节奏耗时，注入 0 免得每步多等 0.5–1s。 */
+function fastExecutor(browser: Browser): BrowserActionExecutor {
+  return new BrowserActionExecutor(browser, { actionDelayMs: () => 0 });
+}
 
 function browserConfig(actionTimeout: number): ResolvedSessionStart {
   return {

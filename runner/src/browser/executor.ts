@@ -5,6 +5,7 @@ import type { Observation } from '../protocol/observation.js';
 import type { ReasonCode } from '../protocol/reason-code.js';
 import { buildObservation, type DomSnapshot, type DomSnapshotElement } from '../observe/observation.js';
 import type { ActionExecutor, ExecutionOutcome, ObservationCapture } from '../session/executor.js';
+import { randomActionDelay, type ActionDelayMs } from './pacing.js';
 
 const REF_ATTRIBUTE = 'data-robotest-ref';
 const MAX_SCREENSHOT_BYTES = 300 * 1024;
@@ -31,6 +32,8 @@ interface FrameSnapshot {
 
 interface ExecutorOptions {
   proxy?: string;
+  /** 节奏等待可注入：浏览器用例关心语义而非耗时，注入 0 免得每步真等 0.5–1s。 */
+  actionDelayMs?: ActionDelayMs;
 }
 
 function errorReason(error: unknown): ReasonCode {
@@ -56,11 +59,14 @@ export class BrowserActionExecutor implements ActionExecutor {
   private dialog: Dialog | null = null;
   private revision = '';
   private actionTimeoutMs = 0;
+  private readonly actionDelayMs: ActionDelayMs;
 
   constructor(
     private readonly browser: import('playwright').Browser,
     private readonly options: ExecutorOptions = {},
-  ) {}
+  ) {
+    this.actionDelayMs = options.actionDelayMs ?? randomActionDelay;
+  }
 
   async begin(config: ResolvedSessionStart): Promise<void> {
     await this.end();
@@ -97,6 +103,13 @@ export class BrowserActionExecutor implements ActionExecutor {
   async execute(action: ExecutionAction, params: ActionParams, config: ResolvedSessionStart): Promise<ExecutionOutcome> {
     const page = this.page;
     if (page === null || this.context === null) return this.failure('no_response');
+    try {
+      // 详设 4.2 操作节奏：等待排在页面交互之前，等待期间界面同时在收敛；页面已关则按无响应失败，不把异常抛进帧处理。
+      const delayMs = this.actionDelayMs();
+      if (delayMs > 0) await page.waitForTimeout(delayMs);
+    } catch {
+      return this.failure('no_response');
+    }
     const before = await this.capture();
     try {
       switch (action) {
