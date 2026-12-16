@@ -6245,10 +6245,10 @@ export interface components {
             /** @description 当前是否可发起；false 时按 blockType 区分硬阻断与可修正阻断 */
             runnable?: boolean;
             /**
-             * @description 阻断原因码：ai_disabled / plan_not_allowed / ui_execution_unavailable / duplicate_running / no_runner / runner_busy / environment_required / no_candidate / no_plan_cases
+             * @description 阻断原因码：ai_disabled / plan_not_allowed / ui_execution_unavailable / duplicate_running / no_runner / runner_busy / environment_required / no_plan_cases
              * @enum {string}
              */
-            blockReason?: "ai_disabled" | "plan_not_allowed" | "ui_execution_unavailable" | "duplicate_running" | "no_runner" | "runner_busy" | "environment_required" | "no_candidate" | "no_plan_cases";
+            blockReason?: "ai_disabled" | "plan_not_allowed" | "ui_execution_unavailable" | "duplicate_running" | "no_runner" | "runner_busy" | "environment_required" | "no_plan_cases";
             /**
              * @description hard 为弹窗内不可纠正，correctable 为可修正后重检
              * @enum {string}
