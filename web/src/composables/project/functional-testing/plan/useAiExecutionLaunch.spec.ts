@@ -159,6 +159,7 @@ describe('useAiExecutionLaunch', () => {
 
   it('零候选不阻断发起，按当前范围直接可提交', async () => {
     mocks.fetchAiExecPrecheck.mockResolvedValue(makePrecheck({ candidateCount: 0 }))
+    mocks.submitAiTask.mockResolvedValue({ taskId: 'task-all' })
     const launch = create()
 
     await launch.open()
@@ -167,6 +168,34 @@ describe('useAiExecutionLaunch', () => {
     expect(launch.scope.value).toBe('all')
     expect(launch.formDisabled.value).toBe(false)
     expect(launch.canSubmit.value).toBe(true)
+  })
+
+  it('上限为普通文本：留空或非数字回落默认值后提交数字', async () => {
+    mocks.fetchAiExecPrecheck.mockResolvedValue(makePrecheck())
+    mocks.submitAiTask.mockResolvedValue({ taskId: 'task-limits' })
+    const launch = create()
+
+    await launch.open()
+    expect(launch.stepActionLimit.value).toBe('50')
+
+    launch.stepActionLimit.value = ''
+    launch.batchTokenLimit.value = 'abc'
+    expect(launch.canSubmit.value).toBe(true)
+    await launch.submit()
+
+    const input = mocks.submitAiTask.mock.calls[0][1] as Record<string, unknown>
+    expect(input.stepActionLimit).toBe(50)
+    expect(input.batchTokenLimit).toBe(3_000_000)
+  })
+
+  it('上限越界时不可提交', async () => {
+    mocks.fetchAiExecPrecheck.mockResolvedValue(makePrecheck())
+    const launch = create()
+
+    await launch.open()
+    launch.stepActionLimit.value = '201'
+
+    expect(launch.canSubmit.value).toBe(false)
   })
 
   it('硬阻断禁用表单，可修正阻断保留表单供手选', async () => {
@@ -255,34 +284,6 @@ describe('useAiExecutionLaunch', () => {
 
     expect(launch.visible.value).toBe(false)
     expect(mocks.ElMessage.error).toHaveBeenCalledWith('网络异常')
-  })
-
-  it('上限为普通文本：留空或非数字回落默认值后提交数字', async () => {
-    mocks.fetchAiExecPrecheck.mockResolvedValue(makePrecheck())
-    mocks.submitAiTask.mockResolvedValue({ taskId: 'task-limits' })
-    const launch = create()
-
-    await launch.open()
-    expect(launch.stepActionLimit.value).toBe('50')
-
-    launch.stepActionLimit.value = ''
-    launch.batchTokenLimit.value = 'abc'
-    expect(launch.canSubmit.value).toBe(true)
-    await launch.submit()
-
-    const input = mocks.submitAiTask.mock.calls[0][1] as Record<string, unknown>
-    expect(input.stepActionLimit).toBe(50)
-    expect(input.batchTokenLimit).toBe(3_000_000)
-  })
-
-  it('上限越界时不可提交', async () => {
-    mocks.fetchAiExecPrecheck.mockResolvedValue(makePrecheck())
-    const launch = create()
-
-    await launch.open()
-    launch.stepActionLimit.value = '201'
-
-    expect(launch.canSubmit.value).toBe(false)
   })
 
   it('重试保留已填表单并关闭错误提示', async () => {
