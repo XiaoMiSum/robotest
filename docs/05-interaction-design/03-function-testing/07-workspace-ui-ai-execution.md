@@ -197,7 +197,7 @@
 ```
 ┌─ AI 执行 ────────────────────────────────┐
 │ 模型    [系统默认模型 ▼]（所选即执行模型）      │
-│ 用例范围 (•)全部 scope=all  ( )所选 scope=selected │
+│ 用例范围 (•)全部 scope=all  ( )自定义 scope=selected │
 │          （N 项，树形勾选仅 selected 显示）       │
 │ 计划快照 r<snapshotRevision>：过期须重新确认范围   │
 │ 执行环境 [staging ▼]（必填，回显计划绑定）        │
@@ -211,12 +211,12 @@
 | 要素 | 行为 |
 | ---- | ---- |
 | 模型 | 下拉取 `precheck.models`，默认项为 `isDefault`；任何启用可用模型均可发起，判定基于结构化观察文本、截图仅留证不送入模型；`models[].imageInput` 为兼容字段，前端不据此限制选项或提示改选；所选模型提交为 `modelId`，服务端校验可用性后作为本批次实际执行模型 |
-| 用例范围 | 显式二选一：`scope=all`（全部，提交**不附** `caseIds`）/ `scope=selected`（仅勾选用例，`caseIds` 非空，按文档分组树形勾选取 `precheck.cases`），默认 `all`。**停批后重发**默认 `scope=selected`，预勾选 `lastResult` 为未执行 / `block` 且 `actionOutcomeUnknown=false` 的用例；默认候选为零不阻断发起，手动勾选其他用例后按所选提交；`actionOutcomeUnknown=true` 时须先核实目标状态再手动勾选 |
+| 用例范围 | 显式二选一：`scope=all`（全部，提交**不附** `caseIds`）/ `scope=selected`（仅勾选用例，`caseIds` 非空，按文档分组树形勾选取 `precheck.cases`），默认 `all`。**停批后重发**默认 `scope=selected`，预勾选 `lastResult` 为未执行 / `block` 且 `actionOutcomeUnknown=false` 的用例；默认候选为零不阻断发起，手动勾选其他用例后按自定义提交；`actionOutcomeUnknown=true` 时须先核实目标状态再手动勾选 |
 | 快照版本 | `precheck` 返回 `snapshotRevision`，提交原样携带；提交期服务端比对计划当前快照版本，过期则拒绝并提示「计划已更新，请重新确认用例范围」，弹窗保留表单并重拉 `precheck` |
 | 执行端提示 | 按 `precheck.runner.preferred` 显示一行灰字（`cli` →「将由公共执行端执行」/ `desktop-hosted` →「将在本机执行（桌面版）」）；`runner.available=false`（`blockReason=no_runner`）时红色提示条「无可用执行端（公共与本机均未在线）」+ [重试] 重新 precheck（运维部署公共实例或桌面版拉起本机实例后可消除），[开始执行] 禁用；`runner.busy=true`（`blockReason=runner_busy`）时黄色提示条「执行端忙，请稍后重试」+ [重试]，[开始执行] 禁用 |
 | 执行环境 | 下拉取 `precheck.environments`；默认回显 `boundEnvironmentId`，环境已删或未绑定则默认选项目默认环境；列表为空时提示「请先在测试环境创建环境」并禁用 [开始执行] |
-| 步级动作上限 | 数字输入，默认 `params.stepActionLimit`（50），范围 1–200，越界前端拦截 |
-| 批次上限 | 动作数（1–500，默认 `params.batchActionLimit` 即 500）/ token / 成本三项数字输入，默认取 `params`，只允许下调；留空取默认 |
+| 步级动作上限 | 普通文本输入，默认 `params.stepActionLimit`（50），范围 1–200，越界前端拦截；留空或非数字取默认 |
+| 批次上限 | 动作数（1–500，默认 `params.batchActionLimit` 即 500）/ token / 成本三项普通文本输入，默认取 `params`，只允许下调；留空或非数字取默认 |
 | [开始执行] | loading 态提交 `POST /api/ai/tasks`；成功 → 关弹窗 → 页头出现批次条（2.4）+ Toast「AI 执行已开始」 |
 | [取消] | 关弹窗不提交 |
 
@@ -470,3 +470,4 @@ flowchart TD
 | V1.0 | 2026-12-16 | 执行轨迹改为按用例一张卡片：默认收起，卡头展示判定徽标与轨迹条数、右侧展开 / 收起，卡片背景按判定取左深右浅渐变（无判定降级为存在失败节点），预置动作改为卡内分隔行；通用轨迹展开 / 收起按钮移到右侧（2.5）。 |
 | V1.0 | 2026-12-16 | 移除判定复核区：执行详情不再展示抽样复核进度、逐条复核与提交入口（2.5）。 |
 | V1.0 | 2026-12-16 | 取消零候选阻断与提示（不再产生 `no_candidate`），默认重发候选为零不阻断发起（2.3）。 |
+| V1.0 | 2026-12-16 | 用例范围「所选」更名为「自定义」；步级动作上限与批次上限改普通文本输入，留空或非数字取默认（2.3）。 |

@@ -147,7 +147,7 @@ defineExpose({ open })
           <el-form-item label="用例范围">
             <el-radio-group v-model="scope">
               <el-radio value="all">全部（{{ precheck.totalAssociated }} 项）</el-radio>
-              <el-radio value="selected">所选</el-radio>
+              <el-radio value="selected">自定义</el-radio>
             </el-radio-group>
           </el-form-item>
 
@@ -201,35 +201,50 @@ defineExpose({ open })
           </el-form-item>
 
           <el-form-item label="步级动作上限">
-            <el-input-number
+            <el-input
               v-model="stepActionLimit"
-              :min="1"
-              :max="params?.stepActionLimitMax ?? 200"
-              :step="1"
+              class="ai-exec-dialog__limit-input"
+              inputmode="numeric"
+              :placeholder="String(params?.stepActionLimit ?? 50)"
             />
-            <span class="ai-exec-dialog__hint">1–{{ params?.stepActionLimitMax ?? 200 }}</span>
+            <span class="ai-exec-dialog__hint">
+              1–{{ params?.stepActionLimitMax ?? 200 }}，留空取默认
+            </span>
           </el-form-item>
 
           <el-form-item label="批次上限">
             <div class="ai-exec-dialog__limits">
               <div>
                 <span>动作</span>
-                <el-input-number
+                <el-input
                   v-model="batchActionLimit"
-                  :min="1"
-                  :max="params?.batchActionLimitMax ?? 500"
-                  :step="1"
+                  class="ai-exec-dialog__limit-input"
+                  inputmode="numeric"
+                  :placeholder="String(params?.batchActionLimit ?? 500)"
                 />
               </div>
               <div>
                 <span>token</span>
-                <el-input-number v-model="batchTokenLimit" :min="1" :step="100000" />
+                <el-input
+                  v-model="batchTokenLimit"
+                  class="ai-exec-dialog__limit-input"
+                  inputmode="numeric"
+                  :placeholder="String(params?.batchTokenLimit ?? 3000000)"
+                />
               </div>
               <div>
                 <span>成本</span>
-                <el-input-number v-model="batchCostLimit" :min="1" :step="1" />
+                <el-input
+                  v-model="batchCostLimit"
+                  class="ai-exec-dialog__limit-input"
+                  inputmode="numeric"
+                  :placeholder="String(params?.batchCostLimit ?? 50)"
+                />
               </div>
             </div>
+            <span class="ai-exec-dialog__hint">
+              动作 1–{{ params?.batchActionLimitMax ?? 500 }}；token / 成本只允许下调，留空取默认
+            </span>
           </el-form-item>
 
           <el-form-item v-if="runnerHint" label="执行端">
@@ -285,6 +300,10 @@ defineExpose({ open })
 .ai-exec-dialog__hint {
   color: var(--color-neutral-500);
   font-size: var(--font-size-sm);
+}
+
+.ai-exec-dialog__limit-input {
+  width: 140px;
 }
 
 .ai-exec-dialog__limits {

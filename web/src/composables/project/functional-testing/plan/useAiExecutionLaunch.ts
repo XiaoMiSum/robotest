@@ -32,6 +32,13 @@ function errorCode(error: unknown): number | undefined {
   return undefined
 }
 
+/** 普通文本框输入：留空或非数字回落默认值，越界仍由 canSubmit 拦截 */
+function limitNumber(text: string, fallback: number): number {
+  const trimmed = text.trim()
+  const value = Number(trimmed)
+  return trimmed !== '' && Number.isFinite(value) ? value : fallback
+}
+
 export function useAiExecutionLaunch(options: UseAiExecutionLaunchOptions) {
   const visible = ref(false)
   const loading = ref(false)
@@ -45,10 +52,11 @@ export function useAiExecutionLaunch(options: UseAiExecutionLaunchOptions) {
   const scope = ref<'all' | 'selected'>('all')
   const selectedCaseIds = ref<string[]>([])
   const environmentId = ref('')
-  const stepActionLimit = ref<number | null>(null)
-  const batchActionLimit = ref<number | null>(null)
-  const batchTokenLimit = ref<number | null>(null)
-  const batchCostLimit = ref<number | null>(null)
+  // 上限用普通文本输入承载，留空或非数字回落默认值（交互 07 §2.3）
+  const stepActionLimit = ref('')
+  const batchActionLimit = ref('')
+  const batchTokenLimit = ref('')
+  const batchCostLimit = ref('')
 
   const models = computed(() => precheck.value?.models ?? [])
   const environments = computed(() => precheck.value?.environments ?? [])
@@ -86,10 +94,10 @@ export function useAiExecutionLaunch(options: UseAiExecutionLaunchOptions) {
     if (models.value.length === 0 || environments.value.length === 0) return false
     const params = data.params
     if (!params) return false
-    const step = stepActionLimit.value ?? params.stepActionLimit
-    const batch = batchActionLimit.value ?? params.batchActionLimit
-    const tokens = batchTokenLimit.value ?? params.batchTokenLimit
-    const cost = batchCostLimit.value ?? params.batchCostLimit
+    const step = limitNumber(stepActionLimit.value, params.stepActionLimit)
+    const batch = limitNumber(batchActionLimit.value, params.batchActionLimit)
+    const tokens = limitNumber(batchTokenLimit.value, params.batchTokenLimit)
+    const cost = limitNumber(batchCostLimit.value, params.batchCostLimit)
     if (step < 1 || step > params.stepActionLimitMax) return false
     if (batch < 1 || batch > params.batchActionLimitMax) return false
     if (tokens < 1 || cost < 1) return false
@@ -117,10 +125,10 @@ export function useAiExecutionLaunch(options: UseAiExecutionLaunchOptions) {
           .map((item) => item.id)
       : []
     const params = data.params
-    stepActionLimit.value = params?.stepActionLimit ?? null
-    batchActionLimit.value = params?.batchActionLimit ?? null
-    batchTokenLimit.value = params?.batchTokenLimit ?? null
-    batchCostLimit.value = params?.batchCostLimit ?? null
+    stepActionLimit.value = params ? String(params.stepActionLimit) : ''
+    batchActionLimit.value = params ? String(params.batchActionLimit) : ''
+    batchTokenLimit.value = params ? String(params.batchTokenLimit) : ''
+    batchCostLimit.value = params ? String(params.batchCostLimit) : ''
   }
 
   async function loadPrecheck(keepDialog: boolean, preserve = false): Promise<void> {
@@ -164,10 +172,10 @@ export function useAiExecutionLaunch(options: UseAiExecutionLaunchOptions) {
       snapshotRevision: precheck.value.snapshotRevision,
       environmentId: environmentId.value,
       modelId: modelId.value,
-      stepActionLimit: stepActionLimit.value ?? 50,
-      batchActionLimit: batchActionLimit.value ?? 500,
-      batchTokenLimit: batchTokenLimit.value ?? 3_000_000,
-      batchCostLimit: batchCostLimit.value ?? 50,
+      stepActionLimit: limitNumber(stepActionLimit.value, 50),
+      batchActionLimit: limitNumber(batchActionLimit.value, 500),
+      batchTokenLimit: limitNumber(batchTokenLimit.value, 3_000_000),
+      batchCostLimit: limitNumber(batchCostLimit.value, 50),
     }
     if (scope.value === 'selected') input.caseIds = [...selectedCaseIds.value]
     try {

@@ -85,7 +85,7 @@ describe('useAiExecutionLaunch', () => {
     expect(launch.modelId.value).toBe('m1')
     expect(launch.environmentId.value).toBe('env-1')
     expect(launch.scope.value).toBe('all')
-    expect(launch.stepActionLimit.value).toBe(50)
+    expect(launch.stepActionLimit.value).toBe('50')
     expect(launch.runnerHint.value).toBe('将由共享执行端执行')
     expect(launch.canSubmit.value).toBe(true)
   })
@@ -259,6 +259,34 @@ describe('useAiExecutionLaunch', () => {
     expect(mocks.ElMessage.error).toHaveBeenCalledWith('网络异常')
   })
 
+  it('上限为普通文本：留空或非数字回落默认值后提交数字', async () => {
+    mocks.fetchAiExecPrecheck.mockResolvedValue(makePrecheck())
+    mocks.submitAiTask.mockResolvedValue({ taskId: 'task-limits' })
+    const launch = create()
+
+    await launch.open()
+    expect(launch.stepActionLimit.value).toBe('50')
+
+    launch.stepActionLimit.value = ''
+    launch.batchTokenLimit.value = 'abc'
+    expect(launch.canSubmit.value).toBe(true)
+    await launch.submit()
+
+    const input = mocks.submitAiTask.mock.calls[0][1] as Record<string, unknown>
+    expect(input.stepActionLimit).toBe(50)
+    expect(input.batchTokenLimit).toBe(3_000_000)
+  })
+
+  it('上限越界时不可提交', async () => {
+    mocks.fetchAiExecPrecheck.mockResolvedValue(makePrecheck())
+    const launch = create()
+
+    await launch.open()
+    launch.stepActionLimit.value = '201'
+
+    expect(launch.canSubmit.value).toBe(false)
+  })
+
   it('重试保留已填表单并关闭错误提示', async () => {
     mocks.fetchAiExecPrecheck
       .mockResolvedValueOnce(makePrecheck())
@@ -266,11 +294,11 @@ describe('useAiExecutionLaunch', () => {
     const launch = create()
 
     await launch.open()
-    launch.stepActionLimit.value = 20
+    launch.stepActionLimit.value = '20'
     await launch.retry()
 
     expect(launch.precheck.value?.snapshotRevision).toBe('r2')
-    expect(launch.stepActionLimit.value).toBe(20)
+    expect(launch.stepActionLimit.value).toBe('20')
     expect(launch.loadError.value).toBe('')
   })
 })
