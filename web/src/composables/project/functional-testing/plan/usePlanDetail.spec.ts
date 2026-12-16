@@ -203,7 +203,7 @@ describe('usePlanDetail', () => {
   // 已完成计划允许再次发起 AI 执行（发起即回退执行中，详设 09 3.8）；已关闭 / 已阻塞不可发起
   describe('computed canLaunchAiExecution', () => {
     it('status 为 new / in_progress / completed 时返回 true', async () => {
-      for (const status of ['new', 'in_progress', 'completed']) {
+      for (const status of ['new', 'in_progress', 'completed'] as const) {
         setupMocks({ plan: makePlan({ status }) })
         const s = init()
         await vi.dynamicImportSettled()
@@ -212,7 +212,7 @@ describe('usePlanDetail', () => {
     })
 
     it('status 为 closed / blocked 时返回 false', async () => {
-      for (const status of ['closed', 'blocked']) {
+      for (const status of ['closed', 'blocked'] as const) {
         setupMocks({ plan: makePlan({ status }) })
         const s = init()
         await vi.dynamicImportSettled()
