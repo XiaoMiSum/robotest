@@ -149,8 +149,8 @@ describe('stores/aiTask', () => {
   it('轨迹按 afterSeq 游标增量追加', async () => {
     const store = useAiTaskStore()
     mocks.fetchAiTaskEvents
-      .mockResolvedValueOnce({ items: [makeEvent(1), makeEvent(2)], nextSeq: 3 })
-      .mockResolvedValueOnce({ items: [makeEvent(3)], nextSeq: 4 })
+      .mockResolvedValueOnce({ items: [makeEvent(1), makeEvent(2)], nextSeq: 3, total: 3 })
+      .mockResolvedValueOnce({ items: [makeEvent(3)], nextSeq: 4, total: 3 })
     await store.loadEvents('t1', 'e1')
     expect(mocks.fetchAiTaskEvents).toHaveBeenLastCalledWith('t1', 'e1', {
       afterSeq: 0,
@@ -158,7 +158,8 @@ describe('stores/aiTask', () => {
     })
     expect(store.events).toHaveLength(2)
     expect(store.eventsNextSeq).toBe(3)
-    expect(store.eventsHasMore).toBe(false)
+    expect(store.eventsTotal).toBe(3)
+    expect(store.eventsHasMore).toBe(true)
 
     await store.loadEvents('t1', 'e1')
     expect(mocks.fetchAiTaskEvents).toHaveBeenLastCalledWith('t1', 'e1', {
@@ -166,11 +167,12 @@ describe('stores/aiTask', () => {
       pageSize: 200,
     })
     expect(store.events.map((event) => event.seq)).toEqual([1, 2, 3])
+    expect(store.eventsHasMore).toBe(false)
   })
 
   it('换执行实例（再次执行）自动重置轨迹', async () => {
     const store = useAiTaskStore()
-    mocks.fetchAiTaskEvents.mockResolvedValue({ items: [makeEvent(1)], nextSeq: 2 })
+    mocks.fetchAiTaskEvents.mockResolvedValue({ items: [makeEvent(1)], nextSeq: 2, total: 1 })
     await store.loadEvents('t1', 'e1')
     expect(store.events).toHaveLength(1)
 
@@ -183,16 +185,19 @@ describe('stores/aiTask', () => {
     })
   })
 
-  it('打满单页上限标记还有更多，失败置错误标记', async () => {
+  it('已加载条数未达总数标记还有更多，失败置错误标记', async () => {
     const store = useAiTaskStore()
     mocks.fetchAiTaskEvents.mockResolvedValue({
       items: Array.from({ length: 200 }, (_, index) => makeEvent(index + 1)),
       nextSeq: 200,
+      total: 400,
     })
     await store.loadEvents('t1', 'e1')
+    expect(store.eventsTotal).toBe(400)
     expect(store.eventsHasMore).toBe(true)
 
     store.resetEvents()
+    expect(store.eventsTotal).toBe(0)
     mocks.fetchAiTaskEvents.mockRejectedValue(new Error('网络中断'))
     await store.loadEvents('t1', 'e1')
     expect(store.eventsError).toBe(true)

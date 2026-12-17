@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
     eventsLoading: false,
     eventsError: false,
     eventsHasMore: false,
+    eventsTotal: 0,
     eventsExecutionId: 'exec-1',
   },
 }))
@@ -56,8 +57,9 @@ function decisionEvent(overrides: Partial<AiTaskTraceEvent['detail']> = {}): AiT
   }
 }
 
-async function mountList(events: AiTaskTraceEvent[]) {
+async function mountList(events: AiTaskTraceEvent[], total = events.length) {
   mocks.storeState.events = events
+  mocks.storeState.eventsTotal = total
   const wrapper = mount(TraceEventList, {
     props: { taskId: 'task-1', executionId: 'exec-1' },
     global: { plugins: [ElementPlus] },
@@ -90,8 +92,16 @@ describe('TraceEventList AI 决策原始详情', () => {
     await toggle.trigger('click')
     await flushPromises()
 
-    expect(wrapper.find('.trace-events__head').text()).toContain('共 1 条')
+    expect(wrapper.find('.trace-events__head').text()).toContain('共 1 条（已显示 1 条）')
     expect(wrapper.find('.trace-events__toggle').text()).toContain('收起轨迹')
+    wrapper.unmount()
+  })
+
+  it('条数取执行内真实总数，不随已加载条数变化', async () => {
+    const wrapper = await mountList([decisionEvent()], 400)
+    await expandTrace(wrapper)
+
+    expect(wrapper.find('.trace-events__count').text()).toBe('共 400 条（已显示 1 条）')
     wrapper.unmount()
   })
 

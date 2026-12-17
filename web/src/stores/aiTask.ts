@@ -46,7 +46,9 @@ export const useAiTaskStore = defineStore('aiTask', {
     eventsExecutionId: '',
     /** 下一次请求的 afterSeq 游标（0 起） */
     eventsNextSeq: 0,
-    /** 上一页是否可能还有更多（返回条数打满单页上限） */
+    /** 该执行全部轨迹条数（服务端 total，不随已加载条数变化） */
+    eventsTotal: 0,
+    /** 上一页是否可能还有更多（已加载条数未达总数） */
     eventsHasMore: false,
     eventsLoading: false,
     eventsError: false,
@@ -111,6 +113,7 @@ export const useAiTaskStore = defineStore('aiTask', {
       this.events = []
       this.eventsExecutionId = ''
       this.eventsNextSeq = 0
+      this.eventsTotal = 0
       this.eventsHasMore = false
       this.eventsError = false
     },
@@ -124,6 +127,7 @@ export const useAiTaskStore = defineStore('aiTask', {
         this.events = []
         this.eventsExecutionId = executionId
         this.eventsNextSeq = 0
+        this.eventsTotal = 0
         this.eventsHasMore = false
         this.eventsError = false
       }
@@ -139,7 +143,8 @@ export const useAiTaskStore = defineStore('aiTask', {
         if (this.eventsExecutionId !== requestExecution) return
         this.events = [...this.events, ...resp.items]
         this.eventsNextSeq = resp.nextSeq ?? requestSeq
-        this.eventsHasMore = resp.items.length >= EVENTS_PAGE_SIZE
+        this.eventsTotal = resp.total
+        this.eventsHasMore = this.events.length < resp.total
         this.eventsError = false
       } catch {
         if (this.eventsExecutionId === requestExecution) this.eventsError = true

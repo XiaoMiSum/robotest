@@ -25,6 +25,7 @@ const expanded = ref(false)
 const openDetailSeq = ref<number | null>(null)
 
 const events = computed(() => store.events)
+const total = computed(() => store.eventsTotal)
 const loading = computed(() => store.eventsLoading)
 const loadError = computed(() => store.eventsError)
 const hasMore = computed(() => store.eventsHasMore)
@@ -109,7 +110,7 @@ async function copy(section: unknown): Promise<void> {
     <div class="trace-events__head">
       <span class="trace-events__section-title">任务执行轨迹</span>
       <template v-if="expanded">
-        <span class="trace-events__count">共 {{ events.length }} 条</span>
+        <span class="trace-events__count">共 {{ total }} 条（已显示 {{ events.length }} 条）</span>
       </template>
       <el-button link type="primary" class="trace-events__toggle" @click="toggle">
         {{ expanded ? '收起轨迹 ▴' : '展开轨迹 ▾' }}

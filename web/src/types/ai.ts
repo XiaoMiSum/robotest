@@ -182,10 +182,11 @@ export interface AiTaskTraceEvent {
   createdAt: string
 }
 
-/** 轨迹查询响应：items 按 seq 升序，nextSeq 为下次请求的 afterSeq 游标 */
+/** 轨迹查询响应：items 按 seq 升序，nextSeq 为下次请求的 afterSeq 游标，total 为该执行全部轨迹条数 */
 export interface AiTaskEventsResult {
   items: AiTaskTraceEvent[]
   nextSeq: number | null
+  total: number
 }
 
 /** 任务列表查询参数（type / status 精确筛选） */
