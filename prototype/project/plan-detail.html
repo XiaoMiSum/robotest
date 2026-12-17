@@ -495,11 +495,11 @@
       <div class="field">
         <span class="field__label">批次上限</span>
         <div style="display:flex;gap:10px;flex-wrap:wrap">
-          <input class="input" id="ai-exec-action-limit" type="number" min="1" max="500" value="500" title="动作数 1–500" style="max-width:140px">
-          <input class="input" id="ai-exec-token-limit" type="number" value="3000000" title="token 上限（只允许下调）" style="max-width:140px">
-          <input class="input" id="ai-exec-cost-limit" type="number" value="50" title="成本上限（只允许下调）" style="max-width:100px">
+          <input class="input" id="ai-exec-action-limit" type="number" min="1" max="2000" placeholder="1200" title="动作数上限（按用例数计算，只允许下调）" style="max-width:140px">
+          <input class="input" id="ai-exec-token-limit" type="number" min="1" max="12000000" placeholder="7200000" title="token 上限（按用例数计算，只允许下调）" style="max-width:140px">
+          <input class="input" id="ai-exec-cost-limit" type="number" min="1" max="200" placeholder="120" title="成本上限（按用例数计算，只允许下调）" style="max-width:100px">
         </div>
-        <div class="field__hint">动作数默认 500（1–500）；token / 成本默认取平台参数，只允许下调，留空取默认</div>
+        <div class="field__hint" id="ai-exec-budget-hint">动作 / token / 成本留空按当前用例数自动计算（12 条用例：动作 ≤1200、token ≤7200000、成本 ≤120）；只允许下调</div>
       </div>
     </div>
     <div class="dialog__footer">
@@ -967,6 +967,7 @@
     runnerHint.textContent = '将由公共执行端执行';
     modelHint.textContent = '所选即本批次实际执行模型；任意启用可用模型均可执行，判定基于结构化观察文本、截图留证但不送入模型';
     start.disabled = blocked;
+    updateAiBudgetLimits();
     if (!blocked) return;
     if (key === 'no_runner') runnerHint.textContent = '公共与本机执行端均未在线';
     if (key === 'runner_busy') runnerHint.textContent = '执行端忙，请稍后重试';
@@ -984,6 +985,7 @@
       byId('ai-exec-scope-all').checked = true;
       byId('ai-exec-tree').hidden = true;
     }
+    updateAiBudgetLimits();
     if (window.RTIcons) window.RTIcons.hydrate(byId('ai-exec-dialog'));
   }
   function closeAiExecDialog() { byId('ai-exec-dialog').hidden = true; }
@@ -994,6 +996,7 @@
     el.addEventListener('change', function () {
       byId('ai-exec-tree').hidden = byId('ai-exec-scope-all').checked;
       updateSelectedScope();
+      updateAiBudgetLimits();
     });
   });
   function updateSelectedScope() {
@@ -1001,7 +1004,27 @@
     var any = Array.prototype.some.call(byId('ai-exec-tree').querySelectorAll('input[type="checkbox"]'), function (c) { return c.checked; });
     byId('ai-exec-start').disabled = byId('ai-exec-scope-selected').checked && !any;
   }
-  byId('ai-exec-tree').addEventListener('change', updateSelectedScope);
+  byId('ai-exec-tree').addEventListener('change', function () {
+    updateSelectedScope();
+    updateAiBudgetLimits();
+  });
+  // 批次上限按本次实际执行用例数计算，原型固定全部 12 条，自定义按勾选数演示
+  function updateAiBudgetLimits() {
+    var count = byId('ai-exec-scope-selected').checked
+      ? byId('ai-exec-tree').querySelectorAll('input[type="checkbox"]:checked').length
+      : 12;
+    var action = Math.min(2000, Math.max(500, count * 100));
+    var token = Math.min(12000000, Math.max(3000000, count * 600000));
+    var cost = Math.min(200, Math.max(50, count * 10));
+    byId('ai-exec-action-limit').max = action;
+    byId('ai-exec-action-limit').placeholder = action;
+    byId('ai-exec-token-limit').max = token;
+    byId('ai-exec-token-limit').placeholder = token;
+    byId('ai-exec-cost-limit').max = cost;
+    byId('ai-exec-cost-limit').placeholder = cost;
+    byId('ai-exec-budget-hint').textContent = '动作 / token / 成本留空按当前用例数自动计算（' + count
+      + ' 条用例：动作 ≤' + action + '、token ≤' + token + '、成本 ≤' + cost + '）；只允许下调';
+  }
   byId('act-ai-exec').addEventListener('click', function () { openAiExecDialog(false); });
   byId('ai-exec-close').addEventListener('click', closeAiExecDialog);
   byId('ai-exec-cancel').addEventListener('click', closeAiExecDialog);
