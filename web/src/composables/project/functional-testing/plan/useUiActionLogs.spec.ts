@@ -61,7 +61,7 @@ beforeEach(() => {
 
 describe('useUiActionLogs', () => {
   it('按执行加载轨迹并透传执行 ID', async () => {
-    mocks.fetchAiActionLogs.mockResolvedValue({ list: [makeLog(1)], total: 2 })
+    mocks.fetchAiActionLogs.mockResolvedValue({ list: [makeLog(1)], total: 1 })
     const { logs } = mountLogs()
 
     await logs.load()
@@ -69,11 +69,9 @@ describe('useUiActionLogs', () => {
 
     expect(mocks.fetchAiActionLogs).toHaveBeenCalledWith('task-1', {
       executionId: 'exec-1',
-      pageNo: 1,
-      pageSize: 100,
     })
     expect(logs.logs.value).toHaveLength(1)
-    expect(logs.hasMore.value).toBe(true)
+    expect(logs.total.value).toBe(1)
   })
 
   it('加载失败保留空列表并展示错误', async () => {
@@ -85,21 +83,6 @@ describe('useUiActionLogs', () => {
     expect(logs.error.value).toBe('轨迹服务不可用')
     expect(logs.logs.value).toEqual([])
     expect(logs.loading.value).toBe(false)
-  })
-
-  it('加载更多追加而不覆盖已有轨迹，无更多时不再请求', async () => {
-    mocks.fetchAiActionLogs
-      .mockResolvedValueOnce({ list: [makeLog(1)], total: 2 })
-      .mockResolvedValueOnce({ list: [makeLog(2)], total: 2 })
-    const { logs } = mountLogs()
-    await logs.load()
-
-    await logs.loadMore()
-    expect(logs.logs.value.map((row) => row.seq)).toEqual([1, 2])
-    expect(logs.hasMore.value).toBe(false)
-
-    await logs.loadMore()
-    expect(mocks.fetchAiActionLogs).toHaveBeenCalledTimes(2)
   })
 
   it('截图换签按引用缓存，失败时返回 null 供组件回退', async () => {

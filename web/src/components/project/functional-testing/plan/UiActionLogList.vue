@@ -12,9 +12,7 @@ const props = defineProps<{
   logs: UiActionLog[]
   total: number
   loading: boolean
-  loadingMore: boolean
   error: string
-  hasMore: boolean
   truncated: boolean
   canRedecide: boolean
   resolveScreenshot: (refValue: string) => Promise<string | null>
@@ -22,7 +20,6 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   retry: []
-  loadMore: []
   redecide: [log: UiActionLog]
 }>()
 
@@ -363,7 +360,7 @@ function previewUrls(refValue: string): string[] {
 <template>
   <div class="ui-trace">
     <div class="trace-events__head">
-      <span class="trace-events__section-title">静态时间线 · GET /api/ai/tasks/{taskId}/action-logs（100/页，seq 升序）</span>
+      <span class="trace-events__section-title">静态时间线 · GET /api/ai/tasks/{taskId}/action-logs（一次返回全部，seq 升序）</span>
       <span class="trace-events__count">共 {{ total }} 条（seq 升序）</span>
     </div>
 
@@ -575,10 +572,6 @@ function previewUrls(refValue: string): string[] {
         </ul>
       </section>
     </div>
-
-    <div v-if="hasMore" class="ui-trace__more">
-      <el-button size="small" plain :loading="loadingMore" @click="emit('loadMore')">加载更多</el-button>
-    </div>
   </div>
 </template>
 
@@ -787,9 +780,5 @@ function previewUrls(refValue: string): string[] {
   width: 96px;
   height: 64px;
   border-radius: var(--radius-md);
-}
-
-.ui-trace__more {
-  margin-top: var(--space-sm);
 }
 </style>

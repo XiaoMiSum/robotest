@@ -61,7 +61,7 @@ describe('UI 执行服务契约', () => {
     })
   })
 
-  it('动作明细走任务子路径并透传分页与过滤参数', async () => {
+  it('动作明细走任务子路径并透传执行与用例过滤参数', async () => {
     const logs = { list: [], total: 0 } as UiActionLogsResult
     const received: { url?: string; params?: unknown; project?: string } = {}
     withAdapter((config) => {
@@ -74,16 +74,12 @@ describe('UI 执行服务契约', () => {
     await expect(fetchAiActionLogs('task-1', {
       executionId: 'exec-1',
       snapshotNodeId: 'node-1',
-      pageNo: 2,
-      pageSize: 100,
     })).resolves.toEqual(logs)
     expect(received).toEqual({
       url: '/ai/tasks/task-1/action-logs',
       params: {
         executionId: 'exec-1',
         snapshotNodeId: 'node-1',
-        pageNo: 2,
-        pageSize: 100,
       },
       project: 'project-1',
     })

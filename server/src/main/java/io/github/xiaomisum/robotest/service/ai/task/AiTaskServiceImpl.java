@@ -67,7 +67,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 import xyz.migoo.framework.common.exception.ErrorCode;
 import xyz.migoo.framework.common.exception.ServiceException;
 import xyz.migoo.framework.common.exception.ServiceExceptionUtil;
-import xyz.migoo.framework.common.pojo.PageParam;
 import xyz.migoo.framework.common.pojo.PageResult;
 import xyz.migoo.framework.security.core.annotation.AuditLog;
 
@@ -101,8 +100,6 @@ public class AiTaskServiceImpl implements AiTaskService {
     private static final long POLL_INTERVAL_MILLIS = 200;
     private static final int EVENTS_PAGE_DEFAULT = 200;
     private static final int EVENTS_PAGE_MAX = 500;
-    private static final int ACTION_LOGS_PAGE_DEFAULT = 100;
-    private static final int ACTION_LOGS_PAGE_MAX = 500;
     /** 仅失败动作与判定行展开完整观察；其余行只留摘要，避免批量拉取放大响应体（3.10） */
     private static final Set<String> OBSERVATION_KINDS = Set.of("action_failed", "verdict");
     private static final String ABORT_MSG = "用户中止";
@@ -484,7 +481,7 @@ public class AiTaskServiceImpl implements AiTaskService {
 
     @Override
     public PageResult<AiActionLogRespDTO> getActionLogs(UUID taskId, UUID executionId, UUID snapshotNodeId,
-            Integer pageNo, Integer pageSize, LoginUser loginUser) {
+            LoginUser loginUser) {
         AiTask task = requireVisible(taskId, loginUser);
         projectAccessGuard.requireProjectMember(task.getProjectId(), loginUser.getId());
         if (!Constants.AiTaskType.UI_EXECUTION.equals(task.getType())) {
@@ -500,16 +497,11 @@ public class AiTaskServiceImpl implements AiTaskService {
             }
             targetExecutionId = latest.getId();
         }
-        PageParam pageParam = new PageParam();
-        pageParam.setPageNo(pageNo == null || pageNo < 1 ? 1 : pageNo);
-        pageParam.setPageSize(pageSize == null ? ACTION_LOGS_PAGE_DEFAULT
-                : Math.min(Math.max(pageSize, 1), ACTION_LOGS_PAGE_MAX));
-        PageResult<UiActionLog> page = uiActionLogMapper.findPage(pageParam, task.getProjectId(),
-                targetExecutionId, snapshotNodeId);
-        List<UiActionLog> rows = page.getList() == null ? List.of() : page.getList();
+        List<UiActionLog> rows = uiActionLogMapper.selectAllByExecution(task.getProjectId(), targetExecutionId,
+                snapshotNodeId);
         Map<UUID, String> caseTitles = frozenCaseTitles(task);
         return new PageResult<>(rows.stream().map(row -> toActionLogResp(row, caseTitles)).collect(Collectors.toList()),
-                page.getTotal());
+                (long) rows.size());
     }
 
     /** 用例标题只在任务冻结快照里：执行行只存 nodeId 与序号，标题按 nodeId 回查。 */

@@ -42,13 +42,10 @@ const {
 const {
   logs: uiLogs,
   loading: uiLogsLoading,
-  loadingMore: uiLogsLoadingMore,
   error: uiLogsError,
   total: uiLogsTotal,
-  hasMore: uiLogsHasMore,
   truncated: uiLogsTruncated,
   load: loadUiLogs,
-  loadMore: loadMoreUiLogs,
   screenshotUrl: resolveUiScreenshot,
 } = useUiActionLogs({
   taskId,
@@ -186,14 +183,11 @@ watch(
             :logs="uiLogs"
             :total="uiLogsTotal"
             :loading="uiLogsLoading"
-            :loading-more="uiLogsLoadingMore"
             :error="uiLogsError"
-            :has-more="uiLogsHasMore"
             :truncated="uiLogsTruncated"
             :can-redecide="!!sourcePlanId"
             :resolve-screenshot="resolveUiScreenshot"
             @retry="loadUiLogs"
-            @load-more="loadMoreUiLogs"
             @redecide="redecide"
           />
         </section>

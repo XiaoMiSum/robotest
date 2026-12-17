@@ -74,9 +74,9 @@ public interface AiTaskService {
     AiTaskEventsRespDTO getEvents(UUID taskId, UUID executionId, Integer afterSeq, Integer pageSize,
             LoginUser loginUser);
 
-    /** 3.10 UI 执行动作明细分页：仅 ui_execution 任务消费，executionId 缺省为最新执行 */
+    /** 3.10 UI 执行动作明细查询：仅 ui_execution 任务消费，executionId 缺省为最新执行，一次性返回全部轨迹 */
     PageResult<AiActionLogRespDTO> getActionLogs(UUID taskId, UUID executionId, UUID snapshotNodeId,
-            Integer pageNo, Integer pageSize, LoginUser loginUser);
+            LoginUser loginUser);
 
     /** 3.10 截图对象 key 换签：ref 必须命中本任务轨迹，URL 不持久化 */
     FileAccessUrlRespDTO screenshotAccessUrl(UUID taskId, String ref, LoginUser loginUser);

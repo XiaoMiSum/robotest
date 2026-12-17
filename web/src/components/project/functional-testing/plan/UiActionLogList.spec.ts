@@ -35,9 +35,7 @@ function render(overrides: Record<string, unknown> = {}) {
       logs: [],
       total: 0,
       loading: false,
-      loadingMore: false,
       error: '',
-      hasMore: false,
       truncated: false,
       canRedecide: false,
       resolveScreenshot: vi.fn().mockResolvedValue(null),
@@ -242,18 +240,16 @@ describe('UiActionLogList', () => {
     wrapper.unmount()
   })
 
-  it('分页与截断提示走独立事件与提示条', () => {
+  it('截断提示与总数展示', () => {
     const wrapper = render({
       logs: [makeLog(1, { observationDigest: 'sha256:abc truncated' })],
       total: 2,
-      hasMore: true,
       truncated: true,
     })
 
     expect(wrapper.text()).toContain('观察内容超限已截断')
     expect(wrapper.text()).toContain('共 2 条（seq 升序）')
-    wrapper.findAll('button').find((item) => item.text() === '加载更多')?.trigger('click')
-    expect(wrapper.emitted('loadMore')).toHaveLength(1)
+    expect(wrapper.text()).not.toContain('加载更多')
     wrapper.unmount()
   })
 

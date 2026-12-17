@@ -14,13 +14,11 @@ import io.github.xiaomisum.robotest.repository.ai.UiActionLogMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import xyz.migoo.framework.common.exception.ServiceException;
 import xyz.migoo.framework.common.exception.ServiceExceptionUtil;
-import xyz.migoo.framework.common.pojo.PageParam;
 import xyz.migoo.framework.common.pojo.PageResult;
 
 import java.time.LocalDateTime;
@@ -31,14 +29,13 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-/** UI 执行动作明细分页（3.10）：可见性、项目成员、执行定位、分页与观察展开口径。 */
+/** UI 执行动作明细查询（3.10）：可见性、项目成员、执行定位、全量返回与观察展开口径。 */
 @ExtendWith(MockitoExtension.class)
 class AiTaskServiceImplActionLogsTest {
 
@@ -69,7 +66,7 @@ class AiTaskServiceImplActionLogsTest {
         when(taskMapper.selectById(TASK_ID)).thenReturn(null);
 
         ServiceException error = assertThrows(ServiceException.class,
-                () -> service.getActionLogs(TASK_ID, null, null, null, null, loginUser));
+                () -> service.getActionLogs(TASK_ID, null, null, loginUser));
 
         assertEquals(ErrorCodeConstants.AI_TASK_NOT_FOUND.code(), error.getCode());
         verifyNoInteractions(projectAccessGuard, uiActionLogMapper);
@@ -82,7 +79,7 @@ class AiTaskServiceImplActionLogsTest {
                 .when(projectAccessGuard).requireProjectMember(PROJECT_ID, USER_ID);
 
         ServiceException error = assertThrows(ServiceException.class,
-                () -> service.getActionLogs(TASK_ID, null, null, null, null, loginUser));
+                () -> service.getActionLogs(TASK_ID, null, null, loginUser));
 
         assertEquals(ErrorCodeConstants.NO_PERMISSION.code(), error.getCode());
         verifyNoInteractions(uiActionLogMapper);
@@ -94,7 +91,7 @@ class AiTaskServiceImplActionLogsTest {
         task.setType("requirement_import");
         when(taskMapper.selectById(TASK_ID)).thenReturn(task);
 
-        PageResult<AiActionLogRespDTO> page = service.getActionLogs(TASK_ID, null, null, null, null, loginUser);
+        PageResult<AiActionLogRespDTO> page = service.getActionLogs(TASK_ID, null, null, loginUser);
 
         assertEquals(0, page.getList().size());
         assertEquals(0L, page.getTotal());
@@ -107,7 +104,7 @@ class AiTaskServiceImplActionLogsTest {
         when(executionMapper.selectById(EXEC_ID)).thenReturn(null);
 
         ServiceException error = assertThrows(ServiceException.class,
-                () -> service.getActionLogs(TASK_ID, EXEC_ID, null, null, null, loginUser));
+                () -> service.getActionLogs(TASK_ID, EXEC_ID, null, loginUser));
 
         assertEquals(ErrorCodeConstants.AI_EXECUTION_NOT_FOUND.code(), error.getCode());
         verifyNoInteractions(uiActionLogMapper);
@@ -119,10 +116,10 @@ class AiTaskServiceImplActionLogsTest {
         task.setInput(null);
         when(taskMapper.selectById(TASK_ID)).thenReturn(task);
         when(executionMapper.selectLatestByTaskId(TASK_ID)).thenReturn(execution());
-        when(uiActionLogMapper.findPage(any(), eq(PROJECT_ID), eq(EXEC_ID), eq(null)))
-                .thenReturn(new PageResult<>(List.of(row("action", null, null)), 1L));
+        when(uiActionLogMapper.selectAllByExecution(eq(PROJECT_ID), eq(EXEC_ID), eq(null)))
+                .thenReturn(List.of(row("action", null, null)));
 
-        PageResult<AiActionLogRespDTO> page = service.getActionLogs(TASK_ID, null, null, null, null, loginUser);
+        PageResult<AiActionLogRespDTO> page = service.getActionLogs(TASK_ID, null, null, loginUser);
 
         assertNull(page.getList().get(0).getCaseTitle());
     }
@@ -132,7 +129,7 @@ class AiTaskServiceImplActionLogsTest {
         when(taskMapper.selectById(TASK_ID)).thenReturn(uiTask());
         when(executionMapper.selectLatestByTaskId(TASK_ID)).thenReturn(null);
 
-        PageResult<AiActionLogRespDTO> page = service.getActionLogs(TASK_ID, null, null, null, null, loginUser);
+        PageResult<AiActionLogRespDTO> page = service.getActionLogs(TASK_ID, null, null, loginUser);
 
         assertEquals(0, page.getList().size());
         assertEquals(0L, page.getTotal());
@@ -140,19 +137,19 @@ class AiTaskServiceImplActionLogsTest {
     }
 
     @Test
-    void paging_defaultsAndObservationFilter() {
+    void query_returnsAllRowsAndObservationFilter() {
         when(taskMapper.selectById(TASK_ID)).thenReturn(uiTask());
         when(executionMapper.selectById(EXEC_ID)).thenReturn(execution());
         Map<String, Object> observation = Map.of("text", "被遮罩层覆盖");
-        when(uiActionLogMapper.findPage(any(), eq(PROJECT_ID), eq(EXEC_ID), eq(null)))
-                .thenReturn(new PageResult<>(List.of(
+        when(uiActionLogMapper.selectAllByExecution(eq(PROJECT_ID), eq(EXEC_ID), eq(null)))
+                .thenReturn(List.of(
                         row("action", Map.of("hint", "x"), observation),
                         row("action_failed", null, observation),
-                        row("verdict", null, observation)), 143L));
+                        row("verdict", null, observation)));
 
-        PageResult<AiActionLogRespDTO> page = service.getActionLogs(TASK_ID, EXEC_ID, null, null, null, loginUser);
+        PageResult<AiActionLogRespDTO> page = service.getActionLogs(TASK_ID, EXEC_ID, null, loginUser);
 
-        assertEquals(143L, page.getTotal());
+        assertEquals(3L, page.getTotal());
         assertEquals(3, page.getList().size());
         assertNull(page.getList().get(0).getObservation());
         assertEquals(observation, page.getList().get(1).getObservation());
@@ -164,25 +161,19 @@ class AiTaskServiceImplActionLogsTest {
         assertEquals("新建工作空间", page.getList().get(0).getCaseTitle());
         assertEquals("点击「新建空间」按钮", page.getList().get(0).getActionText());
 
-        ArgumentCaptor<PageParam> captor = ArgumentCaptor.forClass(PageParam.class);
-        verify(uiActionLogMapper).findPage(captor.capture(), eq(PROJECT_ID), eq(EXEC_ID), eq(null));
-        assertEquals(1, captor.getValue().getPageNo());
-        assertEquals(100, captor.getValue().getPageSize());
+        verify(uiActionLogMapper).selectAllByExecution(eq(PROJECT_ID), eq(EXEC_ID), eq(null));
     }
 
     @Test
-    void paging_latestExecutionAndClampedParams() {
+    void query_latestExecutionAndCaseFilter() {
         when(taskMapper.selectById(TASK_ID)).thenReturn(uiTask());
         when(executionMapper.selectLatestByTaskId(TASK_ID)).thenReturn(execution());
-        when(uiActionLogMapper.findPage(any(), eq(PROJECT_ID), eq(EXEC_ID), eq(NODE_ID)))
-                .thenReturn(new PageResult<>(List.of(), 0L));
+        when(uiActionLogMapper.selectAllByExecution(eq(PROJECT_ID), eq(EXEC_ID), eq(NODE_ID)))
+                .thenReturn(List.of());
 
-        service.getActionLogs(TASK_ID, null, NODE_ID, 0, 999, loginUser);
+        service.getActionLogs(TASK_ID, null, NODE_ID, loginUser);
 
-        ArgumentCaptor<PageParam> captor = ArgumentCaptor.forClass(PageParam.class);
-        verify(uiActionLogMapper).findPage(captor.capture(), eq(PROJECT_ID), eq(EXEC_ID), eq(NODE_ID));
-        assertEquals(1, captor.getValue().getPageNo());
-        assertEquals(500, captor.getValue().getPageSize());
+        verify(uiActionLogMapper).selectAllByExecution(eq(PROJECT_ID), eq(EXEC_ID), eq(NODE_ID));
         verify(projectAccessGuard).requireProjectMember(PROJECT_ID, USER_ID);
     }
 

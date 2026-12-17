@@ -14215,8 +14215,6 @@ export interface operations {
             query?: {
                 executionId?: string;
                 snapshotNodeId?: string;
-                pageNo?: number;
-                pageSize?: number;
             };
             header?: never;
             path: {

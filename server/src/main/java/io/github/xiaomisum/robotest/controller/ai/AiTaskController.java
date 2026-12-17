@@ -104,16 +104,13 @@ public class AiTaskController {
         return Result.ok(aiTaskService.getEvents(taskId, executionId, afterSeq, pageSize, loginUser));
     }
 
-    /** 3.10 UI 执行动作明细分页（仅 ui_execution；凭证与成员校验在服务层） */
+    /** 3.10 UI 执行动作明细查询（仅 ui_execution；一次性返回该执行全部轨迹，凭证与成员校验在服务层） */
     @GetMapping("/{taskId}/action-logs")
     public Result<PageResult<AiActionLogRespDTO>> getActionLogs(@AuthenticationPrincipal LoginUser loginUser,
             @PathVariable UUID taskId,
             @RequestParam(value = "executionId", required = false) UUID executionId,
-            @RequestParam(value = "snapshotNodeId", required = false) UUID snapshotNodeId,
-            @RequestParam(value = "pageNo", required = false) Integer pageNo,
-            @RequestParam(value = "pageSize", required = false) Integer pageSize) {
-        return Result.ok(aiTaskService.getActionLogs(taskId, executionId, snapshotNodeId, pageNo, pageSize,
-                loginUser));
+            @RequestParam(value = "snapshotNodeId", required = false) UUID snapshotNodeId) {
+        return Result.ok(aiTaskService.getActionLogs(taskId, executionId, snapshotNodeId, loginUser));
     }
 
     /** 3.10 截图对象 key 换签（ref 必须命中本任务轨迹，未命中 1000011052） */

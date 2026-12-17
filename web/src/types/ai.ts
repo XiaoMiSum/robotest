@@ -512,8 +512,6 @@ export interface UiActionLog {
 export interface UiActionLogsQuery {
   executionId?: string
   snapshotNodeId?: string
-  pageNo?: number
-  pageSize?: number
 }
 
 export interface UiActionLogsResult {

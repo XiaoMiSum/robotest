@@ -75,7 +75,7 @@ export function fetchAiTaskEvents(
   return get(`/ai/tasks/${taskId}/executions/${executionId}/events`, { ...params })
 }
 
-/** UI 执行动作明细分页（详设 09 §3.10）：按 seq 升序，observation 仅失败与判定行展开 */
+/** UI 执行动作明细查询（详设 09 §3.10）：按 seq 升序一次性返回全部，observation 仅失败与判定行展开 */
 export function fetchAiActionLogs(
   taskId: string,
   params: UiActionLogsQuery = {},

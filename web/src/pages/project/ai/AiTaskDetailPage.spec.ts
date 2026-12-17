@@ -15,8 +15,8 @@ describe('AI 任务详情 UI 执行追加区', () => {
     expect(pageSource).toContain('useUiActionLogs')
     expect(pageSource).toContain(':resolve-screenshot="resolveUiScreenshot"')
     expect(pageSource).toContain('@retry="loadUiLogs"')
-    expect(pageSource).toContain('@load-more="loadMoreUiLogs"')
     expect(pageSource).toContain('@redecide="redecide"')
+    expect(pageSource).not.toContain('@load-more="loadMoreUiLogs"')
     expect(pageSource).not.toContain("from '@/services/ai'")
   })
 

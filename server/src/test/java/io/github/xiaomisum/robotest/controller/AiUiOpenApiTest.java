@@ -58,7 +58,7 @@ class AiUiOpenApiTest {
                         .value("原语参数。select 保存时须提供非空白字符串 hint 和 value；value 按原值精确匹配选项。"))
                 .andExpect(jsonPath("$.paths['/api/project/plans/{id}/ai-exec/precheck'].get.responses['200']").exists())
                 .andExpect(jsonPath("$.paths['/api/ai/tasks/{taskId}/action-logs'].get.parameters[*].name",
-                        hasItems("executionId", "snapshotNodeId", "pageNo", "pageSize")))
+                        hasItems("executionId", "snapshotNodeId")))
                 .andExpect(jsonPath("$.paths['/api/ai/tasks/{taskId}/screenshots/access-url'].get.parameters[*].name",
                         hasItems("taskId", "ref")))
                 .andExpect(jsonPath("$.components.schemas.FileAccessUrlRespDTO.properties.url").exists())
