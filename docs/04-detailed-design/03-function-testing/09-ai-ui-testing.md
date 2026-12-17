@@ -134,7 +134,7 @@ COMMENT ON TABLE ft_preset_actions IS '项目级默认预置动作（单行聚�
 | screenshot_ref | varchar(500) | NULL | 文件资源 UUID（非 URL）；截图本体在对象存储，访问经服务端换签 |
 | tokens_in / tokens_out | int | NULL | 该动作所在步的模型调用消耗；明细口径，不与任务级汇总对账 |
 
-**索引**（3 个，C9）：`idx_ui_action_log_project_task (project_id, task_id, case_sort, seq)`（隔离过滤 + 批次内用例与动作排序）、`idx_ui_action_log_execution (execution_id, case_sort, seq)`（按执行分页 / 对账）、`idx_ui_action_log_case (snapshot_node_id, seq)`（按用例过滤）。`plan_id` 为归属字段、非高频过滤条件，不单独建索引。
+**索引**（3 个，C9）：`idx_ui_action_log_project_task (project_id, task_id, case_sort, seq)`（隔离过滤 + 批次内用例与动作排序）、`idx_ui_action_log_execution (execution_id, case_sort, seq)`（按执行查询 / 对账）、`idx_ui_action_log_case (snapshot_node_id, seq)`（按用例过滤）。`plan_id` 为归属字段、非高频过滤条件，不单独建索引。
 
 ```sql
 CREATE TABLE ui_action_log (
@@ -453,7 +453,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 ### 3.10 轨迹查询
 
 - **路径**：`GET /api/ai/tasks/{taskId}/action-logs`（仅校验当前用户是否为当前项目成员及 AI Task 任务归属可见性，不新增 RBAC 权限码）
-- **参数**：`executionId`（缺省为最新执行，指定时按 `execution_id` 过滤）、`snapshotNodeId`（可选，按用例过滤）、`pageNo`、`pageSize`（默认 100，轨迹为追加流，按 `(caseSort, seq)` 升序）。
+- **参数**：`executionId`（缺省为最新执行，指定时按 `execution_id` 过滤）、`snapshotNodeId`（可选，按用例过滤）；按 `(caseSort, seq)` 升序一次性返回该执行全部轨迹，不分页（批次动作上限 500，单次响应可控）。
 - **响应**：
 
 ```json
@@ -713,7 +713,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 
 - **执行中**：复用现有 AI Task REST 接口呈现进度——任务详情 2s 轮询取终态、轨迹 `afterSeq` 游标轮询取 `status_change` / `detail.kind=ui_progress` 事件，显示「用例 3/12 · 新建工作空间 · 步骤 2/5 · 已 15 动作」（轮询周期 2 秒，端到端延迟另计，无「SSE 断连」状态；轮询失败保留上次值并自动续拉）；[取消] 走既有执行终止接口（3.6.4，二次确认）；批次条随任务状态流转（进行中 running / 已完成 closed / 已终止 aborted）。取消入口与发起一致，仅校验当前用户是否为当前项目成员，不新增 RBAC 权限码、不校验项目角色，按成员归属与业务状态呈现、不按权限码显隐；批次条与取消按钮双端一致渲染。
 - **执行详情**：复用任务详情页，`ui_execution` 类型渲染：
-  - **轨迹列表**（按用例一张卡片的时间线，卡片内按 `(caseSort, seq)` 排序）：卡片头取 `caseTitle` 展示「用例 N · 用例标题」、该用例最后一条判定的四值徽标与轨迹条数，右侧 [展开 ▾ / 收起 ▴]，默认收起；卡片背景按判定取左深右浅渐变（通过浅绿 / 失败浅红 / 阻塞浅灰红 / 跳过浅灰），无判定但有失败节点时降级为浅红并提示「存在失败节点，未生成用例判定」，两者皆无则不着色；`phase=precondition` 行前插灰字分隔行「预置动作（直接执行）」；`kind=action` 行显示 `actionText` 自然语言动作，`action_failed` 红色标原因码中文映射并附可读观察摘要，`verdict` 行显示四值徽标与证据文字，`note` 行灰字；`action_failed` / `verdict` 行与观察摘要均可展开完整观察（元素表折叠），不展示 `observationDigest` 的机器摘要；截图引用经签名 URL 渲染缩略图点开大图；`evaluate` 的 `params` 源码等宽展示逐字可查；密码位置显示占位符原文。`actionText` 为空的存量行按同一规则由 `action` + `params` 降级推导。
+  - **轨迹列表**（按用例一张卡片的时间线，进入页面一次性加载当前执行全部轨迹，卡片内按 `(caseSort, seq)` 排序）：卡片头取 `caseTitle` 展示「用例 N · 用例标题」、该用例最后一条判定的四值徽标与轨迹条数，右侧 [展开 ▾ / 收起 ▴]，默认收起；卡片背景按判定取左深右浅渐变（通过浅绿 / 失败浅红 / 阻塞浅灰红 / 跳过浅灰），无判定但有失败节点时降级为浅红并提示「存在失败节点，未生成用例判定」，两者皆无则不着色；`phase=precondition` 行前插灰字分隔行「预置动作（直接执行）」；`kind=action` 行显示 `actionText` 自然语言动作，`action_failed` 红色标原因码中文映射并附可读观察摘要，`verdict` 行显示四值徽标与证据文字，`note` 行灰字；`action_failed` / `verdict` 行与观察摘要均可展开完整观察（元素表折叠），不展示 `observationDigest` 的机器摘要；截图引用经签名 URL 渲染缩略图点开大图；`evaluate` 的 `params` 源码等宽展示逐字可查；密码位置显示占位符原文。`actionText` 为空的存量行按同一规则由 `action` + `params` 降级推导。
   - **通用轨迹**（卡头左侧标题 + 条数，右侧 [展开轨迹 ▾ / 收起轨迹 ▴]，默认收起）：`ai_decision` 事件展开为「请求摘要 / 模型响应」两段；缺少 `rawRequest` / `rawResponse` 的历史事件改为展示「决策明细」（动作 + 参数），不再落「暂无原始数据」空态。
   - **批次汇总**：pass/fail/block/skipped 四色计数（取自任务 `result_meta`，`untested` 单列）。
   - **改判**：跳转计划详情既有执行记录入口（无新代码）。
@@ -819,6 +819,7 @@ COMMENT ON COLUMN ai_runner_instance.capacity IS '并发容量；V1 固定 1，�
 | V1.0 | 2026-12-16 | 发起前置计划状态放开已完成：`new` / `in_progress` / `completed` 均可发起，已完成计划发起即回退为 `in_progress` 并记录 `PLAN_STARTED`；已关闭 / 已阻塞仍为 `plan_not_allowed`；再次发起默认仅重跑未执行 + 阻塞，已执行用例可手选重跑（3.7、3.8、5.3）。 |
 | V1.0 | 2026-12-16 | 执行轨迹改为按用例一张卡片：默认收起、卡头展示判定徽标与轨迹条数、右侧展开 / 收起，卡片背景按判定取左深右浅渐变（无判定降级为存在失败节点）；预置动作改为卡内分隔行（5.4）。 |
 | V1.0 | 2026-12-16 | 移除判定复核：删除 2.1.6、3.10.1 与抽样登记，错误码 1000011053 注销，执行详情不再渲染复核区；`ui_verdict_review` 表与迁移保留在基线中，应用不再读写（2.1、3.11、4.3、5.4、6.2）。 |
+| V1.0 | 2026-12-17 | `action-logs` 取消分页参数，一次性返回该执行全部轨迹，执行详情不再提供「加载更多」（2.1、3.10、5.4）。 |
 | V1.0 | 2026-12-16 | 取消零候选阻断：默认重发候选为零不再产生 `no_candidate`、不再提示手选，仅影响「自定义」下的预勾选（3.7）。 |
 | V1.0 | 2026-12-16 | 用例范围「所选」更名为「自定义」；步级动作上限与批次上限改普通文本输入，留空或非数字取默认（5.3）。 |
 | V1.0 | 2026-12-16 | 发起弹窗移除独立阻断提示条及其 [重试] / [查看进行中批次] / [去同步用例] / [去创建环境] / [关闭] 按钮，阻断改为表单禁用与执行环境行 / 执行端提示行就地提示（3.7、5.3）。 |
