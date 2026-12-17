@@ -572,7 +572,7 @@
       submitter: '张明',
       createdAt: '2026-11-20T09:42:00Z',
       execution: {
-        seq: 1, status: 'running', steps: 8, budget: { maxSteps: 12, maxTokens: 3000000, maxCost: 50 },
+        seq: 1, status: 'running', steps: 8,
         consumed: { durationMs: 184000, tokensIn: 12800, tokensOut: 3400, cost: 2.16 }, terminateReason: null
       },
       plan: ['读取计划快照与用例范围', '预置动作：登录（直接执行）', '逐步执行与取证', '逐项预期判定并写回执行记录'],
@@ -623,7 +623,7 @@
       submitter: '张明',
       createdAt: '2026-11-19T10:05:00Z',
       execution: {
-        seq: 1, status: 'aborted', steps: 3, budget: { maxSteps: 12, maxTokens: 3000000, maxCost: 50 },
+        seq: 1, status: 'aborted', steps: 3,
         consumed: { durationMs: 12000, tokensIn: 0, tokensOut: 0, cost: 0 }, terminateReason: { code: 0, msg: '预置动作第 3 步失败：点击登录提交后页面无响应' }
       },
       plan: ['读取计划快照与用例范围', '预置动作：登录（直接执行）', '逐步执行与取证'],
@@ -1269,7 +1269,7 @@
   }
   addUiSample('ui_execution_completed', 'task-ui-003', '支付链路回归 · AI 执行', 'closed', 'succeeded');
   addUiSample('ui_execution_failed', 'task-ui-004', '结算对账冒烟 · AI 执行', 'failed', 'failed', '执行端返回异常；已写入的执行结果保留');
-  addUiSample('ui_execution_budget', 'task-ui-006', '履约链路回归 · AI 执行', 'aborted', 'aborted', '预算耗尽；已写入的执行结果保留');
+  addUiSample('ui_execution_disconnected', 'task-ui-006', '履约链路回归 · AI 执行', 'aborted', 'aborted', '执行端断开，批次已终止；已写入的执行结果保留');
   addUiSample('ui_execution_canceled', 'task-ui-005', '优惠券规则冒烟 · AI 执行', 'canceled', 'canceled', '用户取消，已写入的执行结果保留');
   if (params.get('sample') === 'running') {
     addUiSample('ui_execution_canceled', 'task-ui-001', '电商下单回归 · AI 执行', 'canceled', 'canceled', '用户取消，已写入的执行结果保留');
