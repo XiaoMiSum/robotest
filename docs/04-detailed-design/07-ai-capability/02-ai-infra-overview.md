@@ -748,7 +748,7 @@ CREATE INDEX idx_ai_vector_index_embedding ON ai_vector_index USING hnsw (embedd
 | mindmap_case_generation | 辅助 | `documentId`、`requirementId` | `mindmap_case_suggestion` | 脑图面板采纳（后端只记录状态） |
 | plan_order | 辅助 | `planId`、`round?` | `order_suggestion` | 计划排序采纳 |
 | review_case_review | 辅助 | `reviewId` | `review_suggestion` | 评审标记写回采纳服务 |
-| ui_execution | 功能测试（AI 执行） | `planId`、`scope`、`snapshotRevision`、`environmentId` 必填；`caseIds` 仅在 `scope=selected` 时必填且非空；`modelId?`、`stepActionLimit?`、`batchActionLimit?`、`batchTokenLimit?`、`batchCostLimit?`（冻结的结构化用例数据写入 `ai_task.input`）；不要求模型能力（纯文本判定） | 无（判定结果不属生成物 / 提案；判定写执行记录，动作明细写 `ui_action_log`，终止原因写 `abort_meta`） | AI 执行服务（功能测试分册 09） |
+| ui_execution | 功能测试（AI 执行） | `planId`、`scope`、`snapshotRevision`、`environmentId` 必填；`caseIds` 仅在 `scope=selected` 时必填且非空；`modelId?`、`stepActionLimit?`（冻结的结构化用例数据写入 `ai_task.input`；不设批次总量上限） | 无（判定结果不属生成物 / 提案；判定写执行记录，动作明细写 `ui_action_log`，终止原因写 `abort_meta`） | AI 执行服务（功能测试分册 09） |
 | bug_draft_suggest | 缺陷 | `title`、`steps?`、`moduleId?` | `bug_draft_suggestion` | 只读建议提案并默认采纳：按提交人写采纳记录，前端覆盖回填新建缺陷表单，不写缺陷业务数据、不调用人工提案确认 |
 | assistant_parse | 助手 | `messageId`（对话式工具调用循环，不走 Agent 循环，见分册 04 §4.1） | `intent_preview / answer` | 助手执行接口（分册 04） |
 | vector_reindex | 底座（系统） | `scope?`（`entityTypes` 数组：`requirement / testcase / bug`，缺省全量） | 无 | 向量索引重建 |
@@ -771,7 +771,7 @@ CREATE INDEX idx_ai_vector_index_embedding ON ai_vector_index USING hnsw (embedd
 
 每个任务类型在 2.6.5 工具注册表登记**工具白名单**（该类型可用工具集合，执行期 AI 只能调用白名单内工具）；**预算默认值**（`maxSteps / maxTokens / maxCost`）与**输出格式约束**（是否启用 JSON 对象模式，见 4.2）由对应类型适配器声明（`service/ai/task/type/*TypeAdapter`，2.6.5 表无预算列），提交时仅可下调（3.6.2）。
 
-普通目标型任务（上述枚举中除 `assistant_parse / vector_reindex / ui_execution` 外的五类）的首版默认预算统一为 `{maxSteps: 40, maxTokens: 200000, maxCost: 5}`；成本沿用 4.3 的计价单位，请求仅可下调。该默认值不适用于助手、向量重建与 AI 执行策略：`ui_execution` 的适配器声明专用预算 profile（`maxSteps` 按最终批次动作上限与用例数推导，`maxTokens` / `maxCost` 不低于按用例数计算的批次上限；批次动作 / token / 成本均按本次实际执行用例数动态计算且只允许下调），由 `BudgetGuard` 正常签发，步级 / 批次动作数 / token / 成本 / 时长同时生效、先到者终止（见 `docs/04-detailed-design/03-function-testing/09-ai-ui-testing.md` 4.6）。
+普通目标型任务（上述枚举中除 `assistant_parse / vector_reindex / ui_execution` 外的五类）的首版默认预算统一为 `{maxSteps: 40, maxTokens: 200000, maxCost: 5}`；成本沿用 4.3 的计价单位，请求仅可下调。该默认值不适用于助手、向量重建与 AI 执行策略：`ui_execution` 的适配器不声明批次预算维度，`BudgetGuard` 签发的预算快照为空，步数 / token / 成本闸门对该类型不生效，批次只受步级动作上限约束、不设总量与时长上限（见 `docs/04-detailed-design/03-function-testing/09-ai-ui-testing.md` 4.6）。
 
 `assistant_parse` 与 `vector_reindex` 的首版默认预算由各自类型适配器单独声明：`assistant_parse` 为 `{maxSteps: 5, maxTokens: 200000, maxCost: 5}`（steps 与单消息 5 跳上限一致，分册 04 §4.1）；`vector_reindex` 为 `{maxSteps: 500, maxTokens: 10000000, maxCost: 20}`（steps 按 embedding 批次与索引替换动作计，不按实体逐条计）。两者同样仅可下调，首版值按实际用量另行调优。
 
@@ -1202,3 +1202,4 @@ ALTER TABLE ai_usage_log ADD COLUMN cost numeric(14,6) NOT NULL DEFAULT 0;
 | V1.0 | 2026-12-17 | 3.6.4 的 `action-logs` 取消分页参数，一次性返回该执行全部动作明细。 |
 | V1.0 | 2026-12-17 | 3.6.4 轨迹查询响应补 `total`（该执行全部轨迹条数，不随游标分页变化），支撑界面展示真实总条数而非已加载条数。 |
 | V1.0 | 2026-12-17 | 3.6.1 明确 `ui_execution` 批次动作 / token / 成本上限按本次实际执行用例数动态计算、只允许下调，专用预算 profile 以最终批次上限推导（3.6.1）。 |
+| V1.0 | 2026-12-17 | 3.6.1 移除 `ui_execution` 批次动作 / token / 成本入参与专用预算 profile：该类型不签发批次预算维度，批次只受步级动作上限约束（3.6.1）。 |
