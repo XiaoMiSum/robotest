@@ -630,11 +630,14 @@ class AiTaskServiceImplTest {
         AiTaskTraceEvent first = traceEvent(1);
         AiTaskTraceEvent second = traceEvent(2);
         when(traceEventMapper.selectAfterSeq(EXEC_ID, 0, 200)).thenReturn(List.of(first, second));
+        when(traceEventMapper.selectCountByExecution(EXEC_ID)).thenReturn(400L);
 
         AiTaskEventsRespDTO resp = service.getEvents(TASK_ID, EXEC_ID, 0, null, loginUser);
 
         assertEquals(2, resp.getItems().size());
         assertEquals(2, resp.getNextSeq());
+        // 总数取该执行全量轨迹，而不是本页条数
+        assertEquals(400L, resp.getTotal());
     }
 
     @Test

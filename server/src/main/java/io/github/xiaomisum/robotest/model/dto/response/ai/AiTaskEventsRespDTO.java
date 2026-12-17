@@ -14,4 +14,7 @@ public class AiTaskEventsRespDTO {
 
     /** 本页最后一条事件的 seq（无事件时回传入参 afterSeq） */
     private Integer nextSeq;
+
+    /** 该执行全部轨迹条数：不随 afterSeq / pageSize 变化，供界面展示真实总条数 */
+    private Long total;
 }

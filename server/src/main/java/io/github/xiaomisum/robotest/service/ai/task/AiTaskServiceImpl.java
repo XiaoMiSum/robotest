@@ -478,6 +478,7 @@ public class AiTaskServiceImpl implements AiTaskService {
         AiTaskEventsRespDTO resp = new AiTaskEventsRespDTO();
         resp.setItems(items);
         resp.setNextSeq(items.isEmpty() ? cursor : items.get(items.size() - 1).getSeq());
+        resp.setTotal(traceEventMapper.selectCountByExecution(executionId));
         return resp;
     }
 

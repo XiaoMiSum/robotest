@@ -7384,6 +7384,8 @@ export interface components {
             items?: components["schemas"]["AiTaskTraceEventRespDTO"][];
             /** Format: int32 */
             nextSeq?: number;
+            /** Format: int64 */
+            total?: number;
         };
         AiTaskTraceEventRespDTO: {
             /** Format: int32 */

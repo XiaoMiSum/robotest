@@ -18,6 +18,12 @@ public interface AiTaskTraceEventMapper extends BaseMapperX<AiTaskTraceEvent> {
                 .last("LIMIT " + pageSize));
     }
 
+    /** 轨迹总数（3.6.4）：界面展示真实总条数，不随游标分页变化 */
+    default long selectCountByExecution(UUID executionId) {
+        return selectCount(new LambdaQueryWrapperX<AiTaskTraceEvent>()
+                .eq(AiTaskTraceEvent::getExecutionId, executionId));
+    }
+
     /** 终止时回溯最近轨迹，提取运行中用例标记（unknownCaseIds 派生）。 */
     default List<AiTaskTraceEvent> selectRecent(UUID executionId, int limit) {
         return selectList(new LambdaQueryWrapperX<AiTaskTraceEvent>()

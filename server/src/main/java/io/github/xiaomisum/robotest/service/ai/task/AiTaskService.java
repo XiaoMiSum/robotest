@@ -70,7 +70,7 @@ public interface AiTaskService {
     /** 3.6.3 提案详情（指定执行）：executionId 非空时按该执行定位旧提案（归属不符按 1000018125） */
     AiTaskProposalRespDTO getProposal(UUID taskId, String proposalKey, UUID executionId, LoginUser loginUser);
 
-    /** 3.6.4 轨迹查询：afterSeq 游标增量（默认 200 条，上限 500），nextSeq 供续拉 */
+    /** 3.6.4 轨迹查询：afterSeq 游标增量（默认 200 条，上限 500），nextSeq 供续拉，total 为该执行全部轨迹条数 */
     AiTaskEventsRespDTO getEvents(UUID taskId, UUID executionId, Integer afterSeq, Integer pageSize,
             LoginUser loginUser);
 
