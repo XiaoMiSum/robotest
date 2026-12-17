@@ -866,7 +866,7 @@ CREATE INDEX idx_ai_vector_index_embedding ON ai_vector_index USING hnsw (embedd
 
 - **终止**：`POST /api/ai/tasks/{taskId}/executions/{executionId}/abort` —— 仅 `running / waiting_confirmation` 的执行可终止（否则 1000018127）；执行置 `aborted`、任务置 `aborted`（终止原因「用户中止」）；终止不产生任何提案与落库数据。
 - **再次执行**：`POST /api/ai/tasks/{taskId}/executions` —— 任务处于 `aborted`（终止后重跑）或 `proposals_ready`（附反馈重新生成）时可发起；创建新执行实例，`retry_of_execution_id` 指向原执行、`model_id` 按最新默认模型重新解析（选型规则见 4.2），不沿用上次执行的模型；同任务同时至多一个进行中执行；新执行产生新提案（`execution_id` 指向新执行，同名键与原提案并存不冲突，见 2.6.4），原提案与采纳记录保留。
-- **轨迹查询**：`GET /api/ai/tasks/{taskId}/executions/{executionId}/events`——参数 `afterSeq`（游标，默认 0）、`pageSize`（默认 200，上限 500）；响应 `{ items: [ { seq, eventType, summary, detail, createdAt } ], nextSeq }`。轨迹同时经既有 WebSocket 通道按执行订阅实时推送；前端未接通时以游标轮询兜底。UI 执行（`ui_execution`）不消费 WebSocket 推送，需新增前端轮询逻辑，以本端点的 `afterSeq` 游标轮询取进度（`status_change` 事件的 `detail.kind=ui_progress` / `ui_decompose`）与状态摘要。轨迹只增不改，是通用执行过程审计与回放的事实源；**UI 执行的动作明细事实源为 `ui_action_log`**（功能测试分册 09 2.1.3 / 3.10），本端点在 UI 批次中不重复落动作明细。`ai_decision` 事件的 `detail.rawRequest` / `detail.rawResponse` 随本接口原样下发，供前端展开查看；沿用任务归属可见性，不新增权限码；完整响应可能较大，前端按折叠方式渲染，不进入日志与审计详情。
+- **轨迹查询**：`GET /api/ai/tasks/{taskId}/executions/{executionId}/events`——参数 `afterSeq`（游标，默认 0）、`pageSize`（默认 200，上限 500）；响应 `{ items: [ { seq, eventType, summary, detail, createdAt } ], nextSeq, total }`，其中 `total` 为该执行实例的全部轨迹条数（按 `execution_id` 计数，不随 `afterSeq` / `pageSize` 变化），供界面展示真实总条数而非已加载条数。轨迹同时经既有 WebSocket 通道按执行订阅实时推送；前端未接通时以游标轮询兜底。UI 执行（`ui_execution`）不消费 WebSocket 推送，需新增前端轮询逻辑，以本端点的 `afterSeq` 游标轮询取进度（`status_change` 事件的 `detail.kind=ui_progress` / `ui_decompose`）与状态摘要。轨迹只增不改，是通用执行过程审计与回放的事实源；**UI 执行的动作明细事实源为 `ui_action_log`**（功能测试分册 09 2.1.3 / 3.10），本端点在 UI 批次中不重复落动作明细。`ai_decision` 事件的 `detail.rawRequest` / `detail.rawResponse` 随本接口原样下发，供前端展开查看；沿用任务归属可见性，不新增权限码；完整响应可能较大，前端按折叠方式渲染，不进入日志与审计详情。
   - **UI 执行动作明细查询**：`GET /api/ai/tasks/{taskId}/action-logs`（免 RBAC 权限码校验，仅校验项目成员与任务归属）——参数 `executionId?`、`snapshotNodeId?`、`pageNo`、`pageSize`（默认 100），按 `(caseSort, seq)` 升序返回 `ui_action_log` 分页结果；仅 `ui_execution` 类型任务消费，字段结构与错误码见功能测试分册 09 3.10。本端点在 AI 能力总览登记路径与职责，不重复定义报文。
 
 #### 3.6.5 提案确认（采纳 / 驳回）
@@ -1199,3 +1199,4 @@ ALTER TABLE ai_usage_log ADD COLUMN cost numeric(14,6) NOT NULL DEFAULT 0;
 | V1.0 | 2026-11-30 | `ui_execution` 取消必需 `vision` 能力：3.6.1 不要求图像能力、4.2 改为纯文本选型且不再映射 1000011051、4.3 记 `call_type=chat`、4.5 明确图片无候选分支不适用于 UI 执行；`imageInput` 保留为兼容字段。 |
 | V1.0 | 2026-12-15 | 明确 `ui_execution` 的决策与判定调用同属任务域，按 4.2 决策原始数据留存口径写入 `ai_decision.detail.rawRequest` / `rawResponse`（4.2）。 |
 | V1.0 | 2026-12-16 | 4.4 写侧重嵌改为业务事务提交后独立事务执行：索引失败只记 `WARN`、不回滚已提交业务数据（脑图帧持久化不因向量故障丢帧），索引滞后由 `vector_reindex` 重建补偿。 |
+| V1.0 | 2026-12-17 | 3.6.4 轨迹查询响应补 `total`（该执行全部轨迹条数，不随游标分页变化），支撑界面展示真实总条数而非已加载条数。 |
