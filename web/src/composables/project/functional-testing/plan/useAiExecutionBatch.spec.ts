@@ -73,7 +73,6 @@ function progressEvent(step: number, caseTitle: string | null = null): AiTaskTra
       step,
       stepTotal: 5,
       actions: 7,
-      actionLimit: 50,
       ok: true,
     },
     createdAt: '2026-11-30T00:00:00Z',

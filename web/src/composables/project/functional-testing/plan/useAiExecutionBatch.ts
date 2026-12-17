@@ -49,7 +49,6 @@ function asUiProgress(value: Record<string, unknown> | null): UiProgressDetail |
     step,
     stepTotal,
     actions: Number(value.actions ?? 0),
-    actionLimit: Number(value.actionLimit ?? 0),
     ok: value.ok === true,
   }
 }

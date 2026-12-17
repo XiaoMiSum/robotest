@@ -22,15 +22,11 @@ const {
   environmentHint,
   correctableFields,
   canSubmit,
-  budgetLimit,
   modelId,
   scope,
   selectedCaseIds,
   environmentId,
   stepActionLimit,
-  batchActionLimit,
-  batchTokenLimit,
-  batchCostLimit,
   models,
   environments,
   cases,
@@ -57,14 +53,6 @@ const caseGroups = computed(() => {
 })
 
 const params = computed(() => precheck.value?.params ?? null)
-
-/** 批次上限提示随范围与勾选数刷新，展示当前范围的计算值与可填上界 */
-const budgetHint = computed(() => {
-  const limit = budgetLimit.value
-  if (!limit) return ''
-  const format = (value: number) => value.toLocaleString('en-US')
-  return `动作 / token / 成本留空按当前用例数自动计算（${limit.caseCount} 条用例：动作 ≤${format(limit.action)}、token ≤${format(limit.token)}、成本 ≤${format(limit.cost)}）；只允许下调`
-})
 
 defineExpose({ open })
 </script>
@@ -178,39 +166,6 @@ defineExpose({ open })
             </span>
           </el-form-item>
 
-          <el-form-item label="批次上限">
-            <div class="ai-exec-dialog__limits">
-              <div>
-                <span>动作</span>
-                <el-input
-                  v-model="batchActionLimit"
-                  class="ai-exec-dialog__limit-input"
-                  inputmode="numeric"
-                  :placeholder="String(budgetLimit?.action ?? '')"
-                />
-              </div>
-              <div>
-                <span>token</span>
-                <el-input
-                  v-model="batchTokenLimit"
-                  class="ai-exec-dialog__limit-input"
-                  inputmode="numeric"
-                  :placeholder="String(budgetLimit?.token ?? '')"
-                />
-              </div>
-              <div>
-                <span>成本</span>
-                <el-input
-                  v-model="batchCostLimit"
-                  class="ai-exec-dialog__limit-input"
-                  inputmode="numeric"
-                  :placeholder="String(budgetLimit?.cost ?? '')"
-                />
-              </div>
-            </div>
-            <span class="ai-exec-dialog__hint">{{ budgetHint }}</span>
-          </el-form-item>
-
           <el-form-item v-if="runnerHint" label="执行端">
             <span
               class="ai-exec-dialog__hint"
@@ -275,18 +230,6 @@ defineExpose({ open })
 
 .ai-exec-dialog__limit-input {
   width: 140px;
-}
-
-.ai-exec-dialog__limits {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-md);
-
-  > div {
-    display: flex;
-    align-items: center;
-    gap: var(--space-xs);
-  }
 }
 
 // 仅描边提示聚焦控件，不重写 Element Plus 内部结构（UI-DS-09）

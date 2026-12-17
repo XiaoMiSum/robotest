@@ -50,24 +50,6 @@ function makePrecheck(overrides: Partial<UiExecPrecheck> = {}): UiExecPrecheck {
     params: {
       stepActionLimit: 50,
       stepActionLimitMax: 200,
-      batchActionLimit: 500,
-      batchActionLimitMax: 500,
-      batchTokenLimit: 3_000_000,
-      batchTokenLimitMax: 3_000_000,
-      batchCostLimit: 50,
-      batchCostLimitMax: 50,
-      budgetFormula: {
-        caseCount: 3,
-        actionBase: 500,
-        actionPerCase: 100,
-        actionAbsoluteMax: 2_000,
-        tokenBase: 3_000_000,
-        tokenPerCase: 600_000,
-        tokenAbsoluteMax: 12_000_000,
-        costBase: 50,
-        costPerCase: 10,
-        costAbsoluteMax: 200,
-      },
     },
     runner: { available: true, busy: false, preferred: 'cli', count: 1, capacity: 1, busyCount: 0 },
     progress: { runningTaskId: null },
@@ -99,11 +81,6 @@ describe('useAiExecutionLaunch', () => {
     expect(launch.environmentId.value).toBe('env-1')
     expect(launch.scope.value).toBe('all')
     expect(launch.stepActionLimit.value).toBe('50')
-    // 批次上限不预填，留空按当前用例范围计算
-    expect(launch.batchActionLimit.value).toBe('')
-    expect(launch.batchTokenLimit.value).toBe('')
-    expect(launch.batchCostLimit.value).toBe('')
-    expect(launch.budgetLimit.value?.action).toBe(500)
     expect(launch.runnerHint.value).toBe('将由公共执行端执行')
     expect(launch.runnerBlocked.value).toBe(false)
     expect(launch.environmentHint.value).toBe('')
@@ -246,7 +223,7 @@ describe('useAiExecutionLaunch', () => {
     expect(launch.canSubmit.value).toBe(true)
   })
 
-  it('上限为普通文本：留空或非数字回落默认值后提交数字', async () => {
+  it('步级上限为普通文本：留空或非数字回落默认值后提交数字', async () => {
     mocks.fetchAiExecPrecheck.mockResolvedValue(makePrecheck())
     mocks.submitAiTask.mockResolvedValue({ taskId: 'task-limits' })
     const launch = create()
@@ -254,96 +231,13 @@ describe('useAiExecutionLaunch', () => {
     await launch.open()
     expect(launch.stepActionLimit.value).toBe('50')
 
-    launch.stepActionLimit.value = ''
-    launch.batchTokenLimit.value = 'abc'
+    launch.stepActionLimit.value = 'abc'
     expect(launch.canSubmit.value).toBe(true)
     await launch.submit()
 
     const input = mocks.submitAiTask.mock.calls[0][1] as Record<string, unknown>
     expect(input.stepActionLimit).toBe(50)
-    expect(input.batchActionLimit).toBe(500)
-    expect(input.batchTokenLimit).toBe(3_000_000)
-    expect(input.batchCostLimit).toBe(50)
-  })
-
-  it('批次上限按用例数计算并随范围刷新', async () => {
-    mocks.fetchAiExecPrecheck.mockResolvedValue(makePrecheck({ totalAssociated: 12 }))
-    const launch = create()
-
-    await launch.open()
-    expect(launch.budgetLimit.value).toEqual({
-      caseCount: 12,
-      action: 1_200,
-      token: 7_200_000,
-      cost: 120,
-    })
-
-    launch.scope.value = 'selected'
-    launch.selectedCaseIds.value = ['c1', 'c2']
-    // 自定义范围按实际勾选数收口，低于 5 条时回落到最低保障
-    expect(launch.budgetLimit.value).toEqual({
-      caseCount: 2,
-      action: 500,
-      token: 3_000_000,
-      cost: 50,
-    })
-  })
-
-  it('切换范围后超过新上限的输入不可提交', async () => {
-    mocks.fetchAiExecPrecheck.mockResolvedValue(makePrecheck({ totalAssociated: 12 }))
-    const launch = create()
-
-    await launch.open()
-    launch.batchActionLimit.value = '1000'
-    expect(launch.canSubmit.value).toBe(true)
-
-    launch.scope.value = 'selected'
-    launch.selectedCaseIds.value = ['c1', 'c2']
-    expect(launch.canSubmit.value).toBe(false)
-  })
-
-  it('批次输入超过当前范围上限时不可提交', async () => {
-    mocks.fetchAiExecPrecheck.mockResolvedValue(makePrecheck())
-    const launch = create()
-
-    await launch.open()
-    launch.batchActionLimit.value = '501'
-    expect(launch.canSubmit.value).toBe(false)
-
-    launch.batchActionLimit.value = '500'
-    expect(launch.canSubmit.value).toBe(true)
-
-    launch.batchTokenLimit.value = '3000001'
-    expect(launch.canSubmit.value).toBe(false)
-  })
-
-  it('用例数超过安全阀时按绝对上限封顶', async () => {
-    mocks.fetchAiExecPrecheck.mockResolvedValue(makePrecheck({ totalAssociated: 30 }))
-    const launch = create()
-
-    await launch.open()
-    expect(launch.budgetLimit.value).toEqual({
-      caseCount: 30,
-      action: 2_000,
-      token: 12_000_000,
-      cost: 200,
-    })
-  })
-
-  it('旧服务端未下发公式时退回 precheck 计算值', async () => {
-    const precheck = makePrecheck()
-    precheck.params = { ...precheck.params!, budgetFormula: null }
-    mocks.fetchAiExecPrecheck.mockResolvedValue(precheck)
-    const launch = create()
-
-    await launch.open()
-    expect(launch.budgetLimit.value).toEqual({
-      caseCount: 3,
-      action: 500,
-      token: 3_000_000,
-      cost: 50,
-    })
-    expect(launch.canSubmit.value).toBe(true)
+    expect('batchActionLimit' in input).toBe(false)
   })
 
   it('上限越界时不可提交', async () => {

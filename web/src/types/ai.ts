@@ -404,27 +404,6 @@ export interface UiExecCaseItem {
 export interface UiExecParams {
   stepActionLimit: number
   stepActionLimitMax: number
-  batchActionLimit: number
-  batchActionLimitMax: number
-  batchTokenLimit: number
-  batchTokenLimitMax: number
-  batchCostLimit: number
-  batchCostLimitMax: number
-  /** 批次上限按用例数计算规则；selected 时前端按勾选数重算 */
-  budgetFormula: UiExecBudgetFormula | null
-}
-
-export interface UiExecBudgetFormula {
-  caseCount: number
-  actionBase: number
-  actionPerCase: number
-  actionAbsoluteMax: number
-  tokenBase: number
-  tokenPerCase: number
-  tokenAbsoluteMax: number
-  costBase: number
-  costPerCase: number
-  costAbsoluteMax: number
 }
 
 export interface UiExecRunnerSnapshot {
@@ -458,7 +437,7 @@ export interface UiExecPrecheck {
   progress: { runningTaskId: string | null } | null
 }
 
-/** ui_execution 提交输入：all 不附 caseIds，selected 必须非空（详设 09 §3.8） */
+/** ui_execution 提交输入：all 不附 caseIds，selected 必须非空（详设 09 §3.8）；批次不设总量上限 */
 export interface UiExecSubmitInput {
   planId: string
   scope: 'all' | 'selected'
@@ -466,9 +445,6 @@ export interface UiExecSubmitInput {
   environmentId: string
   modelId: string
   stepActionLimit: number
-  batchActionLimit: number
-  batchTokenLimit: number
-  batchCostLimit: number
   caseIds?: string[]
 }
 
@@ -483,7 +459,6 @@ export interface UiProgressDetail {
   step: number
   stepTotal: number
   actions: number
-  actionLimit: number
   ok: boolean
 }
 
