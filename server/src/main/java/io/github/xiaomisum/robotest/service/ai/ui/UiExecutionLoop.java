@@ -129,6 +129,8 @@ public class UiExecutionLoop {
         UiExecutionInput input = UiExecutionInput.parse(task.getInput());
         Map<?, ?> frozen = task.getInput().get("frozen") instanceof Map<?, ?> value ? value : Map.of();
         List<Map<String, Object>> cases = caseNodes(frozen);
+        // 兼容历史冻结数据：缺省上限按冻结用例数补算，显式值仍受同一上限约束
+        input = input.resolve(cases.size());
         UiActionPolicy.Config config = UiActionPolicy.config(frozen);
         Map<String, Object> counts = new LinkedHashMap<>();
         counts.put(Constants.ExecutionResult.PASS, 0);

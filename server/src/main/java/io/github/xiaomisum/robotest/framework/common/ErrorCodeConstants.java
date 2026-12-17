@@ -86,7 +86,7 @@ public class ErrorCodeConstants {
     public static final ErrorCode FT_PLAN_STATUS_NOT_ALLOWED = ErrorCode.of(1000011035, "当前计划状态不可发起 AI 执行");
     public static final ErrorCode FT_CASE_NOT_IN_PLAN = ErrorCode.of(1000011036, "用例不属于该计划");
     public static final ErrorCode FT_ENV_NOT_IN_PROJECT = ErrorCode.of(1000011037, "执行环境不存在或不属于当前项目");
-    public static final ErrorCode FT_BUDGET_LIMIT_INVALID = ErrorCode.of(1000011038, "步级 / 批次动作数 / 批次 token / 批次成本上限超出范围");
+    public static final ErrorCode FT_BUDGET_LIMIT_INVALID = ErrorCode.of(1000011038, "步级 / 批次动作数 / 批次 token / 批次成本上限超出范围（批次上限按本次执行用例数计算，只允许下调）");
     public static final ErrorCode FT_SKIPPED_MANUAL_REJECTED = ErrorCode.of(1000011039, "跳过仅由 AI 执行产生");
     public static final ErrorCode FT_ENV_NOT_FOUND = ErrorCode.of(1000011040, "环境不存在");
     public static final ErrorCode FT_ENV_ENTRY_REFERENCED = ErrorCode.of(1000011041, "条目被预置动作引用，请先修改");

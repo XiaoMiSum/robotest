@@ -71,6 +71,8 @@ public class UiExecutionSupport {
             throw ServiceExceptionUtil.get(ErrorCodeConstants.FT_NO_CASE_TO_EXECUTE);
         }
         List<TestPlanNodeSnapshot> cases = selectCases(input, allCases);
+        // 用例范围确定后才能按真实执行数计算批次上限；请求值在此只允许下调
+        input = input.resolve(cases.size());
         FtEnvironment environment = environmentMapper.findByProjectIdAndId(projectId, input.environmentId());
         if (environment == null || environment.getEntryUrl() == null || environment.getEntryUrl().isBlank()) {
             throw ServiceExceptionUtil.get(ErrorCodeConstants.FT_ENV_NOT_IN_PROJECT);

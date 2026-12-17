@@ -407,7 +407,24 @@ export interface UiExecParams {
   batchActionLimit: number
   batchActionLimitMax: number
   batchTokenLimit: number
+  batchTokenLimitMax: number
   batchCostLimit: number
+  batchCostLimitMax: number
+  /** 批次上限按用例数计算规则；selected 时前端按勾选数重算 */
+  budgetFormula: UiExecBudgetFormula | null
+}
+
+export interface UiExecBudgetFormula {
+  caseCount: number
+  actionBase: number
+  actionPerCase: number
+  actionAbsoluteMax: number
+  tokenBase: number
+  tokenPerCase: number
+  tokenAbsoluteMax: number
+  costBase: number
+  costPerCase: number
+  costAbsoluteMax: number
 }
 
 export interface UiExecRunnerSnapshot {

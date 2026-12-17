@@ -22,6 +22,7 @@ const {
   environmentHint,
   correctableFields,
   canSubmit,
+  budgetLimit,
   modelId,
   scope,
   selectedCaseIds,
@@ -56,6 +57,14 @@ const caseGroups = computed(() => {
 })
 
 const params = computed(() => precheck.value?.params ?? null)
+
+/** 批次上限提示随范围与勾选数刷新，展示当前范围的计算值与可填上界 */
+const budgetHint = computed(() => {
+  const limit = budgetLimit.value
+  if (!limit) return ''
+  const format = (value: number) => value.toLocaleString('en-US')
+  return `动作 / token / 成本留空按当前用例数自动计算（${limit.caseCount} 条用例：动作 ≤${format(limit.action)}、token ≤${format(limit.token)}、成本 ≤${format(limit.cost)}）；只允许下调`
+})
 
 defineExpose({ open })
 </script>
@@ -177,7 +186,7 @@ defineExpose({ open })
                   v-model="batchActionLimit"
                   class="ai-exec-dialog__limit-input"
                   inputmode="numeric"
-                  :placeholder="String(params?.batchActionLimit ?? 500)"
+                  :placeholder="String(budgetLimit?.action ?? '')"
                 />
               </div>
               <div>
@@ -186,7 +195,7 @@ defineExpose({ open })
                   v-model="batchTokenLimit"
                   class="ai-exec-dialog__limit-input"
                   inputmode="numeric"
-                  :placeholder="String(params?.batchTokenLimit ?? 3000000)"
+                  :placeholder="String(budgetLimit?.token ?? '')"
                 />
               </div>
               <div>
@@ -195,13 +204,11 @@ defineExpose({ open })
                   v-model="batchCostLimit"
                   class="ai-exec-dialog__limit-input"
                   inputmode="numeric"
-                  :placeholder="String(params?.batchCostLimit ?? 50)"
+                  :placeholder="String(budgetLimit?.cost ?? '')"
                 />
               </div>
             </div>
-            <span class="ai-exec-dialog__hint">
-              动作 1–{{ params?.batchActionLimitMax ?? 500 }}；token / 成本只允许下调，留空取默认
-            </span>
+            <span class="ai-exec-dialog__hint">{{ budgetHint }}</span>
           </el-form-item>
 
           <el-form-item v-if="runnerHint" label="执行端">

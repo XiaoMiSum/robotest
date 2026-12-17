@@ -39,6 +39,18 @@ function limitNumber(text: string, fallback: number): number {
   return trimmed !== '' && Number.isFinite(value) ? value : fallback
 }
 
+/** 批次上限按用例数放大：base 为最低保障，perCase 为每用例增量，max 为绝对安全阀。 */
+function scaleLimit(count: number, base: number, perCase: number, max: number): number {
+  return Math.min(max, Math.max(base, count * perCase))
+}
+
+export interface UiExecBudgetLimit {
+  caseCount: number
+  action: number
+  token: number
+  cost: number
+}
+
 export function useAiExecutionLaunch(options: UseAiExecutionLaunchOptions) {
   const visible = ref(false)
   const loading = ref(false)
@@ -61,6 +73,30 @@ export function useAiExecutionLaunch(options: UseAiExecutionLaunchOptions) {
   const models = computed(() => precheck.value?.models ?? [])
   const environments = computed(() => precheck.value?.environments ?? [])
   const cases = computed(() => precheck.value?.cases ?? [])
+
+  /** 当前用例范围的计算上限：all 按全部关联用例，selected 按实际勾选数（详设 09 §3.8） */
+  const budgetLimit = computed<UiExecBudgetLimit | null>(() => {
+    const data = precheck.value
+    const params = data?.params
+    if (!data || !params) return null
+    const caseCount = scope.value === 'selected' ? selectedCaseIds.value.length : data.totalAssociated
+    const formula = params.budgetFormula
+    if (!formula) {
+      // 旧服务端未下发公式时退回 precheck 计算值，仍按当前范围收口
+      return {
+        caseCount,
+        action: params.batchActionLimitMax,
+        token: params.batchTokenLimitMax,
+        cost: params.batchCostLimitMax,
+      }
+    }
+    return {
+      caseCount,
+      action: scaleLimit(caseCount, formula.actionBase, formula.actionPerCase, formula.actionAbsoluteMax),
+      token: scaleLimit(caseCount, formula.tokenBase, formula.tokenPerCase, formula.tokenAbsoluteMax),
+      cost: scaleLimit(caseCount, formula.costBase, formula.costPerCase, formula.costAbsoluteMax),
+    }
+  })
 
   const blockType = computed<UiExecBlockType | null>(() => precheck.value?.blockType ?? null)
   const blockReason = computed(() => precheck.value?.blockReason ?? null)
@@ -107,13 +143,16 @@ export function useAiExecutionLaunch(options: UseAiExecutionLaunchOptions) {
     if (models.value.length === 0 || environments.value.length === 0) return false
     const params = data.params
     if (!params) return false
+    const limits = budgetLimit.value
+    if (!limits) return false
     const step = limitNumber(stepActionLimit.value, params.stepActionLimit)
-    const batch = limitNumber(batchActionLimit.value, params.batchActionLimit)
-    const tokens = limitNumber(batchTokenLimit.value, params.batchTokenLimit)
-    const cost = limitNumber(batchCostLimit.value, params.batchCostLimit)
+    const batch = limitNumber(batchActionLimit.value, limits.action)
+    const tokens = limitNumber(batchTokenLimit.value, limits.token)
+    const cost = limitNumber(batchCostLimit.value, limits.cost)
     if (step < 1 || step > params.stepActionLimitMax) return false
-    if (batch < 1 || batch > params.batchActionLimitMax) return false
-    if (tokens < 1 || cost < 1) return false
+    if (batch < 1 || batch > limits.action) return false
+    if (tokens < 1 || tokens > limits.token) return false
+    if (cost < 1 || cost > limits.cost) return false
     if (scope.value === 'selected' && selectedCaseIds.value.length === 0) return false
     return true
   })
@@ -139,9 +178,10 @@ export function useAiExecutionLaunch(options: UseAiExecutionLaunchOptions) {
       : []
     const params = data.params
     stepActionLimit.value = params ? String(params.stepActionLimit) : ''
-    batchActionLimit.value = params ? String(params.batchActionLimit) : ''
-    batchTokenLimit.value = params ? String(params.batchTokenLimit) : ''
-    batchCostLimit.value = params ? String(params.batchCostLimit) : ''
+    // 批次上限不预填：切换范围或勾选用例后残留旧值会误导用户，留空由 placeholder + 服务端按用例数计算
+    batchActionLimit.value = ''
+    batchTokenLimit.value = ''
+    batchCostLimit.value = ''
   }
 
   async function loadPrecheck(keepDialog: boolean, preserve = false): Promise<void> {
@@ -177,6 +217,8 @@ export function useAiExecutionLaunch(options: UseAiExecutionLaunchOptions) {
 
   async function submit(): Promise<void> {
     if (!canSubmit.value || !precheck.value?.snapshotRevision) return
+    const limits = budgetLimit.value
+    if (!limits) return
     submitting.value = true
     submitError.value = ''
     const input: UiExecSubmitInput = {
@@ -186,9 +228,9 @@ export function useAiExecutionLaunch(options: UseAiExecutionLaunchOptions) {
       environmentId: environmentId.value,
       modelId: modelId.value,
       stepActionLimit: limitNumber(stepActionLimit.value, 50),
-      batchActionLimit: limitNumber(batchActionLimit.value, 500),
-      batchTokenLimit: limitNumber(batchTokenLimit.value, 3_000_000),
-      batchCostLimit: limitNumber(batchCostLimit.value, 50),
+      batchActionLimit: limitNumber(batchActionLimit.value, limits.action),
+      batchTokenLimit: limitNumber(batchTokenLimit.value, limits.token),
+      batchCostLimit: limitNumber(batchCostLimit.value, limits.cost),
     }
     if (scope.value === 'selected') input.caseIds = [...selectedCaseIds.value]
     try {
@@ -229,6 +271,7 @@ export function useAiExecutionLaunch(options: UseAiExecutionLaunchOptions) {
     loadError,
     submitError,
     relaunch,
+    budgetLimit,
     models,
     environments,
     cases,
