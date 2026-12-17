@@ -115,17 +115,9 @@ public class AiExecPrecheckServiceImpl implements AiExecPrecheckService {
                 .filter(item -> !item.isActionOutcomeUnknown()
                         && (isUntested(item.getLastResult()) || "block".equals(item.getLastResult())))
                 .count());
-        int caseCount = cases.size();
         AiExecPrecheckRespDTO.Params params = new AiExecPrecheckRespDTO.Params();
         params.setStepActionLimit(UiExecutionInput.STEP_ACTION_MAX / 4);
         params.setStepActionLimitMax(UiExecutionInput.STEP_ACTION_MAX);
-        params.setBatchActionLimit(UiExecutionInput.batchActionLimitFor(caseCount));
-        params.setBatchActionLimitMax(UiExecutionInput.batchActionLimitFor(caseCount));
-        params.setBatchTokenLimit(UiExecutionInput.batchTokenLimitFor(caseCount));
-        params.setBatchTokenLimitMax(UiExecutionInput.batchTokenLimitFor(caseCount));
-        params.setBatchCostLimit(UiExecutionInput.batchCostLimitFor(caseCount));
-        params.setBatchCostLimitMax(UiExecutionInput.batchCostLimitFor(caseCount));
-        params.setBudgetFormula(budgetFormula(caseCount));
         resp.setParams(params);
 
         // 阻断优先级仍按详设 3.7：执行端 → 有效环境 → 计划用例，仅把装载与判定解耦
@@ -141,21 +133,6 @@ public class AiExecPrecheckServiceImpl implements AiExecPrecheckService {
             return block(resp, "no_plan_cases", "hard", List.of());
         }
         return resp;
-    }
-
-    private static AiExecPrecheckRespDTO.BudgetFormula budgetFormula(int caseCount) {
-        AiExecPrecheckRespDTO.BudgetFormula formula = new AiExecPrecheckRespDTO.BudgetFormula();
-        formula.setCaseCount(caseCount);
-        formula.setActionBase(UiExecutionInput.BATCH_ACTION_MIN);
-        formula.setActionPerCase(UiExecutionInput.BATCH_ACTION_PER_CASE);
-        formula.setActionAbsoluteMax(UiExecutionInput.BATCH_ACTION_MAX);
-        formula.setTokenBase(UiExecutionInput.TOKEN_MIN);
-        formula.setTokenPerCase(UiExecutionInput.TOKEN_PER_CASE);
-        formula.setTokenAbsoluteMax(UiExecutionInput.TOKEN_MAX);
-        formula.setCostBase(UiExecutionInput.COST_MIN);
-        formula.setCostPerCase(UiExecutionInput.COST_PER_CASE);
-        formula.setCostAbsoluteMax(UiExecutionInput.COST_MAX);
-        return formula;
     }
 
     private AiExecPrecheckRespDTO block(AiExecPrecheckRespDTO resp, String reason, String type,

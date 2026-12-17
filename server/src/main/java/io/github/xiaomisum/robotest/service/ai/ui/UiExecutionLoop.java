@@ -57,8 +57,6 @@ public class UiExecutionLoop {
     private static final Set<String> ACTIONABLE_ROLES = Set.of("button", "link", "input", "textarea", "select",
             "option", "checkbox", "radio", "switch", "tab", "menuitem", "combobox", "slider", "spinbutton",
             "searchbox", "textbox", "file", "img", "dialog", "alertdialog");
-    private static final int CONSECUTIVE_BLOCK_LIMIT = 3;
-    private static final long MAX_BATCH_MILLIS = 4L * 60 * 60 * 1000;
     private static final Duration ACTION_WAIT = Duration.ofSeconds(30);
     private static final Duration OBSERVE_WAIT = Duration.ofSeconds(30);
     private static final Pattern CREDENTIAL_PLACEHOLDER = Pattern.compile("\\{\\{([^{}]{1,100})\\}\\}");
@@ -91,7 +89,7 @@ public class UiExecutionLoop {
     @Resource
     private UiPresetCredentials caseCredentials;
 
-    public void run(AiTask task, UUID executionId, RunnerInstanceService.DispatchResult dispatch, Instant deadline) {
+    public void run(AiTask task, UUID executionId, RunnerInstanceService.DispatchResult dispatch) {
         AiTaskExecution execution = executionMapper.selectById(executionId);
         if (execution == null || !Constants.AiTaskExecutionStatus.RUNNING.equals(execution.getStatus())) {
             return;
@@ -104,9 +102,8 @@ public class UiExecutionLoop {
             return;
         }
         ExecutionControl control = new ExecutionControl(execution, budgetGuard, executionMapper, traces, lifecycle);
-        long started = System.currentTimeMillis();
         try {
-            Map<String, Object> resultMeta = iterateCases(task, execution, model, dispatch, deadline, control, started);
+            Map<String, Object> resultMeta = iterateCases(task, execution, model, dispatch, control);
             finishSuccess(task, executionId, dispatch, resultMeta, control.usage());
         } catch (StopSignal stop) {
             finishAbort(task, executionId, dispatch, stop.reason(), stop.code(), stop.getMessage(),
@@ -124,13 +121,11 @@ public class UiExecutionLoop {
     }
 
     private Map<String, Object> iterateCases(AiTask task, AiTaskExecution execution, AiModelConfig model,
-                                             RunnerInstanceService.DispatchResult dispatch, Instant deadline,
-                                             ExecutionControl control, long started) {
+                                             RunnerInstanceService.DispatchResult dispatch,
+                                             ExecutionControl control) {
         UiExecutionInput input = UiExecutionInput.parse(task.getInput());
         Map<?, ?> frozen = task.getInput().get("frozen") instanceof Map<?, ?> value ? value : Map.of();
         List<Map<String, Object>> cases = caseNodes(frozen);
-        // 兼容历史冻结数据：缺省上限按冻结用例数补算，显式值仍受同一上限约束
-        input = input.resolve(cases.size());
         UiActionPolicy.Config config = UiActionPolicy.config(frozen);
         Map<String, Object> counts = new LinkedHashMap<>();
         counts.put(Constants.ExecutionResult.PASS, 0);
@@ -140,17 +135,16 @@ public class UiExecutionLoop {
         counts.put(Constants.ExecutionResult.UNTESTED, 0);
         List<Map<String, Object>> caseResults = new ArrayList<>();
         int[] actions = {0};
-        int[] consecutive = {0};
 
         for (Map<String, Object> caseNode : cases) {
             String nodeId = String.valueOf(caseNode.get("nodeId"));
             int caseSort = ((Number) caseNode.getOrDefault("sortOrder", 0)).intValue();
             try {
-                checkStop(task, execution.getId(), input, dispatch, deadline, control, started, actions[0], nodeId, caseSort);
+                checkStop(task, execution.getId(), dispatch, control, actions[0], nodeId, caseSort);
                 String result;
                 try {
                     result = runCase(task, execution, model, dispatch, frozen, config, input, caseNode, caseSort,
-                            control, actions, deadline, started);
+                            control, actions);
                 } catch (CaseBlockSignal e) {
                     result = Constants.ExecutionResult.BLOCK;
                     recordStatus(execution.getId(), caseSummary(caseSort, caseNode, "阻塞：" + e.getMessage()),
@@ -162,11 +156,6 @@ public class UiExecutionLoop {
                 item.put("title", String.valueOf(caseNode.getOrDefault("title", "")));
                 item.put("result", result);
                 caseResults.add(item);
-                consecutive[0] = Constants.ExecutionResult.BLOCK.equals(result) ? consecutive[0] + 1 : 0;
-                if (consecutive[0] >= CONSECUTIVE_BLOCK_LIMIT) {
-                    throw new StopSignal("consecutive_blocked", ErrorCodeConstants.AI_EXECUTION_FINISHED.code(),
-                            "连续 " + CONSECUTIVE_BLOCK_LIMIT + " 条用例阻塞，自动停批", Map.of(), actions[0]);
-                }
             } catch (StopSignal stop) {
                 Map<String, Object> partial = partialMeta(counts, caseResults, control.usage(), actions[0]);
                 partial.putAll(stop.partialMeta());
@@ -179,13 +168,13 @@ public class UiExecutionLoop {
     private String runCase(AiTask task, AiTaskExecution execution, AiModelConfig model,
                            RunnerInstanceService.DispatchResult dispatch, Map<?, ?> frozen,
                            UiActionPolicy.Config config, UiExecutionInput input, Map<String, Object> caseNode,
-                           int caseSort, ExecutionControl control, int[] actions, Instant deadline, long started)
+                           int caseSort, ExecutionControl control, int[] actions)
             throws CaseBlockSignal {
         UUID nodeId = parseUuid(caseNode.get("nodeId"));
         Set<String> grantedAliases = new LinkedHashSet<>();
         try {
             return runCaseInner(task, execution, model, dispatch, frozen, config, input, caseNode, nodeId,
-                    caseSort, control, actions, deadline, started, grantedAliases);
+                    caseSort, control, actions, grantedAliases);
         } finally {
             revokeCaseCredentials(task, execution, dispatch, nodeId, grantedAliases);
         }
@@ -194,8 +183,8 @@ public class UiExecutionLoop {
     private String runCaseInner(AiTask task, AiTaskExecution execution, AiModelConfig model,
                            RunnerInstanceService.DispatchResult dispatch, Map<?, ?> frozen,
                            UiActionPolicy.Config config, UiExecutionInput input, Map<String, Object> caseNode,
-                           UUID nodeId, int caseSort, ExecutionControl control, int[] actions, Instant deadline,
-                           long started, Set<String> grantedAliases)
+                           UUID nodeId, int caseSort, ExecutionControl control, int[] actions,
+                           Set<String> grantedAliases)
             throws CaseBlockSignal {
         UUID planId = parseUuid(frozen.get("planId"));
         String caseContext = buildCaseContext(frozen, caseNode);
@@ -220,7 +209,7 @@ public class UiExecutionLoop {
             int stepActions = 0;
             boolean stepDone = false;
             while (!stepDone) {
-                checkStop(task, execution.getId(), input, dispatch, deadline, control, started, actions[0], nodeId.toString(), caseSort);
+                checkStop(task, execution.getId(), dispatch, control, actions[0], nodeId.toString(), caseSort);
                 if (stepActions >= input.stepActionLimit()) {
                     throw new CaseBlockSignal("step_action_limit");
                 }
@@ -250,14 +239,10 @@ public class UiExecutionLoop {
                 String actionText = UiTraceText.describe(decision.action(), params, latest);
                 traces.record(execution.getId(), Constants.AiTraceEventType.AI_DECISION, actionText,
                         decisionDetail(decision, params, decisionCall));
-                if (actions[0] >= input.batchActionLimit()) {
-                    throw new StopSignal("batch_actions_exhausted", ErrorCodeConstants.AI_EXECUTION_FINISHED.code(),
-                            "批次动作数耗尽", Map.of(), actions[0]);
-                }
                 actions[0]++;
                 long budgetSeq = actions[0];
                 ensureCaseCredentials(task, execution, dispatch, frozen, nodeId, decision.action(), params,
-                        grantedAliases, deadline);
+                        grantedAliases);
                 RunnerActionResult result;
                 try {
                     result = sessions.executeAction(dispatch, task.getId(), budgetSeq, decision.action(), params,
@@ -280,8 +265,8 @@ public class UiExecutionLoop {
                         result.reasonCode(), afterAction, result.screenshotRef(), control);
                 recordStatus(execution.getId(),
                         progressSummary(caseSort, caseNode, index + 1, steps.size(), actions[0]),
-                        progressDetail(nodeId, caseSort, caseTitle(caseNode), index + 1, steps.size(), actions[0],
-                                input.batchActionLimit(), result.ok()));
+                        progressDetail(nodeId, caseSort, caseTitle(caseNode), index + 1, steps.size(),
+                                actions[0], result.ok()));
                 latest = afterAction;
                 String signature = actionSignature(decision.action(), params);
                 // 历史带上参数：只写动作名会让模型看不出「同参数原样重试」，也就无法自纠。
@@ -466,25 +451,11 @@ public class UiExecutionLoop {
         return context;
     }
 
-    private void checkStop(AiTask task, UUID executionId, UiExecutionInput input,
-                           RunnerInstanceService.DispatchResult dispatch, Instant deadline,
-                           ExecutionControl control, long started, int actions, String nodeId, int caseSort) {
+    private void checkStop(AiTask task, UUID executionId,
+                           RunnerInstanceService.DispatchResult dispatch,
+                           ExecutionControl control, int actions, String nodeId, int caseSort) {
         if (!lifecycle.isCurrentActive(task.getId(), executionId) || !isActiveExecution(task)) {
             throw new StopSignal("cancelled", ErrorCodeConstants.AI_TASK_ABORTED_BY_USER.code(), "用户中止或执行失活",
-                    unknownCaseMeta(nodeId, caseSort, "action", null), actions);
-        }
-        if (System.currentTimeMillis() - started >= MAX_BATCH_MILLIS || Instant.now().isAfter(deadline)) {
-            throw new StopSignal("timeout", ErrorCodeConstants.AI_EXECUTION_FINISHED.code(), "批次超过 4 小时",
-                    unknownCaseMeta(nodeId, caseSort, "action", null), actions);
-        }
-        if (actions >= input.batchActionLimit()) {
-            throw new StopSignal("batch_actions_exhausted", ErrorCodeConstants.AI_EXECUTION_FINISHED.code(),
-                    "批次动作数耗尽", unknownCaseMeta(nodeId, caseSort, "action", null), actions);
-        }
-        ExecutionLifecycle.Usage usage = control.usage();
-        if ((long) usage.tokensIn() + usage.tokensOut() >= input.batchTokenLimit()
-                || usage.cost().compareTo(BigDecimal.valueOf(input.batchCostLimit())) >= 0) {
-            throw new StopSignal("budget_exhausted", ErrorCodeConstants.AI_EXECUTION_FINISHED.code(), "批次预算耗尽",
                     unknownCaseMeta(nodeId, caseSort, "action", null), actions);
         }
     }
@@ -542,12 +513,11 @@ public class UiExecutionLoop {
     }
 
     private static Map<String, Object> progressDetail(UUID nodeId, int caseSort, String caseTitle, int step, int total,
-                                                      int actions, int actionLimit, boolean ok) {
+                                                      int actions, boolean ok) {
         Map<String, Object> detail = detail("running", nodeId == null ? null : nodeId.toString(), caseSort, caseTitle);
         detail.put("step", step);
         detail.put("stepTotal", total);
         detail.put("actions", actions);
-        detail.put("actionLimit", actionLimit);
         detail.put("ok", ok);
         return detail;
     }
@@ -689,8 +659,8 @@ public class UiExecutionLoop {
      */
     private void ensureCaseCredentials(AiTask task, AiTaskExecution execution,
                                        RunnerInstanceService.DispatchResult dispatch, Map<?, ?> frozen, UUID nodeId,
-                                       String action, Map<String, Object> params, Set<String> grantedAliases,
-                                       Instant deadline) throws CaseBlockSignal {
+                                       String action, Map<String, Object> params, Set<String> grantedAliases)
+            throws CaseBlockSignal {
         if (!"fill".equals(action) || !(params.get("value") instanceof String value)) {
             return;
         }
@@ -719,7 +689,7 @@ public class UiExecutionLoop {
         union.addAll(needed);
         Map<String, Object> grant;
         try {
-            grant = caseCredentials.grant(task.getProjectId(), UUID.fromString(environmentId), union, deadline);
+            grant = caseCredentials.grant(task.getProjectId(), UUID.fromString(environmentId), union);
         } catch (UiPresetCredentials.Unavailable | IllegalArgumentException e) {
             throw new CaseBlockSignal("credential_unavailable");
         }

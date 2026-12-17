@@ -15,7 +15,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.io.IOException;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -46,14 +45,14 @@ public class UiExecutionSessionStarter {
     }
 
     @Async
-    public void start(AiTask task, UUID executionId, RunnerInstanceService.DispatchResult dispatch, Instant deadline) {
-        if (!sessions.start(dispatch, task.getId(), task.getSubmittedBy(), task.getInput(), deadline)) {
+    public void start(AiTask task, UUID executionId, RunnerInstanceService.DispatchResult dispatch) {
+        if (!sessions.start(dispatch, task.getId(), task.getSubmittedBy(), task.getInput())) {
             fail(task.getId(), executionId, dispatch.runnerId());
             return;
         }
         PresetFailure failure;
         try {
-            failure = runPresets(task, executionId, dispatch, deadline);
+            failure = runPresets(task, executionId, dispatch);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             failure = new PresetFailure("preset_failed", "预置动作等待中断");
@@ -66,11 +65,11 @@ public class UiExecutionSessionStarter {
             abortPreset(task.getId(), executionId, dispatch.runnerId(), failure.reason(), failure.message());
             return;
         }
-        loop.run(task, executionId, dispatch, deadline);
+        loop.run(task, executionId, dispatch);
     }
 
-    private PresetFailure runPresets(AiTask task, UUID executionId, RunnerInstanceService.DispatchResult dispatch,
-                                     Instant deadline) throws IOException, ExecutionException, InterruptedException {
+    private PresetFailure runPresets(AiTask task, UUID executionId, RunnerInstanceService.DispatchResult dispatch)
+            throws IOException, ExecutionException, InterruptedException {
         if (!(task.getInput().get("frozen") instanceof Map<?, ?> snapshot)
                 || !(snapshot.get("presets") instanceof Map<?, ?> presets) || presets.isEmpty()) {
             return null;
@@ -96,9 +95,7 @@ public class UiExecutionSessionStarter {
                 steps.add(Map.of("action", action, "params", params));
             }
         }
-        var remaining = Duration.between(Instant.now(), deadline);
-        var limit = Duration.ofSeconds(30L * steps.size());
-        var timeout = remaining.compareTo(limit) < 0 ? remaining : limit;
+        var timeout = Duration.ofSeconds(30L * steps.size());
         var source = (String) presets.get("source");
         RunnerPresetResult result;
         if (aliases.isEmpty()) {
@@ -113,7 +110,7 @@ public class UiExecutionSessionStarter {
                 result = sessions.executePresets(dispatch, task.getId(), source, steps, timeout,
                         () -> {
                             var grant = credentials.grant(task.getProjectId(), UUID.fromString(environmentId),
-                                    aliases, deadline);
+                                    aliases);
                             if (!credentialEvent(executionId, "authorized", aliases.size())) {
                                 throw new UiPresetCredentials.Unavailable();
                             }

@@ -122,7 +122,7 @@ class UiExecutionLoopTest {
                 .thenAnswer(invocation -> new RunnerObserveResult(invocation.getArgument(2),
                         Map.of("title", "验证页"), "b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3"));
 
-        loop.run(task, execution.getId(), dispatch, Instant.now().plusSeconds(300));
+        loop.run(task, execution.getId(), dispatch);
 
         verify(writeback).appendVerifiedVerdict(eq(task.getId()), eq(execution.getId()), eq(nodeId),
                 argThat(result -> result.verdict() == UiVerdictValidator.Verdict.PASS
@@ -158,7 +158,7 @@ class UiExecutionLoopTest {
                 .thenAnswer(invocation -> new RunnerObserveResult(invocation.getArgument(2),
                         Map.of("title", "验证页"), "b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3"));
 
-        loop.run(task, execution.getId(), dispatch, Instant.now().plusSeconds(300));
+        loop.run(task, execution.getId(), dispatch);
 
         verify(decisions, times(2)).call(eq(task), eq(execution), eq(model), eq(UiStepDecisionClient.VERDICT_SCENE),
                 argThat(variables -> variables.get("evidence").contains("items[].evidence 逐字照抄：")
@@ -197,7 +197,7 @@ class UiExecutionLoopTest {
                 .thenAnswer(invocation -> new RunnerObserveResult(invocation.getArgument(2),
                         Map.of("title", "验证页"), "b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3"));
 
-        loop.run(task, execution.getId(), dispatch, Instant.now().plusSeconds(300));
+        loop.run(task, execution.getId(), dispatch);
 
         // 模型第二次决策必须看到重观察后的界面，否则会照着「弹窗还开着」的旧快照再点一次确定
         verify(sessions).observe(eq(dispatch), eq(task.getId()), any(UUID.class), eq("stale"), any());
@@ -217,7 +217,7 @@ class UiExecutionLoopTest {
                 "accounts", List.of(Map.of("alias", "admin", "role", "管理员")),
                 "execParams", Map.of("readOnly", true)));
         task.setInput(input);
-        when(caseCredentials.grant(any(), any(), anySet(), any())).thenReturn(Map.of(
+        when(caseCredentials.grant(any(), any(), anySet())).thenReturn(Map.of(
                 "expiresAt", Instant.now().plusSeconds(300).toString(),
                 "credentials", Map.of("admin", "secret")));
         when(decisions.call(eq(task), eq(execution), eq(model), eq(UiStepDecisionClient.DECISION_SCENE),
@@ -239,7 +239,7 @@ class UiExecutionLoopTest {
                 .thenAnswer(invocation -> new RunnerObserveResult(invocation.getArgument(2),
                         Map.of("title", "首页"), "b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3"));
 
-        loop.run(task, execution.getId(), dispatch, Instant.now().plusSeconds(300));
+        loop.run(task, execution.getId(), dispatch);
 
         verify(sessions).grantCaseCredentials(eq(dispatch), eq(task.getId()), eq(nodeId.toString()),
                 any(), eq(Map.of("admin", "secret")));
@@ -253,7 +253,7 @@ class UiExecutionLoopTest {
     }
 
     @Test
-    void threeConsecutiveDecisionBlocksAbortBatch() {
+    void consecutiveBlocksDoNotAbortBatch() {
         task.setInput(input(UUID.randomUUID(), UUID.randomUUID(), List.of(
                 caseNode(UUID.randomUUID(), "A", "预期A"),
                 caseNode(UUID.randomUUID(), "B", "预期B"),
@@ -262,14 +262,18 @@ class UiExecutionLoopTest {
                 anyMap(), anyString(), nullable(String.class), nullable(String.class), anyMap(), any(ExecutionControl.class)))
                 .thenReturn(call("not json"));
 
-        loop.run(task, execution.getId(), dispatch, Instant.now().plusSeconds(300));
+        loop.run(task, execution.getId(), dispatch);
 
-        verify(lifecycle).terminateWithAbortMeta(eq(task.getId()), eq(execution.getId()),
-                eq(ErrorCodeConstants.AI_EXECUTION_FINISHED.code()), contains("连续 3 条用例阻塞"),
-                argThat(meta -> "consecutive_blocked".equals(meta.get("reason"))));
+        // 连续阻塞只影响该用例，其余用例继续执行，批次随范围穷尽正常结束
+        verify(lifecycle).succeed(eq(task.getId()), eq(execution.getId()), eq(List.of()),
+                argThat(meta -> {
+                    Object counts = meta.get("counts");
+                    return counts instanceof Map<?, ?> map
+                            && Integer.valueOf(3).equals(map.get(Constants.ExecutionResult.BLOCK));
+                }), any(), eq(false));
+        verify(lifecycle, never()).terminateWithAbortMeta(any(), any(), anyInt(), any(), any());
         verify(writeback, never()).appendVerifiedVerdict(any(), any(), any(), any(), any());
-        verify(sessions).end(task.getId(), "aborted");
-        verify(screenshotCleanup).scheduleForExecution(task.getProjectId(), execution.getId());
+        verify(sessions).end(task.getId(), "done");
     }
 
     @Test
@@ -280,7 +284,7 @@ class UiExecutionLoopTest {
         when(sessions.executeAction(eq(dispatch), eq(task.getId()), anyLong(), eq("click"), anyMap(), any()))
                 .thenThrow(new IllegalStateException("runner lost"));
 
-        loop.run(task, execution.getId(), dispatch, Instant.now().plusSeconds(300));
+        loop.run(task, execution.getId(), dispatch);
 
         verify(lifecycle).terminateWithAbortMeta(eq(task.getId()), eq(execution.getId()),
                 eq(ErrorCodeConstants.RUNNER_NOT_AVAILABLE.code()), contains("Runner 会话不可用"),
@@ -404,9 +408,6 @@ class UiExecutionLoopTest {
         input.put("snapshotRevision", "rev");
         input.put("environmentId", environmentId.toString());
         input.put("stepActionLimit", 50);
-        input.put("batchActionLimit", 500);
-        input.put("batchTokenLimit", 3_000_000);
-        input.put("batchCostLimit", 50);
         input.put("frozen", frozen);
         return input;
     }

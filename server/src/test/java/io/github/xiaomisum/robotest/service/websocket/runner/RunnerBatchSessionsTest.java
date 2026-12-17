@@ -193,7 +193,7 @@ class RunnerBatchSessionsTest {
         return sessions.start(new RunnerInstanceService.DispatchResult("runner", "desktop-hosted", owner,
                         lease.getLeaseExpiresAt(), "selected"), taskId, owner,
                 Map.of("frozen", Map.of("environment", Map.of(),
-                        "cases", List.of(Map.of("title", "fixture")))), Instant.now().plusSeconds(30));
+                        "cases", List.of(Map.of("title", "fixture")))));
     }
 
     private WebSocketSession register(String id) {

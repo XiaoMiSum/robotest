@@ -60,9 +60,8 @@ public class UiExecutionTypeAdapter implements TaskTypeAdapter {
 
     @Override
     public Map<String, Object> defaultBudget() {
-        // 兜底仅用于绕过专用提交入口的异常路径；正常提交按实际用例数动态签发（UiExecutionInput.budgetDefaults）
-        return Map.of("maxSteps", UiExecutionInput.BATCH_ACTION_MIN + 10 * 10 + 50,
-                "maxTokens", UiExecutionInput.TOKEN_MIN, "maxCost", UiExecutionInput.COST_MIN);
+        // UI 批次不设总量与时长上限：不签发预算维度，通用三维闸门按缺省（无穷）处理
+        return Map.of();
     }
 
     @Override

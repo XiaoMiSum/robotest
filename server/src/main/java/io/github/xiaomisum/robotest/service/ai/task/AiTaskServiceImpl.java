@@ -71,8 +71,6 @@ import xyz.migoo.framework.common.pojo.PageResult;
 import xyz.migoo.framework.security.core.annotation.AuditLog;
 
 import java.math.BigDecimal;
-import java.time.Duration;
-import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -205,8 +203,7 @@ public class AiTaskServiceImpl implements AiTaskService {
         if (taskMapper.findRunningUiByPlanId(projectId, planId) != null) {
             throw ServiceExceptionUtil.get(ErrorCodeConstants.FT_PLAN_AI_RUNNING);
         }
-        Map<String, Object> budget = budgetGuard.sign(
-                validated.input().budgetDefaults(validated.cases().size()), null);
+        Map<String, Object> budget = budgetGuard.sign(Map.of(), null);
         TransactionTemplate template = new TransactionTemplate(transactionManager);
         CreatedRun created;
         try {
@@ -245,12 +242,11 @@ public class AiTaskServiceImpl implements AiTaskService {
                 task.setInput(frozen);
                 AiTaskExecution execution = createExecution(task.getId(), userId,
                         Constants.AiTaskType.UI_EXECUTION, validated.model().getId(), budget, null);
-                Instant deadline = Instant.now().plus(Duration.ofHours(4));
                 TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                     @Override
                     public void afterCommit() {
                         try {
-                            uiExecutionSessionStarter.start(task, execution.getId(), dispatch, deadline);
+                            uiExecutionSessionStarter.start(task, execution.getId(), dispatch);
                         } catch (TaskRejectedException ignored) {
                             uiExecutionSessionStarter.fail(task.getId(), execution.getId(), dispatch.runnerId());
                         }

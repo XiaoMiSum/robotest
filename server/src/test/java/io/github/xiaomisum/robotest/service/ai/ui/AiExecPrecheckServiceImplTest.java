@@ -338,17 +338,7 @@ class AiExecPrecheckServiceImplTest {
         assertEquals(1, resp.getCases().size());
         assertNotNull(resp.getParams());
         assertEquals(UiExecutionInput.STEP_ACTION_MAX / 4, resp.getParams().getStepActionLimit());
-        // 单条用例取最低保障，动作 / token / 成本同口径
-        assertEquals(500, resp.getParams().getBatchActionLimit());
-        assertEquals(500, resp.getParams().getBatchActionLimitMax());
-        assertEquals(3_000_000, resp.getParams().getBatchTokenLimit());
-        assertEquals(3_000_000, resp.getParams().getBatchTokenLimitMax());
-        assertEquals(50, resp.getParams().getBatchCostLimit());
-        assertEquals(50, resp.getParams().getBatchCostLimitMax());
-        assertNotNull(resp.getParams().getBudgetFormula());
-        assertEquals(1, resp.getParams().getBudgetFormula().getCaseCount());
-        assertEquals(100, resp.getParams().getBudgetFormula().getActionPerCase());
-        assertEquals(2_000, resp.getParams().getBudgetFormula().getActionAbsoluteMax());
+        assertEquals(UiExecutionInput.STEP_ACTION_MAX, resp.getParams().getStepActionLimitMax());
     }
 
     private void stubMemberAndPlan() {

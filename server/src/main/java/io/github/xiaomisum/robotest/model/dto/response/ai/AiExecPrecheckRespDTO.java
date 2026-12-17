@@ -90,28 +90,6 @@ public class AiExecPrecheckRespDTO {
     public static class Params {
         private int stepActionLimit;
         private int stepActionLimitMax;
-        private int batchActionLimit;
-        private int batchActionLimitMax;
-        private int batchTokenLimit;
-        private int batchTokenLimitMax;
-        private int batchCostLimit;
-        private int batchCostLimitMax;
-        private BudgetFormula budgetFormula;
-    }
-
-    @Data
-    @Schema(description = "批次上限按用例数计算规则；scope=selected 时前端按实际勾选数重算")
-    public static class BudgetFormula {
-        private int caseCount;
-        private int actionBase;
-        private int actionPerCase;
-        private int actionAbsoluteMax;
-        private int tokenBase;
-        private int tokenPerCase;
-        private int tokenAbsoluteMax;
-        private int costBase;
-        private int costPerCase;
-        private int costAbsoluteMax;
     }
 
     @Data

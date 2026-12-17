@@ -10,7 +10,7 @@ import io.github.xiaomisum.robotest.service.websocket.runner.RunnerInstanceServi
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerPresetResult;
 import org.junit.jupiter.api.Test;
 
-import java.time.Instant;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -40,11 +40,11 @@ class UiExecutionSessionStarterTest {
         UUID executionId = UUID.randomUUID();
         var dispatch = dispatch(task);
 
-        starter.start(task, executionId, dispatch, Instant.now().plusSeconds(30));
+        starter.start(task, executionId, dispatch);
 
         var order = inOrder(sessions, lifecycle, instances);
         order.verify(sessions).start(eq(dispatch), eq(task.getId()),
-                eq(task.getSubmittedBy()), eq(task.getInput()), any());
+                eq(task.getSubmittedBy()), eq(task.getInput()));
         order.verify(lifecycle).terminateWithAbortMeta(task.getId(), executionId,
                 ErrorCodeConstants.RUNNER_NOT_AVAILABLE.code(), "执行端会话启动失败",
                 Map.of("reason", "session_start_failed", "unknownCaseIds", List.of()));
@@ -56,13 +56,13 @@ class UiExecutionSessionStarterTest {
     void successfulHandshakeKeepsTaskAndLeaseActive() {
         AiTask task = task();
         var dispatch = dispatch(task);
-        Instant deadline = Instant.now().plusSeconds(30);
-        when(sessions.start(dispatch, task.getId(), task.getSubmittedBy(), task.getInput(), deadline)).thenReturn(true);
+
+        when(sessions.start(dispatch, task.getId(), task.getSubmittedBy(), task.getInput())).thenReturn(true);
 
         UUID executionId = UUID.randomUUID();
-        starter.start(task, executionId, dispatch, deadline);
+        starter.start(task, executionId, dispatch);
 
-        verify(loop).run(task, executionId, dispatch, deadline);
+        verify(loop).run(task, executionId, dispatch);
         verifyNoInteractions(lifecycle, instances);
     }
 
@@ -73,10 +73,10 @@ class UiExecutionSessionStarterTest {
                 "reason", "preset_failed", "message", "预置参数不完整"))));
         UUID executionId = UUID.randomUUID();
         var dispatch = dispatch(task);
-        Instant deadline = Instant.now().plusSeconds(30);
-        when(sessions.start(dispatch, task.getId(), task.getSubmittedBy(), task.getInput(), deadline)).thenReturn(true);
 
-        starter.start(task, executionId, dispatch, deadline);
+        when(sessions.start(dispatch, task.getId(), task.getSubmittedBy(), task.getInput())).thenReturn(true);
+
+        starter.start(task, executionId, dispatch);
 
         verify(sessions, never()).executePresets(any(), any(), any(), any(), any());
         verify(sessions).end(task.getId(), "done");
@@ -96,15 +96,16 @@ class UiExecutionSessionStarterTest {
         task.setInput(Map.of("frozen", Map.of("presets", Map.of("source", "project", "steps", steps))));
         UUID executionId = UUID.randomUUID();
         var dispatch = dispatch(task);
-        Instant deadline = Instant.now().plusSeconds(30);
-        when(sessions.start(dispatch, task.getId(), task.getSubmittedBy(), task.getInput(), deadline)).thenReturn(true);
-        when(sessions.executePresets(eq(dispatch), eq(task.getId()), eq("project"), eq(steps), any()))
+
+        when(sessions.start(dispatch, task.getId(), task.getSubmittedBy(), task.getInput())).thenReturn(true);
+        when(sessions.executePresets(eq(dispatch), eq(task.getId()), eq("project"), eq(steps),
+                eq(Duration.ofSeconds(90))))
                 .thenReturn(new RunnerPresetResult(false, 1, "not_found", List.of(
                         new RunnerPresetResult.Step(0, true, null, null),
                         new RunnerPresetResult.Step(1, false, "not_found", null))));
         when(traces.recordIfActive(eq(executionId), any(), any(), any())).thenReturn(true);
 
-        starter.start(task, executionId, dispatch, deadline);
+        starter.start(task, executionId, dispatch);
 
         var order = inOrder(traces, lifecycle);
         order.verify(traces).recordIfActive(executionId, Constants.AiTraceEventType.TOOL_RESULT, "预置动作第 1 步",

@@ -13,6 +13,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -28,12 +29,16 @@ class UiPresetCredentialsTest {
         var environment = new FtEnvironment();
         environment.setAccount(account(SecretCryptoUtil.encrypt(key, "fixture-password")));
         when(environments.findByProjectIdAndId(projectId, environmentId)).thenReturn(environment);
-        Instant deadline = Instant.now().plusSeconds(30);
+        Instant before = Instant.now();
 
-        assertEquals(Map.of("expiresAt", deadline.toString(), "credentials", Map.of("default", "fixture-password")),
-                credentials.grant(projectId, environmentId, Set.of("default"), deadline));
+        Map<String, Object> grant = credentials.grant(projectId, environmentId, Set.of("default"));
+
+        Instant expiresAt = Instant.parse(String.valueOf(grant.get("expiresAt")));
+        // 令牌有效期固定 600s，不再被批次时长截断
+        assertTrue(!expiresAt.isBefore(before.plusSeconds(600)) && !expiresAt.isAfter(Instant.now().plusSeconds(600)));
+        assertEquals(Map.of("default", "fixture-password"), grant.get("credentials"));
         assertThrows(UiPresetCredentials.Unavailable.class,
-                () -> credentials.grant(UUID.randomUUID(), environmentId, Set.of("default"), deadline));
+                () -> credentials.grant(UUID.randomUUID(), environmentId, Set.of("default")));
     }
 
     @Test
@@ -46,7 +51,7 @@ class UiPresetCredentialsTest {
         when(environments.findByProjectIdAndId(projectId, environmentId)).thenReturn(new FtEnvironment());
 
         assertThrows(UiPresetCredentials.Unavailable.class,
-                () -> credentials.grant(projectId, environmentId, Set.of("default"), Instant.now().plusSeconds(30)));
+                () -> credentials.grant(projectId, environmentId, Set.of("default")));
     }
 
     private static FtEnvironment.Account account(String ciphertext) {

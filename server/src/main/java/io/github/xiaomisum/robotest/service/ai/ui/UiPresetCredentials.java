@@ -22,7 +22,7 @@ class UiPresetCredentials {
         this.secretKey = secretKey;
     }
 
-    Map<String, Object> grant(UUID projectId, UUID environmentId, Set<String> aliases, Instant deadline) {
+    Map<String, Object> grant(UUID projectId, UUID environmentId, Set<String> aliases) {
         var environment = environments.findByProjectIdAndId(projectId, environmentId);
         if (environment == null || environment.getAccount() == null) {
             throw new Unavailable();
@@ -42,14 +42,7 @@ class UiPresetCredentials {
             for (String alias : aliases) {
                 secrets.put(alias, plain);
             }
-            Instant now = Instant.now();
-            Instant expires = now.plusSeconds(600);
-            if (deadline.isBefore(expires)) {
-                expires = deadline;
-            }
-            if (!expires.isAfter(now)) {
-                throw new Unavailable();
-            }
+            Instant expires = Instant.now().plusSeconds(600);
             return Map.of("expiresAt", expires.toString(), "credentials", secrets);
         } finally {
             Arrays.fill(key, (byte) 0);

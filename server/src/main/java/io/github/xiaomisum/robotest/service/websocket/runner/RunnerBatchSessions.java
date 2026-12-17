@@ -45,7 +45,7 @@ public class RunnerBatchSessions {
     }
 
     public boolean start(RunnerInstanceService.DispatchResult dispatch, UUID taskId, UUID submitterId,
-                         Map<String, Object> frozen, Instant deadline) {
+                         Map<String, Object> frozen) {
         String runnerId = dispatch.runnerId();
         String connectionId = dispatch.connectionId();
         long beganAt = System.nanoTime();
