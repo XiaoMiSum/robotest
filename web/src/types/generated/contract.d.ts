@@ -6273,29 +6273,6 @@ export interface components {
             runner?: components["schemas"]["RunnerPrecheckSnapshotDTO"];
             progress?: components["schemas"]["Progress"];
         };
-        /** @description 批次上限按用例数计算规则；scope=selected 时前端按实际勾选数重算 */
-        BudgetFormula: {
-            /** Format: int32 */
-            caseCount?: number;
-            /** Format: int32 */
-            actionBase?: number;
-            /** Format: int32 */
-            actionPerCase?: number;
-            /** Format: int32 */
-            actionAbsoluteMax?: number;
-            /** Format: int32 */
-            tokenBase?: number;
-            /** Format: int32 */
-            tokenPerCase?: number;
-            /** Format: int32 */
-            tokenAbsoluteMax?: number;
-            /** Format: int32 */
-            costBase?: number;
-            /** Format: int32 */
-            costPerCase?: number;
-            /** Format: int32 */
-            costAbsoluteMax?: number;
-        };
         /** @description 计划关联用例及默认重发候选判定 */
         CaseItem: {
             /** Format: uuid */
@@ -6328,19 +6305,6 @@ export interface components {
             stepActionLimit?: number;
             /** Format: int32 */
             stepActionLimitMax?: number;
-            /** Format: int32 */
-            batchActionLimit?: number;
-            /** Format: int32 */
-            batchActionLimitMax?: number;
-            /** Format: int32 */
-            batchTokenLimit?: number;
-            /** Format: int32 */
-            batchTokenLimitMax?: number;
-            /** Format: int32 */
-            batchCostLimit?: number;
-            /** Format: int32 */
-            batchCostLimitMax?: number;
-            budgetFormula?: components["schemas"]["BudgetFormula"];
         };
         /** @description 同计划进行中批次提示 */
         Progress: {

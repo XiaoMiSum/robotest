@@ -18052,52 +18052,6 @@
           }
         }
       },
-      "BudgetFormula": {
-        "type": "object",
-        "description": "批次上限按用例数计算规则；scope=selected 时前端按实际勾选数重算",
-        "properties": {
-          "caseCount": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "actionBase": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "actionPerCase": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "actionAbsoluteMax": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "tokenBase": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "tokenPerCase": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "tokenAbsoluteMax": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "costBase": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "costPerCase": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "costAbsoluteMax": {
-            "type": "integer",
-            "format": "int32"
-          }
-        }
-      },
       "CaseItem": {
         "type": "object",
         "description": "计划关联用例及默认重发候选判定",
@@ -18170,33 +18124,6 @@
           "stepActionLimitMax": {
             "type": "integer",
             "format": "int32"
-          },
-          "batchActionLimit": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "batchActionLimitMax": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "batchTokenLimit": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "batchTokenLimitMax": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "batchCostLimit": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "batchCostLimitMax": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "budgetFormula": {
-            "$ref": "#/components/schemas/BudgetFormula"
           }
         }
       },
