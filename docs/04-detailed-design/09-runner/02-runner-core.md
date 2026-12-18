@@ -137,7 +137,7 @@ Runner **不使用数据库**（无 DB 实体，此为裁剪说明）；仅持�
 | `allow_evaluate_disabled` | 环境开关关闭仍下发 evaluate | 拒收 |
 | `budget_seq_mismatch` | 预算序号对账失败 | 服务端以本地预算为准并记录异常 |
 
-> 原因码表只在此登记；服务端的重试、换路、止损决策逻辑见服务侧分册，Runner 不做任何决策。`readOnly=true` 或 `allowEvaluate=false` 时下发 `evaluate` 一律回 `allow_evaluate_disabled`（强制关闭）。无 origin 白名单校验与破坏性动作检测原因码。
+> 原因码表只在此登记；服务端的重试、换路、止损决策逻辑见服务侧分册，Runner 不做任何决策。`readOnly=true` 或 `allowEvaluate=false` 时下发 `evaluate` 一律回 `allow_evaluate_disabled`（强制关闭）。无 origin 白名单校验与破坏性动作检测原因码；服务端在下发前另做 `evaluate` 源码内容护栏（服务侧分册 4.2），Runner 不做内容审查、不新增原因码。
 
 ### 3.3 会话启动与截图上传
 
@@ -222,7 +222,7 @@ Content-Type: application/json
 | `wait` | 等待 ≤10s（服务端已校验，Runner 二次校验） | >10s 拒收 |
 | `screenshot` | 截图经文件域 presigned 直传（申请意向 → PUT → 确认）后回文件资源 UUID 作为 `screenshotRef` | — |
 | `dialog` | accept / dismiss 原生弹窗 | 无弹窗时回 `no_response` |
-| `evaluate` | 主 frame 执行 JS，结果序列化截断（≤64KB）回传 | **四道本地校验**：`readOnly` 开关（**`readOnly=true` 时 evaluate 强制关闭，先于 `allowEvaluate` 判定**）→ `allowEvaluate` 开关（**默认关闭，环境级显式开启**）→ 源码逐字进轨迹回传（不可关闭）→ 仅接受服务端下发（Runner 无任何人机输入入口）；`readOnly=true` 或开关关闭时拒收并回 `allow_evaluate_disabled`；无 origin 白名单校验 |
+| `evaluate` | 主 frame 执行 JS，结果序列化截断（≤64KB）回传 | **四道本地校验**：`readOnly` 开关（**`readOnly=true` 时 evaluate 强制关闭，先于 `allowEvaluate` 判定**）→ `allowEvaluate` 开关（**默认关闭，环境级显式开启**）→ 源码逐字进轨迹回传（不可关闭）→ 仅接受服务端下发（Runner 无任何人机输入入口）；`readOnly=true` 或开关关闭时拒收并回 `allow_evaluate_disabled`；无 origin 白名单校验；源码内容护栏在服务端下发前完成（服务侧分册 4.2），Runner 不重复审查 |
 | `done` | **不存在于 Runner**——`done` 由服务端消费模型输出后转为 `session.end`，Runner 侧不实现该原语 | 概设清单共 16 项，对 Runner 而言为 15 执行 + 1 服务端语义，见下方说明 |
 
 > **`done` 口径**：概设 4.5 的第 16 原语「提交判定」是**模型与服务端之间的控制原语**（循环出口），不产生下发帧；通道协议的 `action.execute.action` 枚举因此为 15 个执行原语。该拆分不改变动作白名单语义——白名单校验发生在服务端组包前，Runner 二次校验的是其可执行的 15 个。
@@ -359,3 +359,4 @@ Content-Type: application/json
 | V1.0 | 2026-12-15 | 动作回执与 `observe` 增加回执等稳（连续两次快照一致且安静期 500ms，预算 1500ms），避免把异步更新的旧界面当成动作结果（4.2）。 |
 | V1.0 | 2026-12-15 | 元素 `text` 收敛为自身文本节点，容器不再携带页面聚合文本（3.2.3）。 |
 | V1.0 | 2026-12-16 | 动作原语执行前插入 500–1000ms 随机等待（操作节奏，本地实现、可注入，不改协议），不计入动作超时（4.2）。 |
+| V1.0 | 2026-12-18 | 澄清口径（协议不变）：`evaluate` 源码内容护栏在服务端下发前完成（服务侧分册 4.2），Runner 仍只做开关与来源校验、不做内容审查，不新增原因码（3.2.4、4.1）。 |
