@@ -90,7 +90,7 @@ export function useAiExecutionBatch(options: UseAiExecutionBatchOptions) {
     const value = progress.value
     if (!value) return ''
     const title = value.caseTitle?.trim()
-    const caseLabel = title ? `用例 ${value.caseSort + 1} · ${title}` : `用例 ${value.caseSort + 1}`
+    const caseLabel = title ? `用例 ${value.caseSort} · ${title}` : `用例 ${value.caseSort}`
     return `${caseLabel} · 步骤 ${value.step}/${value.stepTotal} · 已 ${value.actions} 动作`
   })
 

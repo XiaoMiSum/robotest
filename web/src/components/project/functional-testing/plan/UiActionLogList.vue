@@ -89,7 +89,7 @@ function caseKeyOf(log: UiActionLog): string {
 function caseLabelOf(log: UiActionLog): string {
   if (log.caseSort === null) return '批次'
   const title = log.caseTitle?.trim()
-  return title ? `用例 ${log.caseSort + 1} · ${title}` : `用例 ${log.caseSort + 1}`
+  return title ? `用例 ${log.caseSort} · ${title}` : `用例 ${log.caseSort}`
 }
 
 /**

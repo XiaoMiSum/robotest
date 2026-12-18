@@ -68,7 +68,7 @@ function progressEvent(step: number, caseTitle: string | null = null): AiTaskTra
       kind: 'ui_progress',
       status: 'running',
       nodeId: 'node-1',
-      caseSort: 2,
+      caseSort: 3,
       caseTitle,
       step,
       stepTotal: 5,

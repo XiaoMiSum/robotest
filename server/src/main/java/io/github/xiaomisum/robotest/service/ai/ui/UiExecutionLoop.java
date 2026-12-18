@@ -136,9 +136,12 @@ public class UiExecutionLoop {
         List<Map<String, Object>> caseResults = new ArrayList<>();
         int[] actions = {0};
 
+        int caseOrder = 0;
         for (Map<String, Object> caseNode : cases) {
             String nodeId = String.valueOf(caseNode.get("nodeId"));
-            int caseSort = ((Number) caseNode.getOrDefault("sortOrder", 0)).intValue();
+            // 用例序号统一按冻结快照顺序重编号为 1..N：快照 sortOrder 可能是 1 基也可能是 0 基，
+            // 直接沿用会让轨迹与进度文案整体偏移一位（详设 4.2）。
+            int caseSort = ++caseOrder;
             try {
                 checkStop(task, execution.getId(), dispatch, control, actions[0], nodeId, caseSort);
                 String result;
@@ -555,7 +558,7 @@ public class UiExecutionLoop {
     /** 进度与状态摘要统一带用例序号与标题，运行中不必回读用例快照就知道在跑哪条。 */
     private static String caseSummary(int caseSort, Map<String, Object> caseNode, String action) {
         String title = caseTitle(caseNode);
-        String prefix = "用例 " + (caseSort + 1) + (title.isBlank() ? "" : " · " + title);
+        String prefix = "用例 " + caseSort + (title.isBlank() ? "" : " · " + title);
         return prefix + " · " + action;
     }
 

@@ -265,7 +265,7 @@ class UiExecutionLoopTest {
 
         verify(sessions, never()).executeAction(any(), any(), anyLong(), anyString(), anyMap(), any());
         verify(traces).record(eq(execution.getId()), eq(Constants.AiTraceEventType.STATUS_CHANGE),
-                contains("阻塞：model_blocked"), argThat(detail -> detail.containsKey("caseSort")));
+                contains("阻塞：model_blocked"), argThat(detail -> Integer.valueOf(1).equals(detail.get("caseSort"))));
         verify(writeback).appendBlocked(eq(task.getId()), eq(execution.getId()), eq(nodeId),
                 contains("model_blocked"));
         verify(traces).record(eq(execution.getId()), eq(Constants.AiTraceEventType.AI_DECISION),
@@ -290,6 +290,23 @@ class UiExecutionLoopTest {
                 contains("阻塞：evaluate_forbidden"), anyMap());
         verify(writeback).appendBlocked(eq(task.getId()), eq(execution.getId()), eq(nodeId),
                 contains("evaluate_forbidden"));
+    }
+
+    @Test
+    void caseSortRenumbersFromOneInsteadOfUsingSnapshotOrder() throws Exception {
+        task.setInput(input(UUID.randomUUID(), UUID.randomUUID(), List.of(
+                caseNode(UUID.randomUUID(), "第一条", "预期1", 5),
+                caseNode(UUID.randomUUID(), "第二条", "预期2", 6))));
+        when(decisions.call(eq(task), eq(execution), eq(model), eq(UiStepDecisionClient.DECISION_SCENE),
+                anyMap(), anyString(), any(), any(), anyMap(), any(ExecutionControl.class)))
+                .thenReturn(call("not json"));
+
+        loop.run(task, execution.getId(), dispatch);
+
+        verify(traces).record(eq(execution.getId()), eq(Constants.AiTraceEventType.STATUS_CHANGE),
+                contains("用例 1 · 第一条"), argThat(detail -> Integer.valueOf(1).equals(detail.get("caseSort"))));
+        verify(traces).record(eq(execution.getId()), eq(Constants.AiTraceEventType.STATUS_CHANGE),
+                contains("用例 2 · 第二条"), argThat(detail -> Integer.valueOf(2).equals(detail.get("caseSort"))));
     }
 
     @Test

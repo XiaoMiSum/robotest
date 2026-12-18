@@ -9,7 +9,7 @@ function makeLog(seq: number, overrides: Partial<UiActionLog> = {}): UiActionLog
     id: `log-${seq}`,
     executionId: 'exec-1',
     snapshotNodeId: 'node-1',
-    caseSort: 0,
+    caseSort: 1,
     caseTitle: null,
     phase: 'action',
     seq,
@@ -94,8 +94,8 @@ describe('UiActionLogList', () => {
   it('同一用例一张卡：预置动作改为卡内分隔行并降级为失败色', async () => {
     const wrapper = render({
       logs: [
-        makeLog(2, { caseSort: 1, phase: 'action' }),
-        makeLog(1, { caseSort: 0, phase: 'precondition', kind: 'action_failed', reasonCode: 'no_response' }),
+        makeLog(2, { caseSort: 2, phase: 'action' }),
+        makeLog(1, { caseSort: 1, phase: 'precondition', kind: 'action_failed', reasonCode: 'no_response' }),
       ],
       total: 2,
     })
@@ -119,8 +119,8 @@ describe('UiActionLogList', () => {
       logs: [
         makeLog(1, { kind: 'action_failed', reasonCode: 'timeout' }),
         makeLog(2, { kind: 'verdict', phase: 'verify', params: { verdict: 'PASS' } }),
-        makeLog(3, { caseSort: 1, kind: 'verdict', phase: 'verify', params: { verdict: 'skipped' } }),
-        makeLog(4, { caseSort: 2, kind: 'verdict', phase: 'verify', params: { verdict: 'block' } }),
+        makeLog(3, { caseSort: 2, kind: 'verdict', phase: 'verify', params: { verdict: 'skipped' } }),
+        makeLog(4, { caseSort: 3, kind: 'verdict', phase: 'verify', params: { verdict: 'block' } }),
       ],
       total: 4,
     })
@@ -256,8 +256,8 @@ describe('UiActionLogList', () => {
   it('卡片头展示用例标题与轨迹条数', () => {
     const wrapper = render({
       logs: [
-        makeLog(1, { caseSort: 0, caseTitle: '新建工作空间' }),
-        makeLog(2, { caseSort: 0, caseTitle: '新建工作空间', actionText: '点击「确定」按钮' }),
+        makeLog(1, { caseSort: 1, caseTitle: '新建工作空间' }),
+        makeLog(2, { caseSort: 1, caseTitle: '新建工作空间', actionText: '点击「确定」按钮' }),
       ],
       total: 2,
     })

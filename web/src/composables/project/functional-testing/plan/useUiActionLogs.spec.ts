@@ -23,7 +23,7 @@ function makeLog(seq: number, overrides: Partial<UiActionLog> = {}): UiActionLog
     id: `log-${seq}`,
     executionId: 'exec-1',
     snapshotNodeId: 'node-1',
-    caseSort: 0,
+    caseSort: 1,
     caseTitle: null,
     phase: 'action',
     seq,
