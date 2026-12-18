@@ -77,6 +77,24 @@ class UiVerdictWritebackServiceTest {
     }
 
     @Test
+    void append_blockedSignal_appendsBlockRecordForSameFrozenCase() {
+        stubLockedRun();
+        when(appender.append(any())).thenReturn(PlanExecutionRecordAppender.AppendResult.APPENDED);
+
+        boolean appended = service.appendBlocked(TASK_ID, EXECUTION_ID, CASE_ID,
+                "[AI判定] block；原因：model_blocked · 前置条件不可达");
+
+        assertTrue(appended);
+        ArgumentCaptor<PlanExecutionRecordAppender.Command> captor =
+                ArgumentCaptor.forClass(PlanExecutionRecordAppender.Command.class);
+        verify(appender).append(captor.capture());
+        PlanExecutionRecordAppender.Command command = captor.getValue();
+        assertEquals(Constants.ExecutionResult.BLOCK, command.result());
+        assertEquals(Constants.ExecutionRecordSource.AI, command.source());
+        assertEquals(EXECUTION_ID, command.executionId());
+    }
+
+    @Test
     void append_allFourVerdicts_mapToExecutionResults() {
         stubLockedRun();
         when(appender.append(any())).thenReturn(PlanExecutionRecordAppender.AppendResult.APPENDED);

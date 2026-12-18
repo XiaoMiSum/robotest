@@ -149,6 +149,7 @@ public class UiExecutionLoop {
                     result = Constants.ExecutionResult.BLOCK;
                     recordStatus(execution.getId(), caseSummary(caseSort, caseNode, "阻塞：" + e.getMessage()),
                             detail("block", nodeId, caseSort, caseTitle(caseNode)));
+                    writeback.appendBlocked(task.getId(), execution.getId(), parseUuid(nodeId), blockNote(e));
                 }
                 counts.put(result, (Integer) counts.get(result) + 1);
                 Map<String, Object> item = new LinkedHashMap<>();
@@ -226,9 +227,22 @@ public class UiExecutionLoop {
                     stepDone = true;
                     break;
                 }
+                if (decision.block()) {
+                    // 主动阻塞是合法的止损出口：前置条件无法用白名单原语完成时，别让模型改用脚本或硬试到步级耗尽。
+                    traces.record(execution.getId(), Constants.AiTraceEventType.AI_DECISION,
+                            decision.blockReason() == null ? "主动阻塞"
+                                    : "主动阻塞：" + clip(decision.blockReason(), 80),
+                            decisionDetail(decision, Map.of(), decisionCall));
+                    throw new CaseBlockSignal("model_blocked", decision.blockReason());
+                }
                 Map<String, Object> params;
                 try {
                     params = UiActionPolicy.check(decision, config);
+                } catch (UiActionPolicy.ForbiddenSource e) {
+                    traces.record(execution.getId(), Constants.AiTraceEventType.AI_DECISION,
+                            UiTraceText.describe(decision.action(), decision.params(), latest),
+                            decisionDetail(decision, decision.params(), decisionCall));
+                    throw new CaseBlockSignal("evaluate_forbidden");
                 } catch (IllegalArgumentException e) {
                     // 参数非法也要留下决策原文：只报 block 会让复盘看不到模型究竟给出了什么
                     traces.record(execution.getId(), Constants.AiTraceEventType.AI_DECISION,
@@ -427,8 +441,11 @@ public class UiExecutionLoop {
     private static Map<String, Object> decisionDetail(UiStepDecision decision, Map<String, Object> params,
                                                       DecisionCall call) {
         Map<String, Object> detail = new LinkedHashMap<>();
-        detail.put("action", decision.stepDone() ? "stepDone" : decision.action());
+        detail.put("action", decision.stepDone() ? "stepDone" : decision.block() ? "block" : decision.action());
         detail.put("params", params);
+        if (decision.block() && decision.blockReason() != null) {
+            detail.put("blockReason", decision.blockReason());
+        }
         detail.put("rawRequest", call.rawRequest());
         detail.put("rawResponse", call.rawResponse());
         if (call.repairAttempt() > 0) {
@@ -540,6 +557,11 @@ public class UiExecutionLoop {
         String title = caseTitle(caseNode);
         String prefix = "用例 " + (caseSort + 1) + (title.isBlank() ? "" : " · " + title);
         return prefix + " · " + action;
+    }
+
+    /** 阻塞记录备注：原因码必填，模型给出的原因附在后面供人工复盘（详设 4.3）。 */
+    private static String blockNote(CaseBlockSignal signal) {
+        return "[AI判定] block；原因：" + signal.getMessage();
     }
 
     private static String progressSummary(int caseSort, Map<String, Object> caseNode, int step, int total,
@@ -1056,7 +1078,11 @@ public class UiExecutionLoop {
 
     private static final class CaseBlockSignal extends RuntimeException {
         CaseBlockSignal(String message) {
-            super(message);
+            this(message, null);
+        }
+
+        CaseBlockSignal(String message, String detail) {
+            super(detail == null || detail.isBlank() ? message : message + " · " + clip(detail, 80));
         }
     }
 

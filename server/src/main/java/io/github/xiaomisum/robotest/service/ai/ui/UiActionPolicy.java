@@ -2,10 +2,11 @@ package io.github.xiaomisum.robotest.service.ai.ui;
 
 import java.net.URI;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** 服务端动作二次校验：与 Runner 同一原语集合，并在下发前拒绝非法导航 / 被禁用的 evaluate。 */
+/** 服务端动作二次校验：与 Runner 同一原语集合，并在下发前拒绝非法导航 / 被禁用的 evaluate / 触碰浏览器存储的脚本。 */
 final class UiActionPolicy {
 
     static final Set<String> ACTIONS = Set.of("navigate", "back", "switch_tab", "close_tab", "click", "fill",
@@ -14,7 +15,22 @@ final class UiActionPolicy {
     private static final Set<String> KEYS = Set.of("ref", "refHint", "value", "key", "seconds", "direction",
             "anchor", "handle", "mode", "source", "url");
 
+    /**
+     * evaluate 源码的内容护栏（详设 4.2）：浏览器存储与登录态一律不许脚本触碰，
+     * 清空 localStorage 这类动作会让后续用例丢掉会话并连锁阻塞。
+     * 这是文本级误用拦截、不是沙箱，无法对抗蓄意混淆的等价写法。
+     */
+    private static final List<String> FORBIDDEN_SOURCE_TOKENS = List.of("localstorage", "sessionstorage",
+            "document.cookie", "indexeddb", "caches.");
+
     private UiActionPolicy() {
+    }
+
+    /** 与参数非法区分开：调用方据此给出 evaluate_forbidden 而非 invalid_action_params。 */
+    static final class ForbiddenSource extends IllegalArgumentException {
+        ForbiddenSource() {
+            super("Evaluate source touches browser storage or login state");
+        }
     }
 
     record Config(boolean readOnly, boolean allowEvaluate, int actionTimeoutMs) {
@@ -38,7 +54,22 @@ final class UiActionPolicy {
         if ("navigate".equals(decision.action())) {
             requireUrl((String) params.get("url"));
         }
+        if ("evaluate".equals(decision.action())) {
+            requireSafeSource((String) params.get("source"));
+        }
         return Map.copyOf(params);
+    }
+
+    private static void requireSafeSource(String source) {
+        if (source == null || source.isBlank()) {
+            throw UiStepDecision.invalid();
+        }
+        String lower = source.toLowerCase(java.util.Locale.ROOT);
+        for (String token : FORBIDDEN_SOURCE_TOKENS) {
+            if (lower.contains(token)) {
+                throw new ForbiddenSource();
+            }
+        }
     }
 
     private static Object sanitize(String key, Object raw) {

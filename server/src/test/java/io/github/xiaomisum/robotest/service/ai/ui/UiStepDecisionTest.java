@@ -32,4 +32,25 @@ class UiStepDecisionTest {
         assertThrows(IllegalArgumentException.class,
                 () -> UiStepDecision.parse("{\"stepDone\":true}".repeat(4000)));
     }
+
+    @Test
+    void parseBlockCarriesReasonAndStaysExclusive() {
+        UiStepDecision block = UiStepDecision.parse("""
+                {"block":true,"reason":"  需要接口返回 500 才能复现  "}
+                """);
+        assertTrue(block.block());
+        assertFalse(block.stepDone());
+        assertEquals("需要接口返回 500 才能复现", block.blockReason());
+        assertNull(block.action());
+        assertTrue(UiStepDecision.parse("{\"block\":true}").block());
+
+        assertThrows(IllegalArgumentException.class,
+                () -> UiStepDecision.parse("{\"block\":true,\"action\":\"click\",\"params\":{}}"));
+        assertThrows(IllegalArgumentException.class,
+                () -> UiStepDecision.parse("{\"block\":true,\"stepDone\":true}"));
+        assertThrows(IllegalArgumentException.class,
+                () -> UiStepDecision.parse("{\"block\":true,\"reason\":123}"));
+        assertThrows(IllegalArgumentException.class,
+                () -> UiStepDecision.parse("{\"block\":true,\"reason\":\"" + "x".repeat(201) + "\"}"));
+    }
 }

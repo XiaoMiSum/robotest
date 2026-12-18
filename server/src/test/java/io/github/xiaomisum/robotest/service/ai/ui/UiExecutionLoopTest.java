@@ -253,8 +253,47 @@ class UiExecutionLoopTest {
     }
 
     @Test
-    void consecutiveBlocksDoNotAbortBatch() {
-        task.setInput(input(UUID.randomUUID(), UUID.randomUUID(), List.of(
+    void blockDecisionStopsCaseAndWritesBlockRecord() throws Exception {
+        when(decisions.call(eq(task), eq(execution), eq(model), eq(UiStepDecisionClient.DECISION_SCENE),
+                anyMap(), anyString(), isNull(), isNull(), anyMap(), any(ExecutionControl.class)))
+                .thenReturn(call("""
+                        {"block":true,"reason":"需要接口返回 500，UI 原语无法构造"}
+                        """));
+        when(writeback.appendBlocked(any(), any(), any(), anyString())).thenReturn(true);
+
+        loop.run(task, execution.getId(), dispatch);
+
+        verify(sessions, never()).executeAction(any(), any(), anyLong(), anyString(), anyMap(), any());
+        verify(traces).record(eq(execution.getId()), eq(Constants.AiTraceEventType.STATUS_CHANGE),
+                contains("阻塞：model_blocked"), argThat(detail -> detail.containsKey("caseSort")));
+        verify(writeback).appendBlocked(eq(task.getId()), eq(execution.getId()), eq(nodeId),
+                contains("model_blocked"));
+        verify(traces).record(eq(execution.getId()), eq(Constants.AiTraceEventType.AI_DECISION),
+                contains("主动阻塞"), anyMap());
+    }
+
+    @Test
+    void evaluateTouchingBrowserStorageBlocksCaseWithoutDispatch() throws Exception {
+        task.setInput(input(UUID.randomUUID(), UUID.randomUUID(),
+                List.of(caseNode(nodeId, "登录用例", "提示已发送")),
+                Map.of("readOnly", false, "allowEvaluate", true)));
+        when(decisions.call(eq(task), eq(execution), eq(model), eq(UiStepDecisionClient.DECISION_SCENE),
+                anyMap(), anyString(), isNull(), isNull(), anyMap(), any(ExecutionControl.class)))
+                .thenReturn(call("""
+                        {"action":"evaluate","params":{"source":"localStorage.clear()"}}
+                        """));
+
+        loop.run(task, execution.getId(), dispatch);
+
+        verify(sessions, never()).executeAction(any(), any(), anyLong(), anyString(), anyMap(), any());
+        verify(traces).record(eq(execution.getId()), eq(Constants.AiTraceEventType.STATUS_CHANGE),
+                contains("阻塞：evaluate_forbidden"), anyMap());
+        verify(writeback).appendBlocked(eq(task.getId()), eq(execution.getId()), eq(nodeId),
+                contains("evaluate_forbidden"));
+    }
+
+    @Test
+    void consecutiveBlocksDoNotAbortBatch() {        task.setInput(input(UUID.randomUUID(), UUID.randomUUID(), List.of(
                 caseNode(UUID.randomUUID(), "A", "预期A"),
                 caseNode(UUID.randomUUID(), "B", "预期B"),
                 caseNode(UUID.randomUUID(), "C", "预期C"))));
@@ -398,9 +437,14 @@ class UiExecutionLoopTest {
     }
 
     private static Map<String, Object> input(UUID planId, UUID environmentId, List<Object> cases) {
+        return input(planId, environmentId, cases, Map.of("readOnly", true));
+    }
+
+    private static Map<String, Object> input(UUID planId, UUID environmentId, List<Object> cases,
+                                             Map<String, Object> execParams) {
         Map<String, Object> frozen = new LinkedHashMap<>();
         frozen.put("planId", planId.toString());
-        frozen.put("environment", Map.of("execParams", Map.of("readOnly", true)));
+        frozen.put("environment", Map.of("execParams", execParams));
         frozen.put("cases", cases);
         Map<String, Object> input = new LinkedHashMap<>();
         input.put("planId", planId.toString());
@@ -413,7 +457,11 @@ class UiExecutionLoopTest {
     }
 
     private static Map<String, Object> caseNode(UUID id, String title, String expectation) {
-        return Map.of("nodeId", id.toString(), "title", title, "sortOrder", 0,
+        return caseNode(id, title, expectation, 0);
+    }
+
+    private static Map<String, Object> caseNode(UUID id, String title, String expectation, int sortOrder) {
+        return Map.of("nodeId", id.toString(), "title", title, "sortOrder", sortOrder,
                 "children", List.of(
                         Map.of("nodeId", UUID.randomUUID().toString(), "type", Constants.NodeType.STEP,
                                 "title", "执行动作", "sortOrder", 0),

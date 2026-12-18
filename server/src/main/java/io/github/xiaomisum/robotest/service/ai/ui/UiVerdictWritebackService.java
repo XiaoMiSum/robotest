@@ -39,6 +39,19 @@ public class UiVerdictWritebackService {
     public boolean appendVerifiedVerdict(UUID taskId, UUID executionId, UUID snapshotNodeId,
                                          UiVerdictValidator.Result verdict, String note) {
         String result = verdict == null ? null : resultOf(verdict.verdict());
+        return append(taskId, executionId, snapshotNodeId, result, note);
+    }
+
+    /**
+     * 用例被阻塞信号中止（步级耗尽 / 参数非法 / 脚本被拒收 / 模型主动阻塞）时同样落记录（详设 4.3），
+     * 否则计划统计看不到阻塞、重发的默认范围也选不到它。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public boolean appendBlocked(UUID taskId, UUID executionId, UUID snapshotNodeId, String note) {
+        return append(taskId, executionId, snapshotNodeId, Constants.ExecutionResult.BLOCK, note);
+    }
+
+    private boolean append(UUID taskId, UUID executionId, UUID snapshotNodeId, String result, String note) {
         if (taskId == null || executionId == null || snapshotNodeId == null || result == null) {
             return false;
         }

@@ -41,6 +41,32 @@ class UiActionPolicyTest {
     }
 
     @Test
+    void evaluateSourceTouchingBrowserStorageIsForbidden() {
+        var permitted = new UiActionPolicy.Config(false, true, 30_000);
+        for (String source : new String[]{
+                "localStorage.clear()",
+                "window.localStorage.setItem('token','x')",
+                "sessionStorage.removeItem('login')",
+                "document.cookie = 'token=; max-age=0'",
+                "indexedDB.deleteDatabase('db')",
+                "caches.keys()",
+                "LOCALSTORAGE.clear()"}) {
+            assertThrows(UiActionPolicy.ForbiddenSource.class,
+                    () -> UiActionPolicy.check(new UiStepDecision(false, "evaluate",
+                            Map.of("source", source)), permitted), source);
+        }
+    }
+
+    @Test
+    void evaluateSourceForUiInspectionStillAllowed() {
+        var permitted = new UiActionPolicy.Config(false, true, 30_000);
+        assertDoesNotThrow(() -> UiActionPolicy.check(new UiStepDecision(false, "evaluate",
+                Map.of("source", "document.querySelector('#submit').click()")), permitted));
+        assertThrows(IllegalArgumentException.class,
+                () -> UiActionPolicy.check(new UiStepDecision(false, "evaluate", Map.of()), permitted));
+    }
+
+    @Test
     void configDefaultsReadOnlyAndClampsTimeout() {
         var config = UiActionPolicy.config(Map.of("environment", Map.of(
                 "execParams", Map.of("actionTimeoutMs", 999_999))));
