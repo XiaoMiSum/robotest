@@ -125,6 +125,58 @@
   .check input { width: 14px; height: 14px; accent-color: var(--brand-500); }
   .dialog--lg { width: 720px; }
 
+  /* 执行端编排（AiRunnerGroup）：状态条 + 分节表单 + 敏感字段只写不回显 */
+  .runner-wrap { display: flex; flex-direction: column; gap: var(--space-md); max-width: 920px; padding-bottom: 24px; }
+  .runner-status {
+    display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); flex-wrap: wrap;
+    padding: var(--space-sm) var(--space-md); background: var(--n-50);
+    border: 1px solid var(--n-200); border-radius: var(--radius-md);
+  }
+  .runner-status__left { display: flex; align-items: center; gap: var(--space-sm); flex-wrap: wrap; }
+  .runner-status__label { font-size: var(--font-size-sm); color: var(--n-600); }
+  .runner-status__runtime { font-size: var(--font-size-sm); color: var(--n-700); font-variant-numeric: tabular-nums; }
+  .runner-demo { display: flex; align-items: center; gap: 6px; font-size: var(--font-size-xs); color: var(--n-500); }
+  .runner-demo .select { width: 132px; height: 28px; font-size: var(--font-size-xs); }
+  .runner-status__alert { flex-basis: 100%; }
+  .runner-section { padding: var(--space-md); border: 1px solid var(--n-200); border-radius: var(--radius-md); background: var(--n-0); }
+  .runner-section__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-md); margin-bottom: var(--space-md); flex-wrap: wrap; }
+  .runner-section__title { margin: 0; font-size: var(--font-size-base); font-weight: 600; color: var(--n-900); }
+  .runner-section__desc { font-size: var(--font-size-xs); color: var(--n-500); }
+  .runner-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px var(--space-lg); }
+  .runner-form--three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .runner-form--single { grid-template-columns: minmax(0, 1fr); }
+  .runner-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .runner-field--full { grid-column: 1 / -1; }
+  .runner-field__label { font-size: var(--font-size-sm); color: var(--n-700); }
+  .runner-field__label .req { color: var(--st-danger); margin-left: 2px; }
+  .runner-field__control { display: flex; align-items: center; gap: var(--space-sm); min-width: 0; flex-wrap: wrap; }
+  .runner-field__control .input, .runner-field__control .textarea, .runner-field__control .select { flex: 1; min-width: 0; }
+  .runner-field__unit { font-size: var(--font-size-sm); color: var(--n-500); flex-shrink: 0; }
+  .runner-field__hint { font-size: var(--font-size-xs); color: var(--n-500); }
+  .runner-field .textarea { min-height: 84px; font-family: var(--font-mono); font-size: var(--font-size-xs); resize: vertical; }
+  .runner-field__error { font-size: var(--font-size-xs); color: var(--st-danger); }
+  .runner-field .input:disabled, .runner-field .textarea:disabled { background: var(--n-50); color: var(--n-400); cursor: not-allowed; }
+  .secret-control { display: flex; align-items: flex-start; gap: var(--space-sm); min-width: 0; }
+  .secret-control .input, .secret-control .textarea { flex: 1; min-width: 0; }
+  .secret-control__clear { flex-shrink: 0; padding-top: 6px; white-space: nowrap; }
+  .secret-control--full { grid-column: 1 / -1; }
+  .runner-origin-tags { display: flex; align-items: center; gap: var(--space-xs); flex-wrap: wrap; flex: 1; min-width: 0; }
+  .runner-origin-tag { display: inline-flex; align-items: center; gap: 4px; }
+  .runner-origin-tag__remove { border: none; background: transparent; color: var(--n-500); cursor: pointer; padding: 0 2px; font-size: var(--font-size-sm); }
+  .runner-origin-tag__remove:hover { color: var(--st-danger); }
+  .runner-conn-actions { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); margin-top: var(--space-md); padding-top: var(--space-sm); border-top: 1px solid var(--n-100); flex-wrap: wrap; }
+  .runner-test-result { font-size: var(--font-size-xs); }
+  .runner-test-result--ok { color: var(--st-success); }
+  .runner-test-result--fail { color: var(--st-danger); }
+  .runner-keys { display: flex; flex-direction: column; gap: var(--space-sm); }
+  .runner-key-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); padding: var(--space-sm) 0; border-bottom: 1px solid var(--n-100); }
+  .runner-key-row:last-child { border-bottom: none; }
+  .runner-key-row__name { font-size: var(--font-size-sm); color: var(--n-700); }
+  .runner-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-md); flex-wrap: wrap; }
+  .runner-actions .field__error { margin: 0 auto 0 0; flex: 1; min-width: 240px; }
+  .runner-saved-hint { font-size: var(--font-size-xs); color: var(--n-500); }
+  .runner-view { display: flex; flex-direction: column; gap: var(--space-md); }
+
   /* 交互增强：默认模型下拉 / 自定义日期区间（仅本页，供真实 DOM 交互使用） */
   .model-select { position: relative; }
   #defaultModel { cursor: pointer; }
@@ -182,6 +234,7 @@
         <a class="ai-shell__nav-item ai-shell__nav-item--active" href="#models" data-ai-group="models">模型配置</a>
         <a class="ai-shell__nav-item" href="#embedding" data-ai-group="embedding">向量 API</a>
         <a class="ai-shell__nav-item" href="#prompts" data-ai-group="prompts">场景提示词</a>
+        <a class="ai-shell__nav-item" href="#runner" data-ai-group="runner">执行端编排</a>
         <a class="ai-shell__nav-item" href="#usage" data-ai-group="usage">用量分析</a>
       </nav>
 
@@ -359,7 +412,309 @@
           </table>
         </section>
 
-        <!-- ========== 分组 4 · 用量分析（AiUsageGroup） ========== -->
+        <!-- ========== 分组 4 · 执行端编排（AiRunnerGroup） ========== -->
+        <section class="ai-group" data-ai-panel="runner" hidden>
+          <div class="runner-wrap">
+            <div class="runner-status" id="rcStatusBar">
+              <div class="runner-status__left">
+                <span class="runner-status__label">当前编排器</span>
+                <span class="tag tag--neutral tag--sm" id="rcStatusOrchestrator">Docker</span>
+                <span class="runner-status__label">配置状态</span>
+                <span class="tag tag--warning tag--sm" id="rcStatusConfigured">未配置</span>
+                <span class="runner-status__label">编排服务</span>
+                <span class="tag tag--neutral tag--sm" id="rcStatusAvailable">未校验</span>
+                <span class="runner-status__runtime" id="rcStatusRuntime">并发占用 0 / 4</span>
+              </div>
+              <label class="runner-demo">原型演示
+                <select class="select" id="rcDemoState" aria-label="原型演示状态">
+                  <option value="configured" selected>已配置·可用</option>
+                  <option value="unconfigured">未配置</option>
+                  <option value="unavailable">已配置·不可用</option>
+                </select>
+              </label>
+              <div class="runner-status__alert alert alert--warning" id="rcStatusAlert">
+                尚未配置执行端编排，保存后 AI 执行才可用
+              </div>
+            </div>
+
+            <div class="alert alert--info">
+              配置从平台数据库读取，保存后新批次即时生效，无需修改配置文件或环境变量；保存与切换编排器不终止进行中批次（进行中批次按提交时编排器类型销毁）。凭据与签名私钥加密入库、只写不回显。
+            </div>
+
+            <form id="rcForm" onsubmit="return false;">
+              <div class="runner-view">
+                <section class="runner-section">
+                  <div class="runner-section__head">
+                    <h2 class="runner-section__title">编排基础</h2>
+                    <span class="runner-section__desc">编排器类型、Runner 启动注入地址与镜像、并发上限、签名签发方与通道 Origin 白名单</span>
+                  </div>
+                  <div class="runner-form">
+                    <div class="runner-field runner-field--full">
+                      <span class="runner-field__label">编排器</span>
+                      <div class="btn-group" role="group" aria-label="编排器类型">
+                        <button class="btn btn--default btn--sm is-active" type="button" data-rc-orch="docker">Docker（本地开发 / Compose）</button>
+                        <button class="btn btn--default btn--sm" type="button" data-rc-orch="kubernetes">Kubernetes（生产 Job/Pod）</button>
+                      </div>
+                      <span class="runner-field__hint">本地开发 / Compose 使用 Docker 容器；生产使用 Kubernetes Job/Pod（集群内 ServiceAccount 优先、kubeconfig 兜底，不直接调用 Rancher API）</span>
+                    </div>
+                    <div class="runner-field">
+                      <label class="runner-field__label" for="rc-maxConcurrent">最大并发编排批次数<span class="req">*</span></label>
+                      <div class="runner-field__control"><input class="input" id="rc-maxConcurrent" type="number" min="1" max="50" value="4"><span class="runner-field__unit">1–50</span></div>
+                      <span class="runner-field__hint">非终态编排任务上限，超出拒绝发起（1000011045）</span>
+                    </div>
+                    <div class="runner-field">
+                      <label class="runner-field__label" for="rc-tokenIssuer">令牌签发方（iss）<span class="req">*</span></label>
+                      <div class="runner-field__control"><input class="input" id="rc-tokenIssuer" maxlength="200" value="robotest"></div>
+                      <span class="runner-field__hint">任务令牌与上传凭据的 iss 声明</span>
+                    </div>
+                    <div class="runner-field">
+                      <label class="runner-field__label" for="rc-runnerWsUrl">Runner 通道地址<span class="req">*</span></label>
+                      <div class="runner-field__control"><input class="input" id="rc-runnerWsUrl" maxlength="500" value="ws://server:58080/ws/runner" placeholder="ws://server:58080/ws/runner"></div>
+                      <span class="runner-field__hint">仅支持 ws:// / wss://；由编排器注入 Runner</span>
+                    </div>
+                    <div class="runner-field">
+                      <label class="runner-field__label" for="rc-runnerApiBaseUrl">Runner API 基础地址<span class="req">*</span></label>
+                      <div class="runner-field__control"><input class="input" id="rc-runnerApiBaseUrl" maxlength="500" value="http://server:58080" placeholder="http://server:58080"></div>
+                      <span class="runner-field__hint">仅支持 http:// / https://；截图直传等文件域接口地址</span>
+                    </div>
+                    <div class="runner-field runner-field--full">
+                      <label class="runner-field__label" for="rc-runnerImage">Runner 镜像<span class="req">*</span></label>
+                      <div class="runner-field__control"><input class="input" id="rc-runnerImage" maxlength="500" value="robotest/runner:1.0.0" placeholder="robotest/runner:1.0.0"></div>
+                      <span class="runner-field__hint">一次性执行器镜像引用，私有仓库时需在下方配置仓库凭据</span>
+                    </div>
+                    <div class="runner-field runner-field--full">
+                      <span class="runner-field__label">允许的 Origin 白名单</span>
+                      <div class="runner-field__control">
+                        <div class="runner-origin-tags" id="rcOriginTags"></div>
+                        <input class="input" id="rcOriginInput" style="flex:0 0 240px" placeholder="https://console.example.com" aria-label="添加 Origin">
+                        <button class="btn btn--default btn--sm" type="button" id="rcOriginAdd">添加</button>
+                      </div>
+                      <span class="runner-field__hint">精确 origin，不支持通配符或 null；空表示不校验（Runner 非浏览器客户端）</span>
+                    </div>
+                  </div>
+                </section>
+
+                <section class="runner-section">
+                  <div class="runner-section__head">
+                    <h2 class="runner-section__title">资源限制</h2>
+                    <span class="runner-section__desc">容器 / Pod 资源上限与安全约束（统一用于一次性 Runner）</span>
+                  </div>
+                  <div class="runner-form runner-form--three">
+                    <div class="runner-field">
+                      <label class="runner-field__label" for="rc-cpuLimit">CPU 上限<span class="req">*</span></label>
+                      <div class="runner-field__control"><input class="input" id="rc-cpuLimit" type="number" min="0.1" max="64" step="0.1" value="1.0"><span class="runner-field__unit">核</span></div>
+                    </div>
+                    <div class="runner-field">
+                      <label class="runner-field__label" for="rc-memoryLimitMb">内存上限<span class="req">*</span></label>
+                      <div class="runner-field__control"><input class="input" id="rc-memoryLimitMb" type="number" min="128" max="65536" value="1024"><span class="runner-field__unit">MB</span></div>
+                    </div>
+                    <div class="runner-field">
+                      <label class="runner-field__label" for="rc-pidsLimit">PID 上限<span class="req">*</span></label>
+                      <div class="runner-field__control"><input class="input" id="rc-pidsLimit" type="number" min="64" max="4096" value="256"><span class="runner-field__unit">个</span></div>
+                      <span class="runner-field__hint">Docker 生效，Kubernetes 取资源 requests / limits</span>
+                    </div>
+                  </div>
+                </section>
+
+                <section class="runner-section">
+                  <div class="runner-section__head">
+                    <h2 class="runner-section__title">时序与清理</h2>
+                    <span class="runner-section__desc">会话与通道时序、令牌 / 凭据有效期、清扫与孤儿回收</span>
+                  </div>
+                  <div class="runner-form">
+                    <div class="runner-field">
+                      <label class="runner-field__label" for="rc-readyTimeoutSeconds">资源就绪超时<span class="req">*</span></label>
+                      <div class="runner-field__control"><input class="input" id="rc-readyTimeoutSeconds" type="number" min="10" max="300" value="60"><span class="runner-field__unit">秒</span></div>
+                      <span class="runner-field__hint">资源创建至 session.ready 的有界等待</span>
+                    </div>
+                    <div class="runner-field">
+                      <label class="runner-field__label" for="rc-sessionStartTimeoutSeconds">会话启动超时<span class="req">*</span></label>
+                      <div class="runner-field__control"><input class="input" id="rc-sessionStartTimeoutSeconds" type="number" min="5" max="60" value="10"><span class="runner-field__unit">秒</span></div>
+                      <span class="runner-field__hint">session.start → session.ready</span>
+                    </div>
+                    <div class="runner-field">
+                      <label class="runner-field__label" for="rc-heartbeatIntervalSeconds">心跳间隔<span class="req">*</span></label>
+                      <div class="runner-field__control"><input class="input" id="rc-heartbeatIntervalSeconds" type="number" min="5" max="60" value="15"><span class="runner-field__unit">秒</span></div>
+                      <span class="runner-field__hint">Runner 期望心跳间隔</span>
+                    </div>
+                    <div class="runner-field">
+                      <label class="runner-field__label" for="rc-heartbeatTimeoutSeconds">心跳失活阈值<span class="req">*</span></label>
+                      <div class="runner-field__control"><input class="input" id="rc-heartbeatTimeoutSeconds" type="number" min="10" max="600" value="60"><span class="runner-field__unit">秒</span></div>
+                      <span class="runner-field__hint" id="rc-hbHint">须 ≥ 2×心跳间隔（当前 ≥ 30 秒）</span>
+                    </div>
+                    <div class="runner-field">
+                      <label class="runner-field__label" for="rc-leaseSeconds">会话租约<span class="req">*</span></label>
+                      <div class="runner-field__control"><input class="input" id="rc-leaseSeconds" type="number" min="10" max="1800" value="120"><span class="runner-field__unit">秒</span></div>
+                      <span class="runner-field__hint" id="rc-leaseHint">须 ≥ 心跳失活阈值（当前 ≥ 60 秒）</span>
+                    </div>
+                    <div class="runner-field">
+                      <label class="runner-field__label" for="rc-sweepIntervalSeconds">清扫周期<span class="req">*</span></label>
+                      <div class="runner-field__control"><input class="input" id="rc-sweepIntervalSeconds" type="number" min="5" max="300" value="15"><span class="runner-field__unit">秒</span></div>
+                      <span class="runner-field__hint">租约 / 心跳 / 孤儿资源清扫判定周期</span>
+                    </div>
+                    <div class="runner-field">
+                      <label class="runner-field__label" for="rc-orphanGraceSeconds">孤儿资源宽限<span class="req">*</span></label>
+                      <div class="runner-field__control"><input class="input" id="rc-orphanGraceSeconds" type="number" min="60" max="86400" value="600"><span class="runner-field__unit">秒</span></div>
+                      <span class="runner-field__hint">终态未销毁资源与带标签孤儿资源宽限</span>
+                    </div>
+                    <div class="runner-field">
+                      <label class="runner-field__label" for="rc-maxFrameKb">单帧上限<span class="req">*</span></label>
+                      <div class="runner-field__control"><input class="input" id="rc-maxFrameKb" type="number" min="256" max="8192" value="512"><span class="runner-field__unit">KB</span></div>
+                      <span class="runner-field__hint">256KB–8MB，须明显大于观察快照 128KB；保存为字节数</span>
+                    </div>
+                    <div class="runner-field">
+                      <label class="runner-field__label" for="rc-taskTokenTtlSeconds">任务令牌有效期<span class="req">*</span></label>
+                      <div class="runner-field__control"><input class="input" id="rc-taskTokenTtlSeconds" type="number" min="30" max="300" value="300"><span class="runner-field__unit">秒</span></div>
+                      <span class="runner-field__hint">一次性任务令牌 TTL（30–300，符合 ≤300 约束）</span>
+                    </div>
+                    <div class="runner-field">
+                      <label class="runner-field__label" for="rc-uploadCredentialTtlSeconds">上传凭据有效期<span class="req">*</span></label>
+                      <div class="runner-field__control"><input class="input" id="rc-uploadCredentialTtlSeconds" type="number" min="60" max="600" value="600"><span class="runner-field__unit">秒</span></div>
+                      <span class="runner-field__hint">批次级截图上传凭据 TTL（60–600）</span>
+                    </div>
+                  </div>
+                </section>
+
+                <!-- Docker 连接 -->
+                <section class="runner-section" data-rc-conn="docker">
+                  <div class="runner-section__head">
+                    <h2 class="runner-section__title">Docker 连接</h2>
+                    <span class="runner-section__desc">Docker Engine API 连接与可选私有镜像仓库凭据</span>
+                  </div>
+                  <div class="runner-form">
+                    <div class="runner-field runner-field--full">
+                      <label class="runner-field__label" for="rc-dockerHost">引擎地址<span class="req">*</span></label>
+                      <div class="runner-field__control"><input class="input" id="rc-dockerHost" maxlength="500" value="unix:///var/run/docker.sock" placeholder="unix:///var/run/docker.sock 或 tcp://host:2376"></div>
+                      <span class="runner-field__hint">Docker 模式必填；凭据仅在服务端内存解密使用，不落日志</span>
+                    </div>
+                    <div class="runner-field runner-field--full">
+                      <label class="runner-field__label">TLS</label>
+                      <div class="runner-field__control">
+                        <span class="switch" role="switch" aria-checked="false" id="rcDockerTls" tabindex="0"></span>
+                        <span class="runner-field__hint">启用后须提供 CA 证书、客户端证书与客户端私钥</span>
+                      </div>
+                    </div>
+                    <div class="runner-field runner-field--full" id="rcDockerTlsFields" hidden>
+                      <div class="secret-control secret-control--full" style="flex-direction:column;align-items:stretch;gap:16px">
+                        <div class="secret-control secret-control--full">
+                          <div style="flex:1;min-width:0">
+                            <label class="runner-field__label" for="rc-dockerTlsCa">CA 证书</label>
+                            <textarea class="textarea" id="rc-dockerTlsCa" rows="3" data-rc-secret="dockerTlsCa" placeholder="未配置（输入后加密保存）"></textarea>
+                          </div>
+                          <a class="btn btn--link btn--sm row-link-danger secret-control__clear" href="#" data-rc-clear="dockerTlsCa" hidden>清除</a>
+                        </div>
+                        <div class="secret-control secret-control--full">
+                          <div style="flex:1;min-width:0">
+                            <label class="runner-field__label" for="rc-dockerTlsCert">客户端证书</label>
+                            <textarea class="textarea" id="rc-dockerTlsCert" rows="3" data-rc-secret="dockerTlsCert" placeholder="未配置（输入后加密保存）"></textarea>
+                          </div>
+                          <a class="btn btn--link btn--sm row-link-danger secret-control__clear" href="#" data-rc-clear="dockerTlsCert" hidden>清除</a>
+                        </div>
+                        <div class="secret-control secret-control--full">
+                          <div style="flex:1;min-width:0">
+                            <label class="runner-field__label" for="rc-dockerTlsKey">客户端私钥</label>
+                            <textarea class="textarea" id="rc-dockerTlsKey" rows="3" data-rc-secret="dockerTlsKey" placeholder="未配置（输入后加密保存）"></textarea>
+                          </div>
+                          <a class="btn btn--link btn--sm row-link-danger secret-control__clear" href="#" data-rc-clear="dockerTlsKey" hidden>清除</a>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="runner-field">
+                      <label class="runner-field__label" for="rc-dockerRegistryUrl">私有镜像仓库地址</label>
+                      <div class="runner-field__control"><input class="input" id="rc-dockerRegistryUrl" maxlength="255" value="registry.example.com" placeholder="registry.example.com（可选）"></div>
+                    </div>
+                    <div class="runner-field">
+                      <label class="runner-field__label" for="rc-dockerRegistryUsername">仓库用户名</label>
+                      <div class="runner-field__control"><input class="input" id="rc-dockerRegistryUsername" maxlength="200" value="robotest" placeholder="robotest（可选）"></div>
+                    </div>
+                    <div class="runner-field runner-field--full">
+                      <label class="runner-field__label" for="rc-dockerRegistryPassword">仓库密码</label>
+                      <div class="secret-control secret-control--full">
+                        <input class="input" id="rc-dockerRegistryPassword" type="password" maxlength="500" data-rc-secret="dockerRegistryPassword" placeholder="已配置（输入新值以替换）">
+                        <a class="btn btn--link btn--sm row-link-danger secret-control__clear" href="#" data-rc-clear="dockerRegistryPassword">清除</a>
+                      </div>
+                      <span class="runner-field__hint">空值提交保持原密文，不回显</span>
+                    </div>
+                  </div>
+                  <div class="runner-conn-actions">
+                    <span class="runner-test-result" id="rcDockerTestResult"></span>
+                    <div style="display:flex;align-items:center;gap:var(--space-sm)">
+                      <span class="runner-field__hint" id="rcDockerTestHint">使用已保存配置做只读探测，不修改配置</span>
+                      <button class="btn btn--default btn--sm" type="button" id="rcTestDocker">测试 Docker 连接</button>
+                    </div>
+                  </div>
+                </section>
+
+                <!-- Kubernetes 连接 -->
+                <section class="runner-section" data-rc-conn="kubernetes" hidden>
+                  <div class="runner-section__head">
+                    <h2 class="runner-section__title">Kubernetes 连接</h2>
+                    <span class="runner-section__desc">集群内 ServiceAccount 优先、kubeconfig 兜底；不直接调用 Rancher API</span>
+                  </div>
+                  <div class="runner-form">
+                    <div class="runner-field">
+                      <label class="runner-field__label" for="rc-k8sNamespace">命名空间<span class="req">*</span></label>
+                      <div class="runner-field__control"><input class="input" id="rc-k8sNamespace" maxlength="100" value="robotest-runner" placeholder="robotest-runner"></div>
+                    </div>
+                    <div class="runner-field">
+                      <label class="runner-field__label" for="rc-k8sJobTtlSeconds">Job 完成清理保留时间<span class="req">*</span></label>
+                      <div class="runner-field__control"><input class="input" id="rc-k8sJobTtlSeconds" type="number" min="60" max="86400" value="3600"><span class="runner-field__unit">秒</span></div>
+                      <span class="runner-field__hint">ttlSecondsAfterFinished 兜底清理</span>
+                    </div>
+                    <div class="runner-field runner-field--full">
+                      <label class="runner-field__label">集群内 ServiceAccount 优先</label>
+                      <div class="runner-field__control">
+                        <span class="switch is-on" role="switch" aria-checked="true" id="rcK8sInCluster" tabindex="0"></span>
+                        <span class="runner-field__hint">开启时优先使用集群内 ServiceAccount；不可用时回落 kubeconfig</span>
+                      </div>
+                    </div>
+                    <div class="runner-field runner-field--full">
+                      <label class="runner-field__label" for="rc-k8sKubeconfig">kubeconfig</label>
+                      <div class="secret-control secret-control--full">
+                        <textarea class="textarea" id="rc-k8sKubeconfig" rows="5" data-rc-secret="kubeconfig" placeholder="已配置（输入新值以替换）"></textarea>
+                        <a class="btn btn--link btn--sm row-link-danger secret-control__clear" href="#" data-rc-clear="kubeconfig">清除</a>
+                      </div>
+                      <span class="runner-field__hint" id="rc-k8sKubeconfigHint">关闭 ServiceAccount 优先后 kubeconfig 必填；已配置时占位显示，不回显明文</span>
+                    </div>
+                  </div>
+                  <div class="runner-conn-actions">
+                    <span class="runner-test-result" id="rcK8sTestResult"></span>
+                    <div style="display:flex;align-items:center;gap:var(--space-sm)">
+                      <span class="runner-field__hint" id="rcK8sTestHint">使用已保存配置做只读探测，不修改配置</span>
+                      <button class="btn btn--default btn--sm" type="button" id="rcTestK8s">测试 Kubernetes 连接</button>
+                    </div>
+                  </div>
+                </section>
+
+                <section class="runner-section">
+                  <div class="runner-section__head">
+                    <h2 class="runner-section__title">签名密钥</h2>
+                    <span class="runner-section__desc">只读状态，不提供输入、替换或导出入口</span>
+                  </div>
+                  <div class="runner-keys">
+                    <div class="runner-key-row">
+                      <span class="runner-key-row__name">任务令牌签名私钥（Ed25519）</span>
+                      <span class="tag tag--success tag--sm" id="rcKeyTask">已生成</span>
+                    </div>
+                    <div class="runner-key-row">
+                      <span class="runner-key-row__name">上传凭据签名私钥（Ed25519，与任务令牌密钥独立）</span>
+                      <span class="tag tag--success tag--sm" id="rcKeyUpload">已生成</span>
+                    </div>
+                  </div>
+                  <span class="runner-field__hint">首次保存配置时由服务端自动生成并加密入库；提交请求不含私钥字段。</span>
+                </section>
+
+                <div class="runner-actions">
+                  <div class="field__error" id="rcFormError" hidden></div>
+                  <span class="runner-saved-hint" id="rcSavedAt" hidden></span>
+                  <button class="btn btn--primary" type="button" id="rcSaveBtn">保存</button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        <!-- ========== 分组 5 · 用量分析（AiUsageGroup） ========== -->
         <section class="ai-group" data-ai-panel="usage" hidden>
           <div class="usage-toolbar">
             <div class="usage-toolbar__left">
@@ -1005,6 +1360,349 @@
     });
   });
 
+  // ==================== 执行端编排（AiRunnerGroup） ====================
+  var rcOrch = 'docker';
+  var rcDemo = 'configured';
+  var rcDirty = false;
+  var rcOrigins = ['https://console.example.com'];
+  var rcSecretState = {
+    dockerTlsCa: { configured: false, pendingClear: false },
+    dockerTlsCert: { configured: false, pendingClear: false },
+    dockerTlsKey: { configured: false, pendingClear: false },
+    dockerRegistryPassword: { configured: true, pendingClear: false },
+    kubeconfig: { configured: true, pendingClear: false }
+  };
+  var rcSecretInputs = qa('[data-rc-secret]');
+  var rcTlsSwitch = byId('rcDockerTls');
+  var rcSaSwitch = byId('rcK8sInCluster');
+
+  function rcNum(id) { return Number(byId(id).value); }
+  function rcIntOk(v, min, max) { return isFinite(v) && Math.floor(v) === v && v >= min && v <= max; }
+  function rcNumOk(v, min, max) { return isFinite(v) && v >= min && v <= max; }
+  function rcSecretPresent(key) {
+    var st = rcSecretState[key];
+    var el = q('[data-rc-secret="' + key + '"]');
+    return (st.configured && rcDemo !== 'unconfigured' && !st.pendingClear) || !!(el && !st.pendingClear && el.value.trim());
+  }
+  function rcMaxConcurrent() {
+    var n = rcNum('rc-maxConcurrent');
+    return isFinite(n) && n > 0 ? n : 4;
+  }
+
+  function renderRcOrigins() {
+    var box = byId('rcOriginTags');
+    box.innerHTML = rcOrigins.length ? rcOrigins.map(function (o, i) {
+      return '<span class="tag tag--neutral tag--sm runner-origin-tag"><span>' + esc(o) + '</span>' +
+        '<button class="runner-origin-tag__remove" type="button" data-rc-origin-remove="' + i + '" aria-label="移除 Origin">×</button></span>';
+    }).join('') : '<span class="muted" style="font-size:var(--font-size-xs)">空（不校验）</span>';
+  }
+
+  function renderRcSecrets() {
+    var unconfigured = rcDemo === 'unconfigured';
+    rcSecretInputs.forEach(function (el) {
+      var key = el.getAttribute('data-rc-secret');
+      var st = rcSecretState[key];
+      var clear = q('[data-rc-clear="' + key + '"]');
+      var hasSaved = st.configured && !unconfigured;
+      if (st.pendingClear) {
+        el.value = '';
+        el.disabled = true;
+        el.placeholder = '保存后清除（仍保留原密文）';
+        if (clear) clear.textContent = '撤销清除';
+      } else {
+        el.disabled = false;
+        el.placeholder = hasSaved ? '已配置（输入新值以替换）' : '未配置（输入后加密保存）';
+        if (clear) clear.textContent = '清除';
+      }
+      if (clear) {
+        clear.hidden = !(hasSaved || st.pendingClear);
+        clear.style.display = clear.hidden ? 'none' : '';
+      }
+    });
+  }
+
+  function renderRcOrch() {
+    qa('[data-rc-orch]').forEach(function (btn) {
+      btn.classList.toggle('is-active', btn.getAttribute('data-rc-orch') === rcOrch);
+    });
+    qa('[data-rc-conn]').forEach(function (sec) {
+      sec.hidden = sec.getAttribute('data-rc-conn') !== rcOrch;
+    });
+    byId('rcStatusOrchestrator').textContent = rcOrch === 'docker' ? 'Docker' : 'Kubernetes';
+  }
+
+  function rcTargetTestable(kind) {
+    if (rcDemo === 'unconfigured' || rcDirty) return false;
+    if (kind === 'docker') return !!byId('rc-dockerHost').value.trim();
+    var sa = rcSaSwitch.classList.contains('is-on');
+    return !!byId('rc-k8sNamespace').value.trim() && (sa || rcSecretPresent('kubeconfig'));
+  }
+
+  function updateRcTimingHints() {
+    var interval = rcNum('rc-heartbeatIntervalSeconds');
+    var timeout = rcNum('rc-heartbeatTimeoutSeconds');
+    byId('rc-hbHint').textContent = '须 ≥ 2×心跳间隔' + (isFinite(interval) && interval > 0 ? '（当前 ≥ ' + (interval * 2) + ' 秒）' : '');
+    byId('rc-leaseHint').textContent = '须 ≥ 心跳失活阈值' + (isFinite(timeout) && timeout > 0 ? '（当前 ≥ ' + timeout + ' 秒）' : '');
+  }
+
+  function renderRcStatus() {
+    var unconfigured = rcDemo === 'unconfigured';
+    var unavailable = rcDemo === 'unavailable';
+    var configuredTag = byId('rcStatusConfigured');
+    configuredTag.className = 'tag tag--sm ' + (unconfigured ? 'tag--warning' : 'tag--success');
+    configuredTag.textContent = unconfigured ? '未配置' : '已配置';
+    var availTag = byId('rcStatusAvailable');
+    availTag.className = 'tag tag--sm ' + (unconfigured ? 'tag--neutral' : (unavailable ? 'tag--danger' : 'tag--success'));
+    availTag.textContent = unconfigured ? '未校验' : (unavailable ? '不可用' : '可用');
+    var running = unconfigured ? 0 : 1;
+    byId('rcStatusRuntime').textContent = '并发占用 ' + running + ' / ' + rcMaxConcurrent();
+
+    var alert = byId('rcStatusAlert');
+    alert.classList.remove('alert--warning', 'alert--danger', 'alert--success');
+    if (unconfigured) {
+      alert.classList.add('alert--warning');
+      alert.textContent = '尚未配置执行端编排，保存后 AI 执行才可用';
+    } else if (unavailable) {
+      alert.classList.add('alert--danger');
+      alert.textContent = '执行端编排服务不可用：无法连接当前编排器，请检查连接配置后重新测试';
+    } else {
+      alert.classList.add('alert--success');
+      alert.textContent = '执行端编排已配置且可用，新批次将使用当前编排器与参数';
+    }
+
+    var keyTask = byId('rcKeyTask');
+    var keyUpload = byId('rcKeyUpload');
+    [keyTask, keyUpload].forEach(function (el) {
+      el.className = 'tag tag--sm ' + (unconfigured ? 'tag--neutral' : 'tag--success');
+      el.textContent = unconfigured ? '保存后自动生成' : '已生成';
+    });
+
+    var dockerBtn = byId('rcTestDocker');
+    var k8sBtn = byId('rcTestK8s');
+    dockerBtn.disabled = !rcTargetTestable('docker');
+    k8sBtn.disabled = !rcTargetTestable('kubernetes');
+    var dockerHint = byId('rcDockerTestHint');
+    var k8sHint = byId('rcK8sTestHint');
+    if (unconfigured) {
+      dockerHint.textContent = '请先保存配置';
+      k8sHint.textContent = '请先保存配置';
+    } else if (rcDirty) {
+      dockerHint.textContent = '保存后可测试';
+      k8sHint.textContent = '保存后可测试';
+    } else {
+      dockerHint.textContent = '使用已保存配置做只读探测，不修改配置';
+      k8sHint.textContent = '使用已保存配置做只读探测，不修改配置';
+    }
+    updateRcTimingHints();
+  }
+
+  function renderRcAll() {
+    renderRcOrch();
+    renderRcSecrets();
+    renderRcOrigins();
+    renderRcStatus();
+  }
+
+  function rcSetDirty(v) {
+    rcDirty = v;
+    if (v) byId('rcSavedAt').hidden = true;
+    renderRcStatus();
+  }
+
+  qa('#rcForm input, #rcForm textarea, #rcForm select').forEach(function (el) {
+    el.addEventListener('input', function () { rcSetDirty(true); });
+    el.addEventListener('change', function () { rcSetDirty(true); });
+  });
+
+  qa('[data-rc-orch]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var next = btn.getAttribute('data-rc-orch');
+      if (next === rcOrch) return;
+      rcOrch = next;
+      renderRcOrch();
+      rcSetDirty(true);
+    });
+  });
+
+  function bindRcSwitch(el, onToggle) {
+    el.addEventListener('click', function () {
+      var on = !el.classList.contains('is-on');
+      el.classList.toggle('is-on', on);
+      el.setAttribute('aria-checked', String(on));
+      if (onToggle) onToggle(on);
+      rcSetDirty(true);
+    });
+    el.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); el.click(); }
+    });
+  }
+  bindRcSwitch(rcTlsSwitch, function (on) { byId('rcDockerTlsFields').hidden = !on; });
+  bindRcSwitch(rcSaSwitch);
+
+  byId('rcOriginAdd').addEventListener('click', addRcOrigin);
+  byId('rcOriginInput').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); addRcOrigin(); }
+  });
+  function addRcOrigin() {
+    var input = byId('rcOriginInput');
+    var val = input.value.trim();
+    if (!val) return;
+    if (!/^https?:\/\/[^\s/*]+$/i.test(val) || /^null$/i.test(val)) {
+      toast('请输入精确 origin（如 https://console.example.com），不支持通配符或 null', 'warning');
+      return;
+    }
+    if (rcOrigins.indexOf(val) >= 0) {
+      toast('该 Origin 已存在', 'warning');
+      input.value = '';
+      return;
+    }
+    rcOrigins.push(val);
+    input.value = '';
+    renderRcOrigins();
+    rcSetDirty(true);
+  }
+  byId('rcOriginTags').addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-rc-origin-remove]');
+    if (!btn) return;
+    rcOrigins.splice(Number(btn.getAttribute('data-rc-origin-remove')), 1);
+    renderRcOrigins();
+    rcSetDirty(true);
+  });
+
+  qa('[data-rc-clear]').forEach(function (link) {
+    link.addEventListener('click', function (e) {
+      e.preventDefault();
+      var key = link.getAttribute('data-rc-clear');
+      var st = rcSecretState[key];
+      st.pendingClear = !st.pendingClear;
+      renderRcSecrets();
+      rcSetDirty(true);
+    });
+  });
+
+  byId('rcDemoState').addEventListener('change', function () {
+    rcDemo = byId('rcDemoState').value;
+    renderRcSecrets();
+    renderRcStatus();
+  });
+
+  function rcShowError(msg) {
+    var err = byId('rcFormError');
+    err.textContent = msg;
+    err.hidden = false;
+  }
+
+  byId('rcSaveBtn').addEventListener('click', function () {
+    var err = byId('rcFormError');
+    err.hidden = true;
+    var wsUrl = byId('rc-runnerWsUrl').value.trim();
+    var apiUrl = byId('rc-runnerApiBaseUrl').value.trim();
+    var image = byId('rc-runnerImage').value.trim();
+    var issuer = byId('rc-tokenIssuer').value.trim();
+    if (!issuer) return rcShowError('请填写令牌签发方');
+    if (!/^wss?:\/\/[^\s]+$/i.test(wsUrl)) return rcShowError('Runner 通道地址须为 ws:// 或 wss:// 合法地址');
+    if (!/^https?:\/\/[^\s]+$/i.test(apiUrl)) return rcShowError('Runner API 基础地址须为 http:// 或 https:// 合法地址');
+    if (!image) return rcShowError('请填写 Runner 镜像');
+
+    var maxConcurrent = rcNum('rc-maxConcurrent');
+    if (!rcIntOk(maxConcurrent, 1, 50)) return rcShowError('最大并发编排批次数须为 1–50 的整数');
+    var cpu = rcNum('rc-cpuLimit');
+    if (!rcNumOk(cpu, 0.1, 64)) return rcShowError('CPU 上限须在 0.1–64 之间');
+    var mem = rcNum('rc-memoryLimitMb');
+    if (!rcIntOk(mem, 128, 65536)) return rcShowError('内存上限须为 128–65536 MB 的整数');
+    var pids = rcNum('rc-pidsLimit');
+    if (!rcIntOk(pids, 64, 4096)) return rcShowError('PID 上限须为 64–4096 的整数');
+
+    var hbInterval = rcNum('rc-heartbeatIntervalSeconds');
+    var hbTimeout = rcNum('rc-heartbeatTimeoutSeconds');
+    var lease = rcNum('rc-leaseSeconds');
+    if (!rcIntOk(rcNum('rc-readyTimeoutSeconds'), 10, 300)) return rcShowError('资源就绪超时须为 10–300 秒的整数');
+    if (!rcIntOk(rcNum('rc-sessionStartTimeoutSeconds'), 5, 60)) return rcShowError('会话启动超时须为 5–60 秒的整数');
+    if (!rcIntOk(hbInterval, 5, 60)) return rcShowError('心跳间隔须为 5–60 秒的整数');
+    if (!rcIntOk(hbTimeout, 10, 600)) return rcShowError('心跳失活阈值须为 10–600 秒的整数');
+    if (hbTimeout < hbInterval * 2) return rcShowError('心跳失活阈值须 ≥ 2×心跳间隔');
+    if (!rcIntOk(lease, 10, 1800)) return rcShowError('会话租约须为 10–1800 秒的整数');
+    if (lease < hbTimeout) return rcShowError('会话租约须 ≥ 心跳失活阈值');
+    if (!rcIntOk(rcNum('rc-sweepIntervalSeconds'), 5, 300)) return rcShowError('清扫周期须为 5–300 秒的整数');
+    if (!rcIntOk(rcNum('rc-orphanGraceSeconds'), 60, 86400)) return rcShowError('孤儿资源宽限须为 60–86400 秒的整数');
+    if (!rcIntOk(rcNum('rc-maxFrameKb'), 256, 8192)) return rcShowError('单帧上限须在 256KB–8MB 之间');
+    if (!rcIntOk(rcNum('rc-taskTokenTtlSeconds'), 30, 300)) return rcShowError('任务令牌有效期须为 30–300 秒的整数');
+    if (!rcIntOk(rcNum('rc-uploadCredentialTtlSeconds'), 60, 600)) return rcShowError('上传凭据有效期须为 60–600 秒的整数');
+
+    if (rcOrch === 'docker') {
+      if (!byId('rc-dockerHost').value.trim()) return rcShowError('Docker 模式须填写引擎地址');
+      if (rcTlsSwitch.classList.contains('is-on')) {
+        if (!rcSecretPresent('dockerTlsCa') || !rcSecretPresent('dockerTlsCert') || !rcSecretPresent('dockerTlsKey')) {
+          return rcShowError('启用 Docker TLS 后须配置 CA 证书、客户端证书与客户端私钥');
+        }
+      }
+    } else {
+      if (!byId('rc-k8sNamespace').value.trim()) return rcShowError('Kubernetes 模式须填写命名空间');
+      if (!rcIntOk(rcNum('rc-k8sJobTtlSeconds'), 60, 86400)) return rcShowError('Job 完成清理保留时间须为 60–86400 秒的整数');
+      if (!rcSaSwitch.classList.contains('is-on') && !rcSecretPresent('kubeconfig')) {
+        return rcShowError('关闭集群内 ServiceAccount 优先后须配置 kubeconfig');
+      }
+    }
+
+    rcSecretInputs.forEach(function (el) {
+      var key = el.getAttribute('data-rc-secret');
+      var st = rcSecretState[key];
+      if (st.pendingClear) {
+        st.configured = false;
+        st.pendingClear = false;
+        el.value = '';
+      } else if (el.value.trim()) {
+        st.configured = true;
+        el.value = '';
+      }
+    });
+    if (rcDemo === 'unconfigured') {
+      rcDemo = 'configured';
+      byId('rcDemoState').value = rcDemo;
+    }
+    rcDirty = false;
+    byId('rcFormError').hidden = true;
+    byId('rcDockerTestResult').textContent = '';
+    byId('rcK8sTestResult').textContent = '';
+    renderRcAll();
+    var saved = byId('rcSavedAt');
+    saved.hidden = false;
+    saved.textContent = '已保存 · ' + nowText().slice(11);
+    toast('保存成功', 'success');
+  });
+
+  function runRcTest(kind) {
+    if (rcDirty) { toast('存在未保存修改，保存后可测试', 'warning'); return; }
+    if (rcDemo === 'unconfigured') { toast('请先保存执行端编排配置', 'warning'); return; }
+    if (!rcTargetTestable(kind)) { toast('目标连接未配置或凭据缺失，请先保存', 'warning'); return; }
+    var btn = kind === 'docker' ? byId('rcTestDocker') : byId('rcTestK8s');
+    var result = kind === 'docker' ? byId('rcDockerTestResult') : byId('rcK8sTestResult');
+    var label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '测试中…';
+    result.textContent = '';
+    result.className = 'runner-test-result';
+    setTimeout(function () {
+      btn.textContent = label;
+      renderRcStatus();
+      if (rcDemo === 'unavailable') {
+        var msg = kind === 'docker'
+          ? '无法连接 Docker 引擎：dial unix /var/run/docker.sock: connect: connection refused'
+          : '无法访问 Kubernetes API：命名空间权限探测失败';
+        result.className = 'runner-test-result runner-test-result--fail';
+        result.textContent = '✘ ' + msg;
+        toast('连接测试失败：' + msg, 'warning');
+      } else {
+        var ms = 86 + Math.floor(Math.random() * 140);
+        result.className = 'runner-test-result runner-test-result--ok';
+        result.textContent = '✔ ' + ms + 'ms';
+        toast('连接测试通过 · ' + ms + 'ms', 'success');
+      }
+    }, 700);
+  }
+  byId('rcTestDocker').addEventListener('click', function () { runRcTest('docker'); });
+  byId('rcTestK8s').addEventListener('click', function () { runRcTest('kubernetes'); });
+
   // ESC 逐层关闭：下拉 → 弹窗 → 下钻面板
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape' && e.key !== 'Esc') return;
@@ -1017,6 +1715,7 @@
   renderModels();
   renderPrompts();
   renderChart();
+  renderRcAll();
 })();
 </script>
 </body>
