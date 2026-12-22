@@ -942,6 +942,7 @@ AI 能力域（配置、任务、助手、缺陷分析、辅助功能）全部�
 
 - 配置读取带短 TTL 缓存（≤ 30s）或写后失效通知；任务提交时以最新配置解析模型与提示词（`prompt_scene / model_id` 回写任务，保证用量可归因）。
 - `api_key_encrypted` 以 AES 加密落库（密钥管理沿用平台既有密钥派生机制）；接口、日志、审计一律脱敏，只记录"已配置 / 已替换"事件。
+- 执行端编排配置（`ai_runner_config`，功能测试分册 09 管理）同为数据库读取、短 TTL 缓存 + 写后失效，不读取配置文件或环境变量；Docker TLS 凭据、私有仓库凭据、Kubernetes kubeconfig 与任务令牌 / 上传凭据签名私钥同样 AES 加密落库、只写不回显、不入日志，签名私钥首次保存由服务端生成。
 - 全部配置写操作记审计（操作人、时间、配置项、变更摘要，不含密钥值）。
 
 ### 4.2 Agent 执行核与护栏
@@ -1002,6 +1003,7 @@ AI 能力域（配置、任务、助手、缺陷分析、辅助功能）全部�
     ├── /models     模型配置区块（ModelListTable + ModelEditDialog + 连通性测试）
     ├── /embedding  向量 API 区块（EmbeddingForm + 维度变更重建引导）
     ├── /prompts    场景提示词区块（ScenePromptTable + PromptEditor + 重置）
+    ├── /runner     执行端编排区块（RunnerOrchestratorForm + 连接测试，字段与接口见功能测试分册 09 2.1.6 / 3.11）
     └── /usage      用量分析区块（UsageRangePicker + UsageChart + TaskDrillTable）
 ```
 
@@ -1025,14 +1027,15 @@ AI 能力域（配置、任务、助手、缺陷分析、辅助功能）全部�
 ```
 
 - Pinia store：
-  - `aiAdmin`：设置、模型、向量、提示词、用量（仅管理端装载）；
+  - `aiAdmin`：设置、模型、向量、提示词、用量、执行端编排配置（仅管理端装载）；
   - `aiTask`：任务轮询（详情 `GET /api/ai/tasks/{id}` 按 2s 间隔轮询，仅 `running`（进行中）继续，状态非进行中即停止）、轨迹事件增量拉取（`events?afterSeq=`，WS 推送时即时合并）、任务中心列表、顶栏指示器进行中计数（`GET /api/ai/tasks/running-count` 按 15s 间隔轮询，随业务布局装载/卸载启停）；
 - 提案处置统一在业务面板完成：`requirement_import` 在需求管理页导入结果审核区（见 `docs/04-detailed-design/03-function-testing/09-requirement-management.md`），`review_case_review` 在评审详情页 AI 评审面板（见分册 07），`case_optimize` / `mindmap_case_generation` 在脑图面板（见分册 06）。任务详情页展示执行过程、轨迹、提案产物与审核结果，只读查看，不渲染审核动作。
-- 密钥输入框：`keyConfigured = true` 时显示占位「已配置（输入新值以替换）」，提交为空则不修改。
+- 密钥输入框：`keyConfigured = true` 时显示占位「已配置（输入新值以替换）」，提交为空则不修改；执行端编排页的 TLS 凭据、仓库密码、kubeconfig 同口径，签名私钥仅显示「已生成」不提供输入。
 
 ### 5.3 状态分支
 
-- 配置未就绪（`available = false`）：业务端 AI 入口隐藏或置灰并提示"AI 能力未启用/未配置模型"；
+- 配置未就绪（`available = false`）：业务端 AI 入口隐藏或置灰并提示"AI 能力未启用/未配置模型"；执行端编排未配置或不可用时，AI 执行入口展示编排不可用提示并禁止发起（`no_runner` / 1000011042）；
+- 执行端编排配置页：首次配置空表单、已配置表单、敏感值只写不回显、连接测试成功 / 失败（失败展示脱敏原因且不阻塞保存）、未保存编辑离开拦截（交互见 `docs/05-interaction-design/07-ai-capability/02-ai-admin-ui.md`）；
 - 任务态：执行中（步数与预算消耗、当前步骤）、挂起（待人工批准副作用）、待采纳（只读展示提案产物与待采纳状态，无审核动作）、已结束（任务级结果标识 + 只读展示提案产物与已采纳 / 已驳回结果）、已终止（原因 + 再次执行；有提案时可只读回看，无提案不展示回看区）；
 - 用量空区间补 0、图表加载与无数据态；向量重建中的 `requiresReindex` 引导条。
 
@@ -1083,9 +1086,9 @@ AI 能力域（配置、任务、助手、缺陷分析、辅助功能）全部�
 | 文件 | 说明 |
 | ---- | ---- |
 | `server/.../entity/ai/*`（14 实体）+ Mapper | 实体与数据访问 |
-| `server/.../controller/ai/AiConfigController`、`AiModelController`、`AiEmbeddingController`、`AiPromptController`、`AiUsageController` | 管理配置路由（仅路由，C2） |
+| `server/.../controller/ai/AiConfigController`、`AiModelController`、`AiEmbeddingController`、`AiPromptController`、`AiUsageController`、`AiRunnerConfigController` | 管理配置路由（仅路由，C2；执行端编排路由实现见功能测试分册 09 3.11） |
 | `server/.../controller/ai/AiTaskController` | 任务资源路由（任务 / 执行 / 轨迹 / 提案） |
-| `server/.../service/ai/config/*`、`service/ai/task/*`、`service/ai/rag/*` | 配置、Agent 执行核（循环 · 工具注册表 · 预算护栏 · 轨迹 · 提案采纳）、向量索引服务 |
+| `server/.../service/ai/config/*`、`service/ai/task/*`、`service/ai/rag/*` | 配置、Agent 执行核（循环 · 工具注册表 · 预算护栏 · 轨迹 · 提案采纳）、向量索引服务；执行端编排配置服务实现见功能测试分册 09 4.1 |
 | `server/.../service/ai/task/type/*TypeAdapter` | 各 `type` 的类型适配器（input 校验、工具白名单与预算默认、提案结构、落库承接，分册实现） |
 | `server/.../framework/common/ErrorCodeConstants` | 登记 1000018101–1000018129 及各分册号段 |
 | `server/pom.xml` | 引入 Spring AI 2.0.x（BOM + openai 模块）：模型 / 向量 HTTP 调用全量由框架执行（WP-4.6），替代自实现调用 |
@@ -1158,6 +1161,7 @@ ALTER TABLE ai_usage_log ADD COLUMN cost numeric(14,6) NOT NULL DEFAULT 0;
 | V1.0 | 2026-11-07 | 助手与向量执行策略裁决落册：3.6.1 补两类首版默认预算与 steps 计法，4.2 补 vector chat 模型豁免、助手 5 跳与预算先到者终止、迟到用量只记明细不改汇总 |
 | V1.0 | 2026-11-18 | AI 能力域整体免 RBAC 权限码校验：3.1 / 3.2 / 3.6 / 3.7 / 5.2 移除 `ai:admin` · `ai:task` · `ai:confirm` 与前端权限显隐口径（保留任务归属可见性与项目 / 空间成员校验），2.6.5 工具注册表去 `permission_code` 列，3.8 权限点表改为权限口径说明，6 注销 1000018121，7 删除权限点迁移脚本行 |
 | V1.0 | 2026-11-18 | 任务标题与采纳结果回看、可见范围收窄：2.6.1 `ai_task` 加 `title`（执行后由主提案回填），2.6.4 记回填规则，3.6.2 / 3.6.3 响应补 `title` 与提案 `note`（驳回原因）、列表与计数统一按当前用户过滤，5.2 增 `AiTaskAdoptionResultPanel`、5.3 补 `closed` 只读态，7 补存量库增列迁移 |
+| V1.0 | 2026-12-22 | AI 配置中心新增「执行端编排」分组（`/admin/ai/runner`）与数据库配置安全口径：路由与组件树、`aiAdmin` store、状态分支、配置生效与密钥安全、实施文件登记同步；配置表 `ai_runner_config` 与接口详情见功能测试分册 09（2.1.6 / 3.11）。 |
 | V1.0 | 2026-11-18 | 助手改为项目级能力：2.9 会话表增 `project_id`（NOT NULL，取 `X-Active-Project`）、索引改 `(user_id, workspace_id, project_id, created_at)`、去 `context_snapshot` 会话私有项目，3.1 助手上下文头统一含项目头、4.4 RAG 读侧助手按 `X-Active-Project` 限权，2.6.1 助手解析任务 `project_id` 取头 |
 | V1.0 | 2026-11-18 | 辅助功能类型合并：3.6.1 注销 `case_complete` / `case_priority` 与 `case_suggestion` / `priority_suggestion`，改单一 `case_optimize` / `case_optimize_suggestion`；任务类型总数十一类→十类、普通目标型任务九类→八类，场景示例与执行入口统计同步 |
 | V1.0 | 2026-11-18 | 3.6.3 新增按节点查询最近任务端点 `GET /api/ai/tasks/{type}/latest`（`documentId` / `nodeId`，项目内成员任务可见），供用例节点 AI 优化复用最近一次任务 |

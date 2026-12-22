@@ -79,6 +79,8 @@
 | RequirementChangeLog | 需求变更记录（字段级前后摘要），支撑时间线与变更前后对照        |
 | RequirementSplitRecord | 拆解记录（来源文档与采纳结果），回溯拆分链            |
 | AiConfig / AiModelConfig / AiEmbeddingConfig / AiPromptTemplate | AI 配置中心四类配置（全局，管理端） |
+| AiRunnerConfig     | 执行端编排配置（单例，全局管理端维护；编排参数、连接与加密凭据、加密签名私钥） |
+| AiRunnerJob        | 一次性执行端编排任务记录（编排器类型、资源引用、状态、会话租约、销毁时间） |
 | AiTask               | AI 任务（类型、输入、生命周期状态），AI Task 框架（`ai_task_` 域六实体：AiTask / AiTaskExecution / AiTaskTraceEvent / AiTaskProposal / AiTaskAdoption / AiTaskTool） |
 | AiTaskAdoption       | AI 提案采纳记录（采纳方式、操作人与落库引用）             |
 | AiTaskExecution      | AI 任务一次执行：工具白名单与预算快照、执行状态与终止原因       |

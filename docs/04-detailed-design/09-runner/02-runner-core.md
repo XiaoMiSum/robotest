@@ -17,7 +17,7 @@
 - 对应概设 `docs/02-high-level-design/03-function-testing/03-hld-ai-ui-testing.md` 第 2.1（总体架构与两条通道）、4.4（观察采集）、4.5（动作原语）、4.7（三层重试与执行 JS 护栏）、4.8（会话与凭据）、4.9（预置动作）节。
 - 职责切分：**决策、判定、预算计数、落库全部在服务端**（服务侧分册）；本文只覆盖 Runner 侧的执行、观察、上报与本地护栏。Runner 不决策、不判定、不持有模型凭据与业务长期密钥。
 - **执行端形态**：Runner 是服务端在提交 `ui_execution` 批次时按需拉起的一次性执行器——本地开发 / Compose 使用 Docker 引擎创建容器，生产使用 Kubernetes 创建 Job/Pod（统一编排抽象与服务侧编排规则见服务侧分册）。Runner 启动后出站连接服务端 `/ws/runner`，以单次会话完成一个批次，会话结束或连接中断即退出并由编排器销毁资源；不设常驻实例注册、空闲心跳池、实例归属或分派规则。不按环境、账号或信任域区分实例，写操作风险由目标账号权限与环境级开关承担；`readOnly=true` 下 `evaluate` 强制关闭（3.2.1、4.1、4.7）。这是全信任执行环境假设：执行端运行于受服务端管控的隔离容器 / Pod、目标系统为测试副本属于部署前提，不是服务端准入约束。本节约束只作用于 UI 执行批次，不改变 Runner 核心对其他任务类型的既有协议语义。
-- **凭据边界**：Runner 不持有长期注册凭据或用户登录态业务 `access token`。服务端编排时为每个批次签发一次性任务令牌（`taskToken`），由编排器经环境变量或受控文件注入，仅用于 `/ws/runner` 握手（`Authorization: Bearer <taskToken>`），`jti` 原子消费后失效，断连不重连续跑。截图上传使用会话内下发的批次级短时上传凭据（`uploadCredential`），绑定任务 / 执行 / 编排资源且仅限 `runner-screenshot` 用途，不依赖用户登录态业务 token。业务凭据（环境账号密码）不在 Runner 持久化，按用例短时授予、内存持有、即时清零（见 3.2.1、4.4）。任务令牌与上传凭据均为服务端独立签发，与业务 `access token` 签名体系隔离。
+- **凭据边界**：Runner 不持有长期注册凭据或用户登录态业务 `access token`。服务端编排时为每个批次签发一次性任务令牌（`taskToken`），由编排器经环境变量或受控文件注入，仅用于 `/ws/runner` 握手（`Authorization: Bearer <taskToken>`），`jti` 原子消费后失效，断连不重连续跑。截图上传使用会话内下发的批次级短时上传凭据（`uploadCredential`），绑定任务 / 执行 / 编排资源且仅限 `runner-screenshot` 用途，不依赖用户登录态业务 token。业务凭据（环境账号密码）不在 Runner 持久化，按用例短时授予、内存持有、即时清零（见 3.2.1、4.4）。任务令牌与上传凭据均为服务端独立签发，与业务 `access token` 签名体系隔离；两把签名私钥与编排连接凭据加密存于服务端数据库编排配置（管理端「执行端编排」页维护，服务侧分册 2.1.6），只写不回显、不落日志。
 - 对应需求 `docs/01-requirements/03-function-testing/03-srs-ai-ui-testing.md` 的 2.3（系统边界）、3.4（动作原语）、3.5（观察与证据）、3.8（凭据安全）。
 
 ### 1.3 定义与缩写
@@ -43,7 +43,7 @@ Runner **不使用数据库**（无 DB 实体，此为裁剪说明）；仅持�
 | ref 映射表 | 内存 | 每次观察重建，stale 时失效 |
 | 执行参数 | 内存 | 由 `session.start` 载荷下发（来源为所选环境 `exec_params`），Runner 不自行读库 |
 
-**配置文件**（`runner.config`，进程级）仅含：服务端通道地址、API 基础地址、日志级别、headless 开关、网络出口代理（可选）、本地缓存目录（截图临时文件，批次结束清理）。这些均为部署级配置：**不含任何业务数据、不含模型凭据、不含环境账号密码、不含任务令牌或上传凭据。** 一次性任务令牌由编排器经环境变量 `ROBOTEST_RUNNER_TASK_TOKEN` 或受控只读文件注入（不落配置文件、不进命令行参数、不写日志）；上传凭据由服务端在 `session.start` 中经通道下发并在会话内刷新（3.3.2）。
+**启动参数（无配置文件）**：Runner 不读取数据库、不承载编排配置，也不依赖独立配置文件；全部进程启动参数由编排器按服务端数据库编排配置 `ai_runner_config`（管理端「执行端编排」页维护）经环境变量或 Kubernetes 每批次 Secret / 受控只读文件注入，包括：通道地址（`ROBOTEST_RUNNER_WS_URL`，取 `runner_ws_url`）、API 基础地址（`ROBOTEST_RUNNER_API_BASE_URL`，取 `runner_api_base_url`）、协议版本（`ROBOTEST_RUNNER_PROTOCOL_VERSION=v3`）、单帧上限（`ROBOTEST_RUNNER_MAX_FRAME_BYTES`，取 `max_frame_bytes`）、日志级别、headless 开关、网络出口代理（可选，部署方按运行环境统一配置）、本地缓存目录（截图临时文件，批次结束清理）。这些均为部署级参数：**不含任何业务数据、不含模型凭据、不含环境账号密码、不含签名私钥。** 一次性任务令牌由编排器经环境变量 `ROBOTEST_RUNNER_TASK_TOKEN` 或受控只读文件注入（不落配置文件、不进命令行参数、不写日志）；上传凭据由服务端在 `session.start` 中经通道下发并在会话内刷新（3.3.2）。
 
 ## 3. 接口详细设计（通道协议，单一事实源）
 
@@ -60,7 +60,7 @@ Runner **不使用数据库**（无 DB 实体，此为裁剪说明）；仅持�
 - **租约**：`session.start` 携带 `leaseTtlSec`（默认 120s），Runner 在会话期间通过心跳续租；服务端租约到期未续租即判定会话失败、终止批次并销毁编排资源（不自动重派）。
 - **心跳**：Runner 会话期间每 15s 发 `heartbeat`（含 `sessionId` 与当前用例 / 步骤 / 动作序号，用于进度展示、租约续期与失活判定）；服务端 60s 未收到心跳判定会话失活，按任务失败落存口径处理（总册 1.5）并销毁资源。无空闲心跳。
 - **断连与退出**：Runner 不重连、不跨连接续跑批次。会话结束收到 `session.end` 并回 `session.closed` 后进程退出；连接异常中断、进程崩溃或容器 / Pod 失败均视为批次失败，由编排器在终态销毁资源。
-- **帧格式**：文本帧 JSON，`{ "type": string, "payload": object, "ts": ISO-8601 UTC }`；单帧（UTF-8 文本）上限由服务端 `robotest.runner.max-frame-bytes` 配置，缺省 512KB 且须明显大于观察快照上限 128KB（4.3），低于该量级时容器会以 1009 关闭连接并判定批次失败、销毁编排资源；截图不经本通道传输，Runner 通过文件域直传通道上传后以 `screenshotRef`（文件资源 UUID）引用。
+- **帧格式**：文本帧 JSON，`{ "type": string, "payload": object, "ts": ISO-8601 UTC }`；单帧（UTF-8 文本）上限由服务端数据库编排配置 `ai_runner_config.max_frame_bytes` 读取（缺省 512KB，并由编排器经 `ROBOTEST_RUNNER_MAX_FRAME_BYTES` 注入 Runner 保持一致），须明显大于观察快照上限 128KB（4.3），低于该量级时容器会以 1009 关闭连接并判定批次失败、销毁编排资源；截图不经本通道传输，Runner 通过文件域直传通道上传后以 `screenshotRef`（文件资源 UUID）引用。
 
 ### 3.2 帧清单
 
@@ -141,14 +141,14 @@ Runner **不使用数据库**（无 DB 实体，此为裁剪说明）；仅持�
 
 #### 3.3.1 一次性任务令牌
 
-- `taskToken` 由服务端独立私钥签发（紧凑 JWS，`alg=EdDSA` 仅 Ed25519，`typ=robotest-runner-task+jwt`），与登录态业务 `access token` 签名体系隔离；私钥只保留在服务端，不下发给 Runner，也不存在 Runner 侧信任公钥表。
-- 必填声明：`iss` 为服务端配置的签发方，`aud` 固定为 `robotest-runner-task`，`iat`、`exp` 为整数 Unix 秒且 `0 < exp - iat ≤ 300` 秒（需覆盖容器 / Pod 拉起与握手耗时）。达到 `exp` 即拒绝。
+- `taskToken` 由服务端独立私钥签发（紧凑 JWS，`alg=EdDSA` 仅 Ed25519，`typ=robotest-runner-task+jwt`），与登录态业务 `access token` 签名体系隔离；签名私钥加密存于服务端数据库编排配置 `ai_runner_config.task_token_private_key_encrypted`（首次保存由服务端自动生成），只保留在服务端、只在内存解密使用，不下发给 Runner，也不存在 Runner 侧信任公钥表。
+- 必填声明：`iss` 取数据库配置 `ai_runner_config.token_issuer`，`aud` 固定为 `robotest-runner-task`，`iat`、`exp` 为整数 Unix 秒且 `0 < exp - iat ≤ 300` 秒（题名有效期取数据库配置 `task_token_ttl_seconds`，需覆盖容器 / Pod 拉起与握手耗时）。达到 `exp` 即拒绝。
 - 绑定声明：`taskId`、`executionId`、`jobId`、`ownerId`、`jti`（唯一随机标识）。服务端在 `/ws/runner` 握手时验签并核对编排资源处于待连接状态、任务未终止，随后原子消费 `jti`；重放、过期、编排资源已终止或不匹配一律拒绝升级连接。
 - 令牌只用于单次通道握手，不授予文件、模型或业务接口权限，不授予截图上传权限；截图上传使用 3.3.2 的上传凭据。令牌原文、私钥不写入任务、轨迹或日志，编排器注入时不做明文回显。
 
 #### 3.3.2 截图上传
 
-- Runner 截图走**文件域 presigned 直传**（文件管理详设 4.12），不使用 Runner 专用上传端点或服务端 multipart 中转。Runner 使用会话内下发的批次级短时上传凭据 `uploadCredential` 作为 `Authorization: Bearer <uploadCredential>`，不使用用户登录态业务 token。上传凭据为服务端独立签发的紧凑 JWS（`alg=EdDSA`，`typ=robotest-runner-upload+jwt`，`aud=robotest-file-upload`），绑定 `taskId` / `executionId` / `jobId` / `sessionId` 与用途 `runner-screenshot`，有效期 `0 < exp - iat ≤ 600` 秒，可经 `upload.credential` 帧刷新；服务端仅对截图上传意向（`purpose=runner-screenshot`）、完成与中止端点接受该凭据，文件 `uploader_id` 记任务提交人，凭据不得访问其他文件接口或业务接口。API 基础地址由编排器注入（与通道地址分别配置，不从 `ws://` / `wss://` 隐式推导）。
+- Runner 截图走**文件域 presigned 直传**（文件管理详设 4.12），不使用 Runner 专用上传端点或服务端 multipart 中转。Runner 使用会话内下发的批次级短时上传凭据 `uploadCredential` 作为 `Authorization: Bearer <uploadCredential>`，不使用用户登录态业务 token。上传凭据为服务端独立签发的紧凑 JWS（`alg=EdDSA`，`typ=robotest-runner-upload+jwt`，`aud=robotest-file-upload`），使用独立于任务令牌的签名私钥（密文存 `ai_runner_config.upload_credential_private_key_encrypted`，首次保存自动生成），绑定 `taskId` / `executionId` / `jobId` / `sessionId` 与用途 `runner-screenshot`，有效期 `0 < exp - iat ≤ 600` 秒（取数据库配置 `upload_credential_ttl_seconds`），可经 `upload.credential` 帧刷新；服务端仅对截图上传意向（`purpose=runner-screenshot`）、完成与中止端点接受该凭据，文件 `uploader_id` 记任务提交人，凭据不得访问其他文件接口或业务接口。API 基础地址由编排器按数据库配置 `runner_api_base_url` 注入（与通道地址分别配置，不从 `ws://` / `wss://` 隐式推导）。
 - 步骤固定为三段：
   1. `POST ${apiBaseUrl}/api/files/upload-intents`（`Authorization: Bearer <uploadCredential>`），`purpose=runner-screenshot`、`fileName=ai-ui-screenshot.png`、`contentType=image/png`、`fileSize=实际字节数`；响应为单文件直传意向（截图压缩后 ≤300KB，不触发分片）。
   2. 对响应 `uploadUrl` 发起无鉴权 `PUT`（presigned 已含签名），`Content-Type: image/png`，请求体为 PNG 字节。
@@ -280,7 +280,7 @@ Content-Type: application/json
 ## 5. 前端设计（裁剪与执行进程）
 
 * **无 Web 前端**：Runner 不属于 `web/`，不产生页面；本条为裁剪说明，交互设计分册不覆盖 Runner。
-* **一次性执行进程**：批次提交后由服务端编排器拉起（本地开发 / Compose 为 Docker 容器，生产为 Kubernetes Job/Pod），编排器注入通道地址、API 基础地址与一次性任务令牌；Runner 进程握手后接受 `session.start`，完成单次会话即退出，或连接中断后由编排器销毁。Runner 不区分桌面托管、用户绑定或 CLI 公共实例等形态，不注册常驻实例，不存在空闲保活与上线 / 下线状态。本地调试可手工以同样的环境变量与单次会话语义启动 Runner 进程或容器，行为与编排拉起一致。日志输出到控制台与本地滚动文件（**统一脱敏过滤器**：密码字段、Authorization、任务令牌、上传凭据与凭据帧内容一律替换为 `***`）。
+* **一次性执行进程**：批次提交后由服务端编排器拉起（本地开发 / Compose 为 Docker 容器，生产为 Kubernetes Job/Pod），编排器按服务端数据库编排配置注入通道地址、API 基础地址、协议版本、单帧上限与一次性任务令牌；Runner 进程握手后接受 `session.start`，完成单次会话即退出，或连接中断后由编排器销毁。Runner 不区分桌面托管、用户绑定或 CLI 公共实例等形态，不注册常驻实例，不存在空闲保活与上线 / 下线状态；Runner 不读数据库、不依赖独立配置文件。本地调试可手工以同样的环境变量与单次会话语义启动 Runner 进程或容器，行为与编排拉起一致。日志输出到控制台与本地滚动文件（**统一脱敏过滤器**：密码字段、Authorization、任务令牌、上传凭据与凭据帧内容一律替换为 `***`）。
 
 ## 6. 实施说明
 
@@ -359,3 +359,4 @@ Content-Type: application/json
 | V1.0 | 2026-12-16 | 动作原语执行前插入 500–1000ms 随机等待（操作节奏，本地实现、可注入，不改协议），不计入动作超时（4.2）。 |
 | V1.0 | 2026-12-18 | 澄清口径（协议不变）：`evaluate` 源码内容护栏在服务端下发前完成（服务侧分册 4.2），Runner 仍只做开关与来源校验、不做内容审查，不新增原因码（3.2.4、4.1）。 |
 | V1.0 | 2026-12-22 | 执行端改为一次性编排：由服务端按批次拉起容器或 Kubernetes Job/Pod，Runner 以一次性任务令牌握手后进入单次 `/ws/runner` 会话，删除常驻注册（`register`/`register.ack`）、实例模式与归属、分派、空闲心跳与重连复用，协议升至 `v3`；截图上传改用会话内短时上传凭据，不再依赖桌面壳登录态 token；删除桌面版托管与 CLI 公共实例交付形态（1.2、1.3、2、3、4.7、5、6）。 |
+| V1.0 | 2026-12-22 | 编排配置改为服务端数据库读取、Runner 零配置文件：通道 / API 地址、单帧上限、令牌签发方与有效期、两把 EdDSA 签名私钥均取服务端 `ai_runner_config`（管理端维护），Runner 不读数据库，启动参数全部由编排器经环境变量或每批次 Secret 注入（1.2、2、3.1、3.3.1、3.3.2、5、6.2）。 |

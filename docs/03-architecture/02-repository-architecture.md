@@ -78,7 +78,7 @@ robotest/
 | 认证授权 | Spring Security + migoo Security Starter | 服务端执行最终授权 |
 | AI 调用 | Spring AI 2.0.x | 模型 / 向量调用统一经框架执行，平台不自实现 HTTP 调用 |
 | 执行端浏览器驱动 | Playwright（Node，`runner/`） | AI 执行的浏览器控制与 CDP 观察；动作 actionability 等待与可编程观察是核心选型依据，依赖引入为 M1 过会项，详见 `docs/04-detailed-design/09-runner/02-runner-core.md` 6.1 |
-| 执行端编排 | Docker Engine API 客户端（`docker-java`）+ Kubernetes 官方 Java 客户端（`client-java`） | 服务端 `RunnerOrchestrator` 按需创建与销毁一次性执行端：本地开发 / Compose 使用 Docker 容器，生产使用 Kubernetes Job/Pod（集群内 ServiceAccount 优先、kubeconfig 兜底，不直接调用 Rancher API）；均为过会项，详见 `docs/04-detailed-design/03-function-testing/09-ai-ui-testing.md` 6.4 |
+| 执行端编排 | Docker Engine API 客户端（`docker-java`）+ Kubernetes 官方 Java 客户端（`client-java`） | 服务端 `RunnerOrchestrator` 按需创建与销毁一次性执行端：本地开发 / Compose 使用 Docker 容器，生产使用 Kubernetes Job/Pod（集群内 ServiceAccount 优先、kubeconfig 兜底，不直接调用 Rancher API）；编排配置与加密凭据由平台数据库 `ai_runner_config` 承载（管理端「执行端编排」页维护，服务端运行时读取，不读配置文件）；均为过会项，详见 `docs/04-detailed-design/03-function-testing/09-ai-ui-testing.md` 6.4 |
 | 数据库 | PostgreSQL 14+ | 优先正式方案，MySQL 仅保留兼容说明 |
 | 缓存/消息 | Redis；按需启用 MQ | 组件能力按实际部署需要选择 |
 | API 文档 | SpringDoc OpenAPI | 前后端契约通过 OpenAPI 同步 |

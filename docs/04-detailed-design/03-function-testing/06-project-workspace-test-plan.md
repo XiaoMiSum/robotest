@@ -63,7 +63,7 @@
   }
   ```
 
-- **校验**：`name` 非空；`requirementIds` 与 `selectedNodes` 均可为空（`selectedNodes` 保留供 AI 助手创建链路使用）；每个 `caseIds` 非空；`environmentId` 可空，传值须属于当前项目（否则错误码 1000011037，“执行环境不存在或不属于当前项目”，见 `docs/04-detailed-design/03-function-testing/09-ai-ui-testing.md` 3.11）。前端创建表单另做校验：名称必填（输入框限 100 字）、至少关联一个需求，未满足时拦截并提示；执行环境下拉数据取环境管理列表（`GET /api/project/ft-environments`），无环境时提示先建并给跳转；所选需求无用例时允许创建空计划。
+- **校验**：`name` 非空；`requirementIds` 与 `selectedNodes` 均可为空（`selectedNodes` 保留供 AI 助手创建链路使用）；每个 `caseIds` 非空；`environmentId` 可空，传值须属于当前项目（否则错误码 1000011037，“执行环境不存在或不属于当前项目”，见 `docs/04-detailed-design/03-function-testing/09-ai-ui-testing.md` 3.12）。前端创建表单另做校验：名称必填（输入框限 100 字）、至少关联一个需求，未满足时拦截并提示；执行环境下拉数据取环境管理列表（`GET /api/project/ft-environments`），无环境时提示先建并给跳转；所选需求无用例时允许创建空计划。
 - **处理**：校验 `requirementIds` 均属于当前项目，否则返回 1000018001；按 `ft_case_node.requirement_id` 解析所选需求的关联用例（仅 `type='case'` 节点），按节点 `documentId → caseIds` 分组后与显式 `selectedNodes` 合并去重；生成模块和节点快照（完整拷贝用例属性），按最终 `caseIds` 标记 `is_associated`，初始化 `last_result='untested'`，状态置 new；持久化 `requirement_ids`；记录项目活动 `PLAN_CREATED`。
 - **响应**：201，返回计划详情（结构同 1.3）。
 - **前端**：创建成功后关闭弹窗并跳转至该计划详情页 `/workspace/projects/plans/:id`。

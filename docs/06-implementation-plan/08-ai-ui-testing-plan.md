@@ -21,7 +21,7 @@
 3. **通道服务与执行端**：执行端一次性编排任务表（`ai_runner_job`）、独立 WebSocket 通道服务（`ws://` / `wss://`，协议 v3，一次性任务令牌握手与单次会话，会话内下发批次级短时上传凭据）、执行端（Runner）核心与执行器镜像（`runner/Dockerfile`）；
 4. **轨迹与统计**：动作轨迹落库与查询、执行记录来源与跳过语义、计划五态统计与环境列改造；
 5. **前端（单一 Web 形态）**：环境管理页、发起确认弹窗、批次进度与中止、执行详情、计划页联动；
-6. **执行端编排器**：`RunnerOrchestrator` 统一抽象 + Docker Engine API 实现（本地开发 / Compose）+ Kubernetes Java Client 实现（生产 Job/Pod，集群内 ServiceAccount 优先、kubeconfig 兜底），资源安全约束与终态 / 孤儿清理。
+6. **执行端编排器与编排配置**：`RunnerOrchestrator` 统一抽象 + Docker Engine API 实现（本地开发 / Compose）+ Kubernetes Java Client 实现（生产 Job/Pod，集群内 ServiceAccount 优先、kubeconfig 兜底），资源安全约束与终态 / 孤儿清理；编排配置全部由管理端「执行端编排」配置页维护并存数据库（`ai_runner_config`，含加密凭据与签名私钥），服务端零配置文件读取。
 
 不覆盖：本计划不描述功能行为、表结构、接口报文与页面交互细节，它们分别以需求、详细设计、交互设计文档为准；执行端协议细节以 `docs/04-detailed-design/09-runner/02-runner-core.md` 为单一事实源。
 
@@ -35,7 +35,7 @@
 | ---- | ---- | ---- |
 | 需求 | `docs/01-requirements/03-function-testing/03-srs-ai-ui-testing.md` | 功能行为与验收口径（含执行端按需编排、单一 Web 形态业务规则） |
 | 概要 | `docs/02-high-level-design/03-function-testing/03-hld-ai-ui-testing.md` | 模块划分、单一 Web 形态客户端层、6.1 术语消歧与编排规则、7 部署视图 |
-| 详细 | `docs/04-detailed-design/03-function-testing/09-ai-ui-testing.md` | 合并册：DDL、接口 3.1–3.10、错误码、主循环、编排任务表与编排器、前端组件 |
+| 详细 | `docs/04-detailed-design/03-function-testing/09-ai-ui-testing.md` | 合并册：DDL、接口 3.1–3.11、错误码 3.12、主循环、编排配置表与编排任务表、编排器、前端组件 |
 | 详细 | `docs/04-detailed-design/09-runner/01-readme.md`、`docs/04-detailed-design/09-runner/02-runner-core.md` | 执行端通道协议单一事实源（帧、原因码、15 执行原语、协议 v3、一次性任务令牌与上传凭据、镜像交付） |
 | 详细 | `docs/04-detailed-design/03-function-testing/06-project-workspace-test-plan.md` | 测试计划改造（绑定环境、五态统计、skip 语义） |
 | 详细 | `docs/04-detailed-design/07-ai-capability/02-ai-infra-overview.md` | AI 底座（任务框架、`ui_execution` 任务类型与提示词场景登记） |
@@ -49,8 +49,9 @@
 | 术语 | 定义 |
 | ---- | ---- |
 | 执行端（Runner） | 在浏览器中执行动作、回传观察的一次性隔离组件；由服务端按需编排、终态销毁，不常驻注册，不决策、不判定、不持有模型凭据（定义唯一处为概设 6.1） |
-| 编排器（RunnerOrchestrator） | 服务端按需创建与销毁一次性执行端的统一抽象，Docker 容器与 Kubernetes Job/Pod 双实现，按配置切换 |
+| 编排器（RunnerOrchestrator） | 服务端按需创建与销毁一次性执行端的统一抽象，Docker 容器与 Kubernetes Job/Pod 双实现，按数据库配置（管理端「执行端编排」页维护）切换 |
 | 编排任务（RunnerJob） | 一次批次对应的一次性执行器编排资源记录（编排器类型、资源引用、状态、会话租约、销毁时间），执行级内部记录，不归属工作空间 |
+| 执行端编排配置（ai_runner_config） | 管理端「执行端编排」页维护的单例数据库配置（编排器、并发与时序清理、Runner 地址 / 镜像 / 资源、Docker / Kubernetes 连接与加密凭据、加密签名私钥），服务端运行时读取，不读配置文件或环境变量 |
 | 批次 | 一次 AI 执行发起的完整执行过程，对应一个 AI 任务实例 |
 | 预置动作 | 确定性动作序列（典型为登录），由执行端直跑、不经模型；两级配置（项目级默认 + 环境级三态：继承 / 自定义覆盖 / 禁用） |
 | 步级预算 | 每步骤的动作下发次数上限，计数在服务端；达上限步骤判 blocked |
@@ -101,8 +102,8 @@ flowchart TD
 
 #### 2.4.1 数据层与迁移
 
-- 五张新表（`ft_environment`、`ft_preset_actions`、`ui_action_log`、`ui_screenshot_cleanup`、`ai_runner_job`）DDL 见合并册 2.1 / 2.3（`ui_verdict_review` 为历史遗留表保持只读）；`ft_plan_execution_record` 补 `source` 列（默认 `manual`，无回填）、`ai_task` 补 `abort_meta` 列；`ft_plan` 保留 `environment varchar(200)` 历史列并新增 `environment_id uuid`（旧值展示待绑定、不回填不自动匹配）；增量脚本 `V20261222000000__ai_runner_job.sql` 创建编排任务表并清理旧 `ai_runner_instance` 表；
-- 符合 C5（公共四字段、UUID 框架默认策略、无物理外键）与 C9（索引每表 ≤5）；`ai_runner_job` 为执行级内部编排记录、不做工作空间过滤（合并册 2.3 归属口径）；
+- 六张新表（`ft_environment`、`ft_preset_actions`、`ui_action_log`、`ui_screenshot_cleanup`、`ai_runner_config`、`ai_runner_job`）DDL 见合并册 2.1 / 2.3（`ui_verdict_review` 为历史遗留表保持只读）；`ft_plan_execution_record` 补 `source` 列（默认 `manual`，无回填）、`ai_task` 补 `abort_meta` 列；`ft_plan` 保留 `environment varchar(200)` 历史列并新增 `environment_id uuid`（旧值展示待绑定、不回填不自动匹配）；增量脚本 `V20261222000000__ai_runner_job.sql` 创建编排配置表 `ai_runner_config`、编排任务表 `ai_runner_job` 及索引并清理旧 `ai_runner_instance` 表；
+- 符合 C5（公共四字段、UUID 框架默认策略、无物理外键）与 C9（索引每表 ≤5）；`ai_runner_job` 为执行级内部编排记录、`ai_runner_config` 为管理端全局单例配置，均不做工作空间过滤（合并册 2.1.6 / 2.3 归属口径）；
 - 迁移双路径：新库以**当前完整基线**（`schema.sql` 当前版本）一次性初始化，旧库以**上一版基线 + 增量脚本**升级、历史数据不回填；`environment` 旧文本值保留为 `legacyEnvironmentText` 仅供展示（提示待绑定），新增 `environment_id` 置空且**不自动匹配**旧值（详见 2.4.6）；升级与回退脚本均须测试通过（回退仅回滚结构与新增列，不恢复已清空的历史值）；迁移说明随首个涉及数据库的提交交付。
 
 #### 2.4.2 测试环境管理
@@ -114,17 +115,17 @@ flowchart TD
 
 #### 2.4.3 通道服务、一次性会话与上传凭据
 
-- 服务端监听 `{ws|wss}://{server}/ws/runner`（协议 v3）：Runner 在 WS 握手携带 `Authorization: Bearer <taskToken>` 与 `X-Runner-Protocol-Version: v3`；服务端建连前验签一次性任务令牌（`typ=robotest-runner-task+jwt`、`aud=robotest-runner-task`、TTL ≤300s，绑定 `taskId` / `executionId` / `jobId` / `ownerId` / `jti`），核对编排任务处于待连接状态且任务未终止并原子消费 `jti`；令牌缺失 / 无效 / 过期 / 重放或状态不符拒绝握手（401），协议版本不支持拒绝（426）；无 `register` / `register.ack`、不维护实例注册表、无分派规则；
-- 编排任务生命周期：提交事务内写入 `ai_runner_job(pending)`，事务提交后置 `provisioning` 并调用 `RunnerOrchestrator.provision`、写入 `resource_ref` 与准备任务令牌；Runner 握手并回 `session.ready` 后置 `running`、建立会话租约（默认 120s，心跳续租）；编排失败 / 握手超时 / 心跳失活 / 断连 / 进程异常 / 取消 / 正常结束任一终态均置对应状态并 `destroy` 一次性资源、写 `destroyed_at`，销毁失败记 `error_msg` 由定时清扫重试并清理带标签孤儿资源；
-- 发起前置校验（后端强制）：提交时校验编排器可用且非终态 `ai_runner_job` 数量小于 `maxConcurrent`（不可用 1000011042、并发已满 1000011045，V1 不排队）；precheck 提供同口径只读快照（`runner{available,busy,orchestrator,running,maxConcurrent}`）；
-- `session.start` 组装：签发绑定 `taskId` / `executionId` / `jobId` / `sessionId` 的批次级短时上传凭据（`typ=robotest-runner-upload+jwt`、`aud=robotest-file-upload`、`purpose=runner-screenshot`、TTL ≤600s，经 `session.start` 下发、剩余有效期不足时经 `upload.credential` 刷新），不下发任务令牌、用例正文或账号凭据；凭证解密、动作枚举二次校验、`budgetSeq` 预算计数全部服务端完成（合并册 4.1，Runner 详设 3.3）；
-- 失活 / 到期 / 断连终止批次并销毁资源，V1 不重排、不续跑；错误码 1000011042 / 1000011045 / 1000011055 按合并册 3.11 登记。
+- 服务端监听 `{ws|wss}://{server}/ws/runner`（协议 v3）：Runner 在 WS 握手携带 `Authorization: Bearer <taskToken>` 与 `X-Runner-Protocol-Version: v3`；服务端建连前验签一次性任务令牌（`typ=robotest-runner-task+jwt`、`aud=robotest-runner-task`、TTL 取数据库配置 `task_token_ttl_seconds` ≤300s，绑定 `taskId` / `executionId` / `jobId` / `ownerId` / `jti`），核对编排任务处于待连接状态且任务未终止并原子消费 `jti`；令牌缺失 / 无效 / 过期 / 重放或状态不符拒绝握手（401），协议版本不支持拒绝（426）；无 `register` / `register.ack`、不维护实例注册表、无分派规则；帧上限、Origin 白名单、租约 / 心跳 / 会话启动超时均取数据库配置 `ai_runner_config`；
+- 编排任务生命周期：提交事务内写入 `ai_runner_job(pending)`，事务提交后置 `provisioning` 并调用 `RunnerOrchestrator.provision`、写入 `resource_ref` 与按数据库配置准备任务令牌；Runner 握手并回 `session.ready` 后置 `running`、建立会话租约（默认 120s，心跳续租）；编排失败 / 握手超时 / 心跳失活 / 断连 / 进程异常 / 取消 / 正常结束任一终态均置对应状态并 `destroy` 一次性资源、写 `destroyed_at`，销毁失败记 `error_msg` 由定时清扫重试并清理带标签孤儿资源；
+- 发起前置校验（后端强制）：提交时校验当前编排器配置完整且可用、非终态 `ai_runner_job` 数量小于数据库配置 `max_concurrent`（不可用 1000011042、并发已满 1000011045，V1 不排队）；precheck 提供同口径只读快照（`runner{available,busy,orchestrator,running,maxConcurrent}`）；
+- `session.start` 组装：签发绑定 `taskId` / `executionId` / `jobId` / `sessionId` 的批次级短时上传凭据（`typ=robotest-runner-upload+jwt`、`aud=robotest-file-upload`、`purpose=runner-screenshot`、TTL 取数据库配置 `upload_credential_ttl_seconds` ≤600s，经 `session.start` 下发、剩余有效期不足时经 `upload.credential` 刷新），不下发任务令牌、用例正文或账号凭据；凭证解密、动作枚举二次校验、`budgetSeq` 预算计数全部服务端完成（合并册 4.1，Runner 详设 3.3）；
+- 失活 / 到期 / 断连终止批次并销毁资源，V1 不重排、不续跑；错误码 1000011042 / 1000011045 / 1000011056 / 1000011057 / 1000011055 按合并册 3.12 登记。
 
 #### 2.4.4 执行端核心与执行器镜像
 
 - 协议帧、原因码、15 执行原语与观察结构以 Runner 详设 3 为单一事实源；`done` 为服务端语义原语不下发；首帧即 `session.start`，无 `register`，无空闲心跳与重连复用；
 - 会话状态与凭据映射仅存内存，按用例 `credential.grant` 授予、用例切换 / 到期 / 批次结束清零；截图使用会话内短时上传凭据走文件域直传（申请意向 → presigned PUT → 确认），以文件资源 UUID 引用，文件归属记任务提交人；
-- 启动参数：`ROBOTEST_RUNNER_WS_URL`、`ROBOTEST_RUNNER_TASK_TOKEN`（由编排器经环境变量或 Kubernetes 每批次 Secret 注入，不落配置、不进命令行、不写日志）、`ROBOTEST_RUNNER_PROTOCOL_VERSION=v3`；入口目录 `entry/`，载荷交付为 `runner/Dockerfile` 镜像（内置 Playwright 浏览器）；
+- 启动参数：`ROBOTEST_RUNNER_WS_URL`、`ROBOTEST_RUNNER_API_BASE_URL`、`ROBOTEST_RUNNER_MAX_FRAME_BYTES`、`ROBOTEST_RUNNER_TASK_TOKEN`（由编排器按数据库配置经环境变量或 Kubernetes 每批次 Secret 注入，不落配置、不进命令行、不写日志）、`ROBOTEST_RUNNER_PROTOCOL_VERSION=v3`；Runner 自身不读数据库、无配置文件，入口目录 `entry/`，载荷交付为 `runner/Dockerfile` 镜像（内置 Playwright 浏览器）；
 - 本地与 Compose 通过 `RunnerOrchestrator` 的 Docker 实现拉起容器；日志统一脱敏过滤器（密码 / Authorization / 任务令牌 / 上传凭据 / 凭据帧显示 `***`）；协议版本不兼容回 `PROTOCOL_VERSION`。
 
 #### 2.4.5 AI 执行任务链
@@ -132,7 +133,7 @@ flowchart TD
 - `ui_execution` 以 AI Task 类型适配器（`TypeAdapter`）接入双平面架构的任务平面（超时 / 失活清扫复用；进度经 `status_change` 事件 + REST 游标轮询呈现，不新增 SSE / WS 端点，AI 底座详设）；执行编排归 AI、写库编排归应用层，执行判定直接写执行记录；提交事务内写入任务、执行行与 `ai_runner_job(pending)`，事务提交后异步调用 `RunnerOrchestrator.provision` 并准备一次性任务令牌，有界等待 `session.ready`，失败终止批次（`abort_meta.reason=orchestration_failed` / `handshake_failed`）并销毁资源；
 - 主循环：新建独立步进式执行策略（不复用通用 Agent tool-loop，仅复用双平面底座）；发起即冻结结构化用例数据（`ft_plan_node_snapshot` 的 `case / precondition / step / expected` 节点 ID / type / title / parent_id / sort_order，写入 `ai_task.input`，正文在模型调用前拼装，未同步修改不进执行）→ 预置动作直跑（三态解析，失败即 `aborted` 并写 `abort_meta.reason=preset_failed`，不烧预算、**不生成任何用例判定**）→ 用例级循环（前置 / 动作 / 验证 / 判定 / 止损）→ 判定回写执行记录（来源 `source=ai`，skip 语义）；
 - 步进决策：组包（读冻结结构拼 markdown 正文 + 轨迹历史 + 最新观察 + 收敛注入）→ 模型调用（处理器直接传 `ui_execution_decision` / `ui_execution_verdict` 两场景，执行行 `promptScene` 沿用 `ui_execution`）→ 解析为动作或步骤完成；每动作写 `status_change` / `detail.kind=ui_progress`，无步骤用例拆解写 `detail.kind=ui_decompose`，均不新增事件类型；动作明细写 `ui_action_log`（唯一事实源，按 `execution_id` 对账），通用轨迹只记摘要；`input.modelId` 提交期校验可用性并写入执行行 `model_id`，作为本批次决策与判定的实际模型（缺省系统默认）；
-- 预算：`ui_execution` 适配器不声明批次预算维度，`BudgetGuard` 签发空快照，通用步数 / token / 成本闸门对该类型不生效；批次不设动作总数、token、成本与时长上限，也不因连续阻塞停批，只受步级动作上限约束，批次随用例范围穷尽结束、仅由手动取消与失活终止，终止原因写 `abort_meta`；错误码 1000011031–1000011047（合并册 3.11）；
+- 预算：`ui_execution` 适配器不声明批次预算维度，`BudgetGuard` 签发空快照，通用步数 / token / 成本闸门对该类型不生效；批次不设动作总数、token、成本与时长上限，也不因连续阻塞停批，只受步级动作上限约束，批次随用例范围穷尽结束、仅由手动取消与失活终止，终止原因写 `abort_meta`；错误码 1000011031–1000011047（合并册 3.12）；
 - 失败 / 中止：动作失败由步进决策重试、换路或止损，不视为任务错误；用户中止、租约到期或会话失活仅对 UI 执行批次写 `ai_task.abort_meta` 过程补充记录（中断阶段、已处理用例、已写判定清单、token 与成本消耗、中断原因），已写数据不回滚、本能力不产生提案——其他 AI 能力维持总册口径；取消 / 中止即**暂停新动作派发**，对在途动作做**有界等待**，迟到回执只记轨迹、不改写已写入的用例终态；执行判定不属待确认生成物 / 提案，直接生效并可人工改判（改判追加留痕、保留原判定与证据历史），含多项 `expected` 的用例逐项独立取证；V1 批次不做完成 / 停批通知，状态在页面可见；允许对正在执行的计划重复下发（同计划可并发多个独立批次）；停批 / 终止后重新发起与已完成计划再发起均不按用例状态过滤：默认 `scope=all`，`scope=selected` 可自由勾选计划全部关联用例，不按 `lastResult` 或动作结果未知状态过滤 / 预勾选。
 
 #### 2.4.6 轨迹与计划联动
@@ -143,6 +144,7 @@ flowchart TD
 #### 2.4.7 前端（单一 Web 形态）
 
 - 环境管理页挂功能测试页 `?tab=ft-environments` 子路由；表单化预置动作编辑器用 Element Plus 拼装，无新依赖；
+- 管理端 AI 配置中心新增「执行端编排」配置页（`/admin/ai/runner`），交互以 `docs/05-interaction-design/07-ai-capability/02-ai-admin-ui.md` 2.6 / 2.7 / 3.3 为准：编排器选择、编排基础 / 时序清理 / 资源限制、Docker / Kubernetes 连接与只写不回显密文字段（含清除）、签名密钥只读状态、保存与已保存配置连接测试、未配置 / 不可用状态条；配置全部来自 `GET /api/ai/runner-config`，请求/响应不含明文密文或私钥，前端仅持 `*Configured` / `*Generated` 标记；
 - 发起弹窗、批次条、执行详情、计划联动页面行为以交互分册 07 为唯一依据；按单一 Web 形态统一渲染，无桌面壳形态判别与本机执行端面板；发起前置的编排器可用性 / 并发容量以后端校验为准；
 - 显隐为呈现策略、非安全边界。
 
@@ -157,7 +159,7 @@ flowchart TD
 | 依赖管控 | 尽量不新增外部依赖，确有必要时经团队讨论（总则第 5 节） |
 | 新增外部依赖（过会项） | Playwright（执行端浏览器驱动与 CDP 观察），随 WP-0.1 过会后引入，登记于此 |
 | 新增外部依赖（过会项） | Docker Engine API 客户端（`docker-java`）与 Kubernetes 官方 Java 客户端（`client-java`），用于 `RunnerOrchestrator` 双实现，随 WP-0.1 过会后引入，登记于此 |
-| 编排器配置 | `robotest.runner.orchestrator=docker\|kubernetes`、`maxConcurrent`、`ready-timeout`、Runner 镜像与资源限制；Docker 引擎凭据与 Kubernetes ServiceAccount / kubeconfig 仅服务端持有；Kubernetes 以集群内 ServiceAccount 优先、kubeconfig 兜底，不直接调用 Rancher API |
+| 编排器配置（零配置文件） | 编排器类型、并发 / 时序清理 / 帧上限 / Origin 白名单、Runner 地址 / 镜像 / 资源限制、Docker 连接 / TLS / 仓库凭据、Kubernetes 命名空间 / SA / kubeconfig / Job TTL 与签名私钥全部由管理端「执行端编排」页维护并存数据库 `ai_runner_config`，服务端运行时读取（短 TTL 缓存 + 写后失效），不读取 `application.yaml` 或环境变量中的 Runner 编排项；敏感凭据与签名私钥加密入库、只写不回显、不落日志，签名私钥首次保存自动生成；Kubernetes 以集群内 ServiceAccount 优先、kubeconfig 兜底，不直接调用 Rancher API |
 | 隔离联调前置 | 联调开始前固定目标测试页面（稳定可定位元素 + 已知数据状态）与可控模型（固定版本 / 参数、输出可复现）；页面或模型变动须重新确认联调基准 |
 | 目标账号 | 可按部署需要选用只读账号或隔离副本，避免执行污染真实业务数据；凭据按用例最小化授予 |
 | 执行端信任前提 | 执行端运行于受服务端编排管控的隔离容器 / Pod，部署方保证宿主与集群通道可信、目标系统为测试副本；一次性执行端不按实例准入限制可访问环境与账号、不强制只读 |
@@ -170,13 +172,13 @@ flowchart TD
 | 阶段 | 名称 | 内容概要 | 前置依赖 |
 | ---- | ---- | ---- | ---- |
 | P0 | 准备与过会项 | Playwright / Docker Engine API 客户端 / Kubernetes Java 客户端依赖过会、`runner/` 目录立项、LLM 端点确认、设计基线收敛确认 | — |
-| P1 | 数据层迁移 | 新表（含 `ai_runner_job`）+ `source` / `abort_meta` 补列 DDL 与索引迁移（清理旧 `ai_runner_instance` 表） | P0 |
+| P1 | 数据层迁移 | 新表（含 `ai_runner_config` / `ai_runner_job`）+ `source` / `abort_meta` 补列 DDL 与索引迁移（清理旧 `ai_runner_instance` 表） | P0 |
 | P2 | 测试环境管理 | 环境与预置动作后端、环境管理前端 | P1 |
 | P3 | 通道服务与一次会话 | 独立 WebSocket 通道（协议 v3、一次性任务令牌握手、单次会话、上传凭据下发 / 刷新、租约失活） | P1 |
 | P4 | 执行端核心与镜像 | 协议、15 原语、观察、脱敏日志、`runner/Dockerfile` 镜像 | P3 |
 | P5 | AI 执行任务链 | `ui_execution` 接入、同事务编排任务与异步编排、主循环、判定回写、提示词场景 | P2、P4、P7 |
 | P6 | 前端呈现与计划联动 | 发起弹窗、批次条、执行详情、计划五态与环境列 | P5 |
-| P7 | 执行端编排器双实现 | `RunnerOrchestrator` 抽象、Docker Engine API 实现、Kubernetes Java Client 实现、资源安全约束与终态 / 孤儿清理 | P1 |
+| P7 | 执行端编排器双实现与配置管理 | `RunnerOrchestrator` 抽象、Docker Engine API 实现、Kubernetes Java Client 实现、资源安全约束与终态 / 孤儿清理；`ai_runner_config` 数据库配置读取 / 加密存储 / 管理端接口与配置页 | P1 |
 | P8 | 联调与验收 | 分批联调、覆盖率校验、判定可信度评测、质量门禁登记、人工验收 | 各批次 |
 
 ### 3.2 工作包清单
@@ -186,7 +188,7 @@ flowchart TD
 | WP-0.1 | 过会项与目录立项（Playwright、Docker Engine API 客户端、Kubernetes Java 客户端，`runner/`） | P0 | 全 | 概设 7、合并册 6.4、架构文档 | — | 依赖决议落地并登记 2.5；`runner/` 目录与 `Dockerfile` 构建链就绪 |
 | WP-0.2 | 联调环境准备（LLM 端点 + Playwright 浏览器） | P0 | 后端 | AI 底座详设环境章节 | — | 模型连通性测试通过；执行器镜像可拉起浏览器 |
 | WP-0.3 | 设计基线收敛与决策确认（安全边界、预算模型、迁移口径、判定门槛、编排方案） | P0 | 全 | 合并册全文、Runner 详设、数据库规范 §5 | — | 需求 / 概设 / 详设 / 交互 / 计划五册口径一致，无「可评审」遗留项；迁移、编排与预算方案经评审确认 |
-| WP-1.1 | 数据层迁移（新表含 `ai_runner_job` + `source` / `abort_meta` 补列 + `environment_id` 新增列 + 旧 `ai_runner_instance` 清理 + 版本化脚本） | P1 | 后端 | 合并册 2.1–2.3、6.2，数据库规范 §5 | WP-0.2、WP-0.3 | 新库当前完整基线初始化与旧库上一版基线 + 增量两条路径均执行成功，升级 / 回退脚本测试通过，`legacyEnvironmentText` 展示待绑定且 `environment_id` 不自动匹配，CI 迁移测试通过，C5 / C9 达标，历史值无回填 |
+| WP-1.1 | 数据层迁移（新表含 `ai_runner_config` / `ai_runner_job` + `source` / `abort_meta` 补列 + `environment_id` 新增列 + 旧 `ai_runner_instance` 清理 + 版本化脚本） | P1 | 后端 | 合并册 2.1–2.3、6.2，数据库规范 §5 | WP-0.2、WP-0.3 | 新库当前完整基线初始化与旧库上一版基线 + 增量两条路径均执行成功，升级 / 回退脚本测试通过，`legacyEnvironmentText` 展示待绑定且 `environment_id` 不自动匹配，`ai_runner_config` 单例唯一索引一致，CI 迁移测试通过，C5 / C9 达标，历史值无回填 |
 | WP-2.1 | 测试环境管理后端（CRUD / 掩码 / 默认环境 / 预置动作三态） | P2 | 后端 | 合并册 3.1–3.6、4.3–4.5 | WP-1.1 | OpenAPI 暴露，仅校验当前用户是否为当前项目成员（不新增 RBAC 权限码、不校验项目角色），错误码合规，C11 部分更新 |
 | WP-2.2 | 测试环境管理前端（环境页、预置动作编辑器、复制环境） | P2 | 前端 | 交互分册 2.1–2.2 | WP-2.1 | 状态分支齐全，C1 无 `any`，复制环境密码全留空 |
 | WP-3.1 | 通道服务与一次会话（独立 WebSocket 端点、协议 v3、一次性任务令牌握手、单次会话、上传凭据下发 / 刷新、租约失活、前置校验） | P3 | 后端 | 合并册 2.3、3.7、4.1，Runner 详设 3.1–3.3 | WP-1.1 | 独立端点与文档协作 WS 隔离；任务令牌验签与 `jti` 原子消费、重放 / 过期 / 版本不符拒绝、无 `register` 首帧走通；`session.start` 下发短时上传凭据并支持 `upload.credential` 刷新；心跳续租 / 失活终止并触发销毁；precheck `runner` 快照与提交校验一致（`available` / `busy` / `orchestrator` / `running` / `maxConcurrent`） |
@@ -195,14 +197,15 @@ flowchart TD
 | WP-5.2 | 独立步进式主循环与决策策略 | P5 | 后端 | 合并册 4.2–4.6，两提示词场景 | WP-5.1、WP-2.1、WP-4.1 | 结构化数据冻结（未同步修改不进执行、模型调用前拼正文）、预置动作三态与失败终止、步级动作上限为唯一硬闸（不设批次总量与时长上限、连续阻塞不停批）、`ui_progress` / `ui_decompose` 事件留痕、动作明细写 `ui_action_log`、证据服务端校验、判定回写 `source=ai` 与 skip 语义全部走通；`evaluate` 内容护栏（存储 / 登录态命中即 `evaluate_forbidden`）与主动阻塞决策（`model_blocked`）走通 |
 | WP-5.3 | 轨迹接口与计划联动改造（action-logs、五态、环境列） | P5 | 后端 | 合并册 3.9–3.10，测试计划详设改造章节 | WP-5.2 | 轨迹全量查询、五态统计与 `environmentName` 展示口径生效，`caseSort` 为进入循环重编号后的 1..N 且轨迹按该值分组，手动标记双保险拒绝 skip |
 | WP-6.1 | 前端发起与批次呈现（弹窗、批次条、执行详情、计划页联动） | P6 | 前端 | 交互分册 2.3–2.6、3–5 | WP-5.1、WP-5.3 | `no_runner` / `runner_busy` / `environment_required` 等分支齐全，REST 轮询进度（含轮询失败保留值）与中止、重新发起走通；`scope` 显式选择 / `caseIds` 非空约束 / `snapshotRevision` 过期重确认、每次发起默认 `scope=all` 且不按用例状态过滤或预勾选、同计划多批次批次条按最新未终态展示与终态切换、取消有界等待与迟到不改终态、`legacyEnvironmentText` 待绑定提示、只读禁 `evaluate`、批次不设总量与时长上限（弹窗无批次上限输入）齐全，原型已单独确认，C1 无 `any` |
-| WP-7.1 | 执行端编排器双实现（`RunnerOrchestrator` 抽象、Docker Engine API 实现、Kubernetes Java Client 实现、资源安全约束、终态销毁与孤儿清扫） | P7 | 后端 | 合并册 2.3、4.1，Runner 详设 3.3.1 | WP-1.1 | 配置切换 `docker` / `kubernetes` 生效；Docker 实现本地 / Compose 创建一次性容器、非特权、只读根文件系统、资源限制、禁挂 docker.sock，终态停止并删除；Kubernetes 实现创建一次性 Job（`backoffLimit: 0`、`restartPolicy: Never`、TTL 兜底、统一标签、每批次 Secret 注入任务令牌、禁用 SA token 自动挂载），SA 优先、kubeconfig 兜底；拉起失败 / 握手超时 / 失活 / 终态销毁幂等，定时清扫回收终态未销毁记录与带标签孤儿资源；编排凭据不落库不落日志 |
-| WP-8.1 | 分批联调与验收（固定页面 + 可控模型隔离联调） | P8 | 全 | 各批对应文档 | 各批工作包 | 隔离联调专项场景通过：同计划并发多批次（重复下发互不影响、独立取消与资源销毁）、并发编排（同批次仅一个编排任务、超过 `maxConcurrent` 拒绝）、编排失败 / 握手超时清理（无残留容器或 Job）、丢回执（缺帧不卡死）、迟到回执（不改终态）、人工并发（改判与执行并发不串改）、敏感信息（凭据 / 任务令牌 / 上传凭据 / 日志 / 轨迹无明文）、截图清理（批次结束对象 key 可回收）、纯文本判定与截图留证（无图像能力模型可执行、截图不入模且证据引用可复核）；验证脚本 EXIT=0、C8 达标、人工验收通过 |
+| WP-7.1 | 执行端编排器双实现与数据库配置（`RunnerOrchestrator` 抽象、Docker Engine API 实现、Kubernetes Java Client 实现、资源安全约束、终态销毁与孤儿清扫、`ai_runner_config` 读取 / 加密存储 / 管理端接口与连接测试） | P7 | 后端 | 合并册 2.1.6、2.3、3.11、3.12、4.1，Runner 详设 3.3.1 | WP-1.1 | 新增 `AiRunnerConfigController` / `AiRunnerConfigAdminService` / `AiRunnerConfigService`，删除 `RunnerProperties` 与全部 `robotest.runner.*` 读取（零配置文件）；`GET/PUT /api/ai/runner-config` 与连接测试接口契约生效，敏感字段只写不回显（响应仅 `*Configured` / `*Generated`），TLS 凭据 / 仓库凭据 / kubeconfig / 两把独立 Ed25519 签名私钥 AES 加密入库、不落日志、审计无明文，首次保存自动生成私钥；配置不完整 / 解密失败 / 编排器不可达 fail-closed 1000011042；保存后缓存失效，配置切换 `docker` / `kubernetes` 对新批次生效；Docker 实现本地 / Compose 创建一次性容器、非特权、只读根文件系统、资源限制、禁挂 docker.sock，终态停止并删除；Kubernetes 实现创建一次性 Job（`backoffLimit: 0`、`restartPolicy: Never`、TTL 兜底、统一标签、每批次 Secret 注入任务令牌、禁用 SA token 自动挂载），SA 优先、kubeconfig 兜底；拉起失败 / 握手超时 / 失活 / 终态销毁幂等，定时清扫回收终态未销毁记录与带标签孤儿资源 |
+| WP-7.2 | 管理端「执行端编排」配置页（编排器 / 时序清理 / 资源 / Docker / Kubernetes 连接与凭据 / 签名密钥状态 / 保存 / 连接测试 / 状态分支） | P7 | 前端 | 交互分册 2.6、2.7、3.3；合并册 2.1.6、3.11、5.6 | WP-7.1 | 原型已单独确认；路由 `/admin/ai/runner` 与分组导航五项生效，未配置 / 已配置 / 不可用状态条、敏感字段占位与清除、签名密钥只读状态、未保存修改校验、连接测试使用已保存配置且不阻塞保存全部走通，C1 无 `any` |
+| WP-8.1 | 分批联调与验收（固定页面 + 可控模型隔离联调） | P8 | 全 | 各批对应文档 | 各批工作包 | 隔离联调专项场景通过：同计划并发多批次（重复下发互不影响、独立取消与资源销毁）、并发编排（同批次仅一个编排任务、超过 `maxConcurrent` 拒绝）、编排失败 / 握手超时清理（无残留容器或 Job）、丢回执（缺帧不卡死）、迟到回执（不改终态）、人工并发（改判与执行并发不串改）、敏感信息（凭据 / 任务令牌 / 上传凭据 / 编排配置密文 / 日志 / 轨迹无明文）、执行端编排配置页（未配置与不可用状态、保存与缓存失效即时生效、TLS / 仓库凭据 / kubeconfig / 签名私钥加密入库只写不回显、连接测试成功与脱敏失败、零配置文件读取、私有镜像仓库凭据拉取）、截图清理（批次结束对象 key 可回收）、纯文本判定与截图留证（无图像能力模型可执行、截图不入模且证据引用可复核）；验证脚本 EXIT=0、C8 达标、人工验收通过 |
 | WP-8.2 | 判定可信度评测（黄金用例集与门槛） | P8 | 全 | 需求 6.2、概设 9.1 | WP-5.2、WP-8.1 | 黄金集 ≥60 条、全量 ≥3 轮；误通过率 ≤3%、误失败率 ≤5%、阻塞率 ≤20%、可复现率 ≥95%、证据校验通过率 100% 达标并留存对比记录；评测门槛维持既有阈值，与数据迁移验收**相互独立**、互不替代；评测未达标时 AI 执行**不默认启用**，整改后复评 |
 | WP-8.3 | 质量门禁登记（`runner/` 纳入验证脚本） | P8 | 全 | 总则第 3 节、合并册 6.2 | WP-4.1 | `runner/` 的 lint / 构建 / 测试纳入 `scripts/validate.mjs`（`--runner`，不设 `--desktop`），CI 全量编排通过 |
 
 > 说明：P4 可与 P5 前半（WP-5.1）并行推进（WP-5.1 不依赖执行端可执行，仅 WP-5.2 主循环联调需要 WP-4.1 与 WP-7.1 就绪）。
 >
-> 原型确认先于 UI 编码：涉及页面的工作包（WP-2.2、WP-6.1）须在 `prototype/` 原型单独确认后进入编码；判定可信度评测（WP-8.2）与迁移验收为独立门禁，评测未过不默认开启 AI 执行。
+> 原型确认先于 UI 编码：涉及页面的工作包（WP-2.2、WP-6.1、WP-7.2）须在 `prototype/` 原型单独确认后进入编码；判定可信度评测（WP-8.2）与迁移验收为独立门禁，评测未过不默认开启 AI 执行。
 
 ### 3.3 交付批次建议
 
@@ -230,7 +233,7 @@ flowchart TD
 人工验收关键路径（每批至少覆盖）：
 
 - 批次一：环境 CRUD 与密码掩码、预置动作环境级覆盖项目级、复制环境表单填充；
-- 批次二：一次性任务令牌握手与重放拒绝、`session.start` 上传凭据与截图直传、编排器创建 / 销毁（Docker 容器无残留、Kubernetes Job 无残留）、编排器不可用与并发已满拒绝发起、执行端完整批次（含失败原因码轨迹与步级上限止损）；
+- 批次二：一次性任务令牌握手与重放拒绝、`session.start` 上传凭据与截图直传、编排器创建 / 销毁（Docker 容器无残留、Kubernetes Job 无残留）、编排器不可用与并发已满拒绝发起、执行端完整批次（含失败原因码轨迹与步级上限止损）、管理端「执行端编排」配置页保存与缓存失效、敏感凭据与签名私钥加密入库只写不回显、连接测试成功 / 失败、零配置文件读取；
 - 批次三：发起弹窗执行端提示与 `no_runner` / `runner_busy` 分支、批次条进度与中止、执行详情轨迹与四值判定、计划五态统计、批次终态与失活后编排资源确认销毁。
 
 ## 4. 风险与应对
@@ -284,3 +287,4 @@ flowchart TD
 | V1.0 | 2026-12-18 | 执行 JS 与决策止损加固：WP-5.2 验收补 `evaluate` 内容护栏与主动阻塞决策，WP-5.3 明确 `caseSort` 为 1..N 且轨迹按该值分组；阻塞信号中止的用例补写 `result=block` 执行记录（WP-5.2、WP-5.3）。 |
 | V1.0 | 2026-12-22 | 废弃桌面版与常驻执行端实例池，改为按需编排一次性执行端：移除 `desktop/`、Electron 双形态与 P7 桌面托管，收敛为单一 Web 形态；新增 P7 / WP-7.1 `RunnerOrchestrator` 双实现（Docker Engine API 本地 / Compose、Kubernetes Java Client 生产，SA 优先、kubeconfig 兜底）与资源安全约束 / 终态销毁 / 孤儿清扫；通道服务改为协议 v3、一次性任务令牌握手与单次会话、会话内短时上传凭据；编排任务表 `ai_runner_job` 替换 `ai_runner_instance`，提交事务写编排任务并异步编排；执行端交付改为镜像（`runner/Dockerfile`）；前置校验改为编排器可用性与并发容量，新增依赖 Docker / Kubernetes 客户端；同步工作包、交付批次、验收门禁与风险表（1.2–1.4、2.1–2.5、3.1–3.4、4）。 |
 | V1.0 | 2026-12-22 | 放开同计划重复下发与用例状态过滤：允许同计划并发多个独立批次并补充隔离联调场景；precheck / 发起默认 `scope=all`，`scope=selected` 不按执行结果或动作结果未知状态过滤 / 预勾选，移除零候选与 `actionOutcomeUnknown` 验收口径（2.4.5、WP-5.1、WP-6.1、WP-8.1、批次三）。 |
+| V1.0 | 2026-12-22 | 执行端编排配置改为数据库读取并新增管理端「执行端编排」配置页：`ai_runner_config` 单例表纳入 WP-1.1 迁移；WP-7.1 增加 `AiRunnerConfigController` / `AdminService` / `ConfigService`、加密存储与只写不回显、连接测试、删除 `RunnerProperties` 与零配置文件；新增 WP-7.2 配置页工作包并纳入原型先行清单；同步 1.2、1.3、1.4、2.4.1、2.4.3、2.4.4、2.4.7、2.5、3.1、WP-7.1/WP-7.2、WP-8.1、批次二验收与风险口径。 |

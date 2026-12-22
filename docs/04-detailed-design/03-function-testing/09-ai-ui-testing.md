@@ -15,7 +15,7 @@
 ### 1.2 范围与对应文档
 
 - 对应概设 `docs/02-high-level-design/03-function-testing/03-hld-ai-ui-testing.md`、需求 `docs/01-requirements/03-function-testing/03-srs-ai-ui-testing.md`。
-- **通道协议（服务端 ↔ 执行端帧与原因码）的单一事实源在 `docs/04-detailed-design/09-runner/02-runner-core.md`**，本文只定义服务侧对接、执行端按需编排与消费逻辑，不重复定义帧结构。执行端编排统一抽象为 `RunnerOrchestrator`，本地开发 / Compose 使用 Docker 引擎实现，生产使用 Kubernetes（Job/Pod）实现，由配置切换。
+- **通道协议（服务端 ↔ 执行端帧与原因码）的单一事实源在 `docs/04-detailed-design/09-runner/02-runner-core.md`**，本文只定义服务侧对接、执行端按需编排与消费逻辑，不重复定义帧结构。执行端编排统一抽象为 `RunnerOrchestrator`，本地开发 / Compose 使用 Docker 引擎实现，生产使用 Kubernetes（Job/Pod）实现，按管理端「执行端编排」配置（存平台数据库）切换。
 - AI 任务通用资源（任务 · 执行 · 轨迹 · 提案双平面，含提交、进度、终止、任务类型枚举与提示词场景）以 `docs/04-detailed-design/07-ai-capability/02-ai-infra-overview.md` 为公共约定，双平面机制见 `docs/02-high-level-design/07-ai-capability/03-hld-ai-task.md`；本文只定义 `ui_execution` 类型的输入与业务校验，不新增提案类型。
 - 计划与执行记录既有接口的改造点在本文 3.6 集中给出，其余计划接口见 `docs/04-detailed-design/03-function-testing/06-project-workspace-test-plan.md`。
 
@@ -31,6 +31,7 @@
 | 快照版本 `snapshotRevision` | 由服务端按计划用例结构与模块锚点的规范序列计算的内容版本；precheck 返回、提交同事务重算并原子比较；执行结果变化不改变该版本，计算口径见 3.7 |
 | 编排任务 `ai_runner_job` | 一次批次对应的一次性执行器编排资源记录，记录编排器类型、资源引用、状态、会话租约与销毁时间 |
 | 编排器 `RunnerOrchestrator` | 服务端创建与销毁一次性执行器的统一抽象，提供 Docker 与 Kubernetes 两种实现 |
+| 执行端编排配置 `ai_runner_config` | 管理端「执行端编排」维护并通过平台数据库持久化的单例配置，含编排器、并发与时序、镜像与资源、Docker / Kubernetes 连接、加密凭据与签名私钥；服务端运行时读取，不读取配置文件或环境变量 |
 
 ## 2. 数据设计
 
@@ -179,8 +180,9 @@ COMMENT ON COLUMN ui_action_log.tokens_in IS '动作级用量明细，不参与 
 
 执行端不再常驻注册或维护实例池：每次提交 `ui_execution` 批次时，服务端在任务事务内写入一条编排任务（`ai_runner_job`，2.3），事务提交后由 `RunnerOrchestrator` 按配置拉起一次性 Runner（Docker 容器或 Kubernetes Job/Pod），Runner 连接 `/ws/runner` 完成单次会话，终态即销毁资源。执行端不按环境、账号或信任域区分实例，也不存在公共 / 私有、桌面托管或 CLI 实例类型。
 
-- 编排实现由服务端配置 `robotest.runner.orchestrator=docker|kubernetes` 切换，业务层只依赖统一接口；Docker 与 Kubernetes 的具体参数在 4.1 定义。
-- 一次性任务令牌在编排时签发并经环境变量 / 受控文件注入 Runner；截图上传使用会话内下发的批次级短时上传凭据，不依赖用户登录态业务 token。
+- 编排实现按管理端「执行端编排」保存的数据库配置 `ai_runner_config.orchestrator`（`docker` / `kubernetes`）切换，业务层只依赖统一接口；服务端运行时从数据库读取最新配置（短 TTL 缓存 ≤30s + 写后失效），不读取 `application.yaml` 或环境变量中的 Runner 编排配置；Docker 与 Kubernetes 的具体参数在 4.1 定义。
+- 编排配置全部字段（含 Docker TLS 凭据、私有仓库凭据、Kubernetes kubeconfig、任务令牌与上传凭据签名私钥）加密存入 `ai_runner_config`：敏感字段只写不回显、不落日志，签名私钥首次保存由服务端自动生成 Ed25519 密钥并加密入库；配置不完整、凭据不可用或编排器不可达时按编排服务不可用 fail-closed（1000011042）。
+- 一次性任务令牌在编排时按数据库配置签发并经环境变量 / 受控文件注入 Runner；截图上传使用会话内下发的批次级短时上传凭据，不依赖用户登录态业务 token。
 - 批次可用的环境账号由提交人在批次载荷内下发，不构成任何环境 / 账号访问授权；写操作与脚本执行的风险由目标账号自身权限与环境级 `allowEvaluate` / `readOnly` 开关承担（4.1）。这是全信任执行环境假设：执行器运行在受服务端管控的隔离容器 / Pod、目标系统为测试副本属于部署前提，不是服务端准入约束。
 
 #### 2.1.5 截图清理任务表（ui_screenshot_cleanup）
@@ -227,6 +229,107 @@ COMMENT ON COLUMN ui_screenshot_cleanup.retention_days IS 'verdict 截图 30 天
 COMMENT ON COLUMN ui_screenshot_cleanup.status IS 'pending / succeeded / failed；failed 表示重试耗尽转人工介入';
 COMMENT ON COLUMN ui_screenshot_cleanup.next_retry_at IS '指数退避下次重试时间；为空表示不等待退避';
 ```
+
+#### 2.1.6 执行端编排配置表（ai_runner_config，单例）
+
+管理端 AI 配置中心「执行端编排」分组维护的唯一配置来源；单例行（首次保存创建，缺失按未配置处理）。服务端运行时从本表读取最新配置，不读取配置文件或环境变量中的 Runner 编排项。**敏感值加密落库（复用平台既有 AES-256-GCM 敏感值加密能力，主密钥沿用平台既有密钥派生机制、不属于本配置项）**，接口与日志只回「是否已配置 / 已生成」标记；签名私钥首次保存自动生成、不可手工录入或导出。
+
+| 字段 | 类型 | 约束 | 说明 |
+| ---- | ---- | ---- | ---- |
+| id | uuid | PK | 框架默认策略 |
+| orchestrator | varchar(20) | NOT NULL, DEFAULT 'docker' | 当前编排器：`docker` / `kubernetes` |
+| max_concurrent | int | NOT NULL, DEFAULT 4 | 最大并发编排批次数（非终态 `ai_runner_job` 上限，1–50） |
+| ready_timeout_seconds | int | NOT NULL, DEFAULT 60 | 资源创建至 `session.ready` 有界等待（10–300） |
+| session_start_timeout_seconds | int | NOT NULL, DEFAULT 10 | `session.start` → `session.ready` 超时（5–60） |
+| heartbeat_interval_seconds | int | NOT NULL, DEFAULT 15 | Runner 期望心跳间隔（5–60） |
+| heartbeat_timeout_seconds | int | NOT NULL, DEFAULT 60 | 心跳失活阈值（秒，≥ 2×心跳间隔且 ≤ 600） |
+| lease_seconds | int | NOT NULL, DEFAULT 120 | 会话租约时长（≥ 心跳失活阈值且 ≤ 1800） |
+| sweep_interval_seconds | int | NOT NULL, DEFAULT 15 | 租约 / 心跳 / 孤儿资源清扫周期（5–300） |
+| orphan_grace_seconds | int | NOT NULL, DEFAULT 600 | 终态未销毁资源与带标签孤儿资源宽限（60–86400） |
+| max_frame_bytes | int | NOT NULL, DEFAULT 524288 | 通道单帧上限（256KB–8MB，须明显大于观察快照 128KB） |
+| task_token_ttl_seconds | int | NOT NULL, DEFAULT 300 | 一次性任务令牌有效期（30–300，符合 Runner 令牌 `0 < exp - iat ≤ 300`） |
+| upload_credential_ttl_seconds | int | NOT NULL, DEFAULT 600 | 截图上传凭据有效期（60–600） |
+| token_issuer | varchar(200) | NOT NULL, DEFAULT 'robotest' | 任务令牌与上传凭据的 `iss` 声明 |
+| allowed_origins | varchar(500) | NULL | WSS 握手 Origin 精确白名单（逗号分隔，不支持通配）；空表示不校验（Runner 非浏览器客户端） |
+| runner_ws_url | varchar(500) | NOT NULL | Runner 回连通道地址，如 `ws://server:58080/ws/runner` |
+| runner_api_base_url | varchar(500) | NOT NULL | Runner 访问文件域 API 的基础地址（与通道地址分开配置） |
+| runner_image | varchar(500) | NOT NULL | 执行器镜像引用（如 `robotest/runner:1.0.0`） |
+| cpu_limit | numeric(6,2) | NOT NULL, DEFAULT 1.00 | 容器 / Pod CPU 上限（0.1–64） |
+| memory_limit_mb | int | NOT NULL, DEFAULT 1024 | 容器 / Pod 内存上限 MB（128–65536） |
+| pids_limit | int | NOT NULL, DEFAULT 256 | PID 上限（64–4096，Docker 生效） |
+| docker_host | varchar(500) | NULL | Docker 引擎地址（如 `unix:///var/run/docker.sock` 或 `tcp://host:2376`） |
+| docker_tls_enabled | boolean | NOT NULL, DEFAULT FALSE | Docker 是否启用 TLS |
+| docker_tls_ca_encrypted | text | NULL | Docker TLS CA 证书密文 |
+| docker_tls_cert_encrypted | text | NULL | Docker TLS 客户端证书密文 |
+| docker_tls_key_encrypted | text | NULL | Docker TLS 客户端私钥密文 |
+| docker_registry_url | varchar(255) | NULL | 私有镜像仓库地址（可选） |
+| docker_registry_username | varchar(200) | NULL | 私有镜像仓库认证用户名（可选） |
+| docker_registry_password_encrypted | text | NULL | 私有镜像仓库认证密码密文（可选） |
+| k8s_namespace | varchar(100) | NULL | Kubernetes Job 所在命名空间 |
+| k8s_use_in_cluster_sa | boolean | NOT NULL, DEFAULT TRUE | 集群内 ServiceAccount 优先接入；不可用时回落 kubeconfig |
+| k8s_kubeconfig_encrypted | text | NULL | kubeconfig 密文（兜底接入） |
+| k8s_job_ttl_seconds | int | NOT NULL, DEFAULT 3600 | Job 完成清理保留时间 `ttlSecondsAfterFinished`（60–86400） |
+| task_token_private_key_encrypted | text | NULL | 任务令牌 Ed25519 私钥密文；首次保存自动生成，只写不导出 |
+| upload_credential_private_key_encrypted | text | NULL | 上传凭据 Ed25519 私钥密文；首次保存自动生成，与任务令牌密钥独立 |
+| updated_by | uuid | NULL | 最后修改人 |
+| created_at / updated_at / is_deleted | — | 公共字段 | C5 |
+
+**索引**（1 个，C9）：`uk_ai_runner_config_singleton` UNIQUE ((true)) WHERE is_deleted = FALSE —— 保证单例行（沿用 `ai_config` 口径）。
+
+```sql
+CREATE TABLE ai_runner_config (
+    id                                    uuid PRIMARY KEY,
+    orchestrator                          varchar(20) NOT NULL DEFAULT 'docker',
+    max_concurrent                        int NOT NULL DEFAULT 4,
+    ready_timeout_seconds                 int NOT NULL DEFAULT 60,
+    session_start_timeout_seconds         int NOT NULL DEFAULT 10,
+    heartbeat_interval_seconds            int NOT NULL DEFAULT 15,
+    heartbeat_timeout_seconds             int NOT NULL DEFAULT 60,
+    lease_seconds                         int NOT NULL DEFAULT 120,
+    sweep_interval_seconds                int NOT NULL DEFAULT 15,
+    orphan_grace_seconds                  int NOT NULL DEFAULT 600,
+    max_frame_bytes                       int NOT NULL DEFAULT 524288,
+    task_token_ttl_seconds                int NOT NULL DEFAULT 300,
+    upload_credential_ttl_seconds         int NOT NULL DEFAULT 600,
+    token_issuer                          varchar(200) NOT NULL DEFAULT 'robotest',
+    allowed_origins                       varchar(500) NULL,
+    runner_ws_url                         varchar(500) NOT NULL,
+    runner_api_base_url                   varchar(500) NOT NULL,
+    runner_image                          varchar(500) NOT NULL,
+    cpu_limit                             numeric(6,2) NOT NULL DEFAULT 1.00,
+    memory_limit_mb                       int NOT NULL DEFAULT 1024,
+    pids_limit                            int NOT NULL DEFAULT 256,
+    docker_host                           varchar(500) NULL,
+    docker_tls_enabled                    boolean NOT NULL DEFAULT FALSE,
+    docker_tls_ca_encrypted               text NULL,
+    docker_tls_cert_encrypted             text NULL,
+    docker_tls_key_encrypted              text NULL,
+    docker_registry_url                   varchar(255) NULL,
+    docker_registry_username              varchar(200) NULL,
+    docker_registry_password_encrypted    text NULL,
+    k8s_namespace                         varchar(100) NULL,
+    k8s_use_in_cluster_sa                 boolean NOT NULL DEFAULT TRUE,
+    k8s_kubeconfig_encrypted              text NULL,
+    k8s_job_ttl_seconds                   int NOT NULL DEFAULT 3600,
+    task_token_private_key_encrypted      text NULL,
+    upload_credential_private_key_encrypted text NULL,
+    updated_by                            uuid NULL,
+    created_at                            timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at                            timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    is_deleted                            boolean NOT NULL DEFAULT FALSE
+);
+CREATE UNIQUE INDEX uk_ai_runner_config_singleton ON ai_runner_config ((true)) WHERE is_deleted = FALSE;
+COMMENT ON TABLE ai_runner_config IS 'AI 执行端编排配置（单例，管理端「执行端编排」维护；敏感值与签名私钥加密存储）';
+COMMENT ON COLUMN ai_runner_config.orchestrator IS 'docker（本地开发 / Compose）或 kubernetes（生产 Job/Pod）';
+COMMENT ON COLUMN ai_runner_config.max_frame_bytes IS '通道单帧 UTF-8 文本上限；须明显大于观察快照上限 128KB';
+COMMENT ON COLUMN ai_runner_config.allowed_origins IS 'WSS 握手 Origin 精确白名单，逗号分隔；空表示不校验';
+COMMENT ON COLUMN ai_runner_config.docker_tls_ca_encrypted IS 'Docker TLS CA 证书密文，只写不回显';
+COMMENT ON COLUMN ai_runner_config.k8s_kubeconfig_encrypted IS 'kubeconfig 密文，只写不回显';
+COMMENT ON COLUMN ai_runner_config.task_token_private_key_encrypted IS '任务令牌 Ed25519 私钥密文；首次保存生成，不可导出';
+COMMENT ON COLUMN ai_runner_config.upload_credential_private_key_encrypted IS '上传凭据 Ed25519 私钥密文；与任务令牌密钥独立';
+```
+
+> 配置表不归属项目 / 工作空间，不参与数据隔离过滤；写操作（保存、连接测试）全部记审计，审计只记录变更项与「已配置 / 已替换 / 已清除」摘要，不含任何密文或明文。
 
 ### 2.2 既有表改造
 
@@ -287,7 +390,7 @@ COMMENT ON COLUMN ai_runner_job.resource_ref IS '编排器资源引用，例如 
 COMMENT ON COLUMN ai_runner_job.destroyed_at IS '资源确认销毁时间；为空表示尚未确认销毁，终态后由销毁重试 / 孤儿清扫兜底';
 ```
 
-同步更新 `server/src/main/resources/db/schema.sql` 全量基线（新增表：`ft_environment`、`ft_preset_actions`、`ui_action_log`、`ui_screenshot_cleanup`、`ai_runner_job`；`ui_verdict_review` 为历史遗留表保持只读），并交付版本化迁移脚本（数据库规范 §5）：`server/src/main/resources/db/migration/V20261222000000__ai_runner_job.sql`（创建 `ai_runner_job` 及索引、清理旧 `ai_runner_instance` 表），存量库按序执行、附回滚说明（6.2）。
+同步更新 `server/src/main/resources/db/schema.sql` 全量基线（新增表：`ft_environment`、`ft_preset_actions`、`ui_action_log`、`ui_screenshot_cleanup`、`ai_runner_config`、`ai_runner_job`；`ui_verdict_review` 为历史遗留表保持只读），并交付版本化迁移脚本（数据库规范 §5）：`server/src/main/resources/db/migration/V20261222000000__ai_runner_job.sql`（创建 `ai_runner_config` 与 `ai_runner_job` 及索引、清理旧 `ai_runner_instance` 表），存量库按序执行、附回滚说明（6.2）。
 
 **归属口径**：`ai_runner_job` 为**执行级内部编排记录，不归属工作空间**（无 `workspace_id`、不附数据隔离过滤，也不提供直接查询接口）——仅由任务处理器按 `task_id` / `execution_id` 读写，业务访问仍经任务与项目归属校验。
 
@@ -295,7 +398,7 @@ COMMENT ON COLUMN ai_runner_job.destroyed_at IS '资源确认销毁时间；为�
 
 ### 2.4 数据隔离与生命周期
 
-- 新增表中 `ft_environment`、`ft_preset_actions`、`ui_action_log`、`ui_screenshot_cleanup` 经 `project_id` 归属项目 → 工作空间，查询层自动附加上下文过滤（沿用数据与接口设计分册 1.3）；`ai_runner_job` 为执行级内部编排记录，不做工作空间过滤（归属口径见 2.3）；批次可用的环境账号由提交人在批次载荷内下发，环境本身的项目归属仍由批次任务上下文保证。
+- 新增表中 `ft_environment`、`ft_preset_actions`、`ui_action_log`、`ui_screenshot_cleanup` 经 `project_id` 归属项目 → 工作空间，查询层自动附加上下文过滤（沿用数据与接口设计分册 1.3）；`ai_runner_job` 为执行级内部编排记录、`ai_runner_config` 为管理端全局单例配置，两者均不做工作空间过滤（归属口径见 2.1.6、2.3）；批次可用的环境账号由提交人在批次载荷内下发，环境本身的项目归属仍由批次任务上下文保证。
 - `ui_action_log` 为追加式，批次结束后只读；计划删除时级联删除轨迹（事务显式处理，无物理外键）。
 - 截图对象生命周期：Runner 通过文件域直传通道提交截图——使用会话内下发的短时上传凭据调用 `POST /api/files/upload-intents`（`purpose=runner-screenshot`）→ presigned PUT → `POST /api/files/{id}/complete`，`ui_action_log.screenshot_ref` 保存返回的文件资源 UUID；服务端按文件域规则校验文件存在与任务归属，文件 `uploader_id` 记任务提交人，记录成功后按引用登记清理任务，不建立上传与具体等待项的强绑定。Runner 在 `session.closed` 时清理本地临时文件；服务端在批次进入 `closed` / `aborted` 时写入清理任务，`verdict` 行引用的截图保留 30 天、其他动作截图保留 7 天，清理任务每日扫描并按保留期删除对象；失败删除重试 3 次（指数退避）后告警人工介入；`purpose=runner-screenshot` 且无任何轨迹与清理任务引用、创建超过 24 小时的文件资源由 AI UI 模块按孤儿清理。计划删除时轨迹逻辑删除后仍按上述保留期回收，不立即删除证据对象。
 
@@ -484,7 +587,127 @@ COMMENT ON COLUMN ai_runner_job.destroyed_at IS '资源确认销毁时间；为�
 - **校验**：任务归属可见 + 当前项目成员 + 任务类型 `ui_execution`；`ref` 必须为合法文件资源 UUID、对应文件存在且 `ready`，且命中本任务 `ui_action_log.screenshot_ref`，防止跨任务 / 跨项目探测任意文件，未命中返回 1000011052；换签复用文件域预览换签通道（文件管理详设 4.6）。
 - **响应**（仅展示 `data`）：`{ "url": "<presigned URL>", "expiresIn": 900 }`，URL 不持久化。
 
-### 3.11 错误码（10 位，号段 1000011031–1000011060，登记 `docs/04-detailed-design/02-project-module.md` 6.3）
+### 3.11 执行端编排配置（管理端）
+
+管理端 AI 配置中心「执行端编排」分组的接口，沿用 AI 配置中心免 RBAC 权限码校验（登录即可），不携带工作空间 / 项目上下文头（C4）；全部写操作（保存、连接测试）记审计。
+
+#### 3.11.1 查询配置与运行状态
+
+- **路径**：`GET /api/ai/runner-config`
+- **响应**（示例只展示 `data`；敏感字段永不返回，只返回 `*Configured` / `*Generated` 标记）：
+
+```json
+{
+  "configured": true,
+  "available": true,
+  "orchestrator": "docker",
+  "maxConcurrent": 4,
+  "readyTimeoutSeconds": 60,
+  "sessionStartTimeoutSeconds": 10,
+  "heartbeatIntervalSeconds": 15,
+  "heartbeatTimeoutSeconds": 60,
+  "leaseSeconds": 120,
+  "sweepIntervalSeconds": 15,
+  "orphanGraceSeconds": 600,
+  "maxFrameBytes": 524288,
+  "taskTokenTtlSeconds": 300,
+  "uploadCredentialTtlSeconds": 600,
+  "tokenIssuer": "robotest",
+  "allowedOrigins": [],
+  "runnerWsUrl": "ws://server:58080/ws/runner",
+  "runnerApiBaseUrl": "http://server:58080",
+  "runnerImage": "robotest/runner:1.0.0",
+  "cpuLimit": 1.0,
+  "memoryLimitMb": 1024,
+  "pidsLimit": 256,
+  "docker": {
+    "host": "unix:///var/run/docker.sock",
+    "tlsEnabled": false,
+    "tlsCaConfigured": false,
+    "tlsCertConfigured": false,
+    "tlsKeyConfigured": false,
+    "registryUrl": null,
+    "registryUsername": null,
+    "registryPasswordConfigured": false
+  },
+  "kubernetes": {
+    "namespace": null,
+    "useInClusterSa": true,
+    "kubeconfigConfigured": false,
+    "jobTtlSeconds": 3600
+  },
+  "signingKeys": {
+    "taskTokenGenerated": true,
+    "uploadCredentialGenerated": true
+  },
+  "runtime": {
+    "running": 0,
+    "maxConcurrent": 4
+  }
+}
+```
+
+- **口径**：无配置行时 `configured=false`，数值与默认值回显、必填字符串为空串、所有 `*Configured` 为 `false`，前端据此展示首次配置空表单；`configured` 表示已保存配置完整且可解析，`available` 表示当前编排器完整且 `health` 通过（短缓存 ≤10s），`runtime.running` 为非终态 `ai_runner_job` 数；敏感字段与签名私钥不在响应、日志、审计与异常信息中出现。
+
+#### 3.11.2 保存配置
+
+- **路径**：`PUT /api/ai/runner-config`（单例创建或更新）
+- **请求体**：
+
+```json
+{
+  "orchestrator": "docker",
+  "maxConcurrent": 4,
+  "readyTimeoutSeconds": 60,
+  "sessionStartTimeoutSeconds": 10,
+  "heartbeatIntervalSeconds": 15,
+  "heartbeatTimeoutSeconds": 60,
+  "leaseSeconds": 120,
+  "sweepIntervalSeconds": 15,
+  "orphanGraceSeconds": 600,
+  "maxFrameBytes": 524288,
+  "taskTokenTtlSeconds": 300,
+  "uploadCredentialTtlSeconds": 600,
+  "tokenIssuer": "robotest",
+  "allowedOrigins": ["https://console.example.com"],
+  "runnerWsUrl": "ws://server:58080/ws/runner",
+  "runnerApiBaseUrl": "http://server:58080",
+  "runnerImage": "robotest/runner:1.0.0",
+  "cpuLimit": 1.0,
+  "memoryLimitMb": 1024,
+  "pidsLimit": 256,
+  "docker": {
+    "host": "tcp://docker-host:2376",
+    "tlsEnabled": true,
+    "tlsCa": "-----BEGIN CERTIFICATE-----…",
+    "tlsCert": "-----BEGIN CERTIFICATE-----…",
+    "tlsKey": "-----BEGIN PRIVATE KEY-----…",
+    "registryUrl": "registry.example.com",
+    "registryUsername": "robotest",
+    "registryPassword": "***"
+  },
+  "kubernetes": {
+    "namespace": "robotest-runner",
+    "useInClusterSa": true,
+    "kubeconfig": "",
+    "jobTtlSeconds": 3600
+  },
+  "clearSecrets": []
+}
+```
+
+- **敏感字段语义**：`docker.tlsCa / tlsCert / tlsKey / registryPassword` 与 `kubernetes.kubeconfig` 为只写字段——缺省或空串表示保持已存密文；非空则加密替换；`clearSecrets` 显式清除指定密文（枚举 `dockerTlsCa / dockerTlsCert / dockerTlsKey / dockerRegistryPassword / kubeconfig`）。签名私钥不可在请求中提交，首次保存且缺失时由服务端生成 Ed25519 密钥并加密入库，已有密钥保持不变；`taskToken` 与 `uploadCredential` 两把密钥独立。
+- **校验**：数值项须在 2.1.6 字段范围（心跳失活 ≥ 2×心跳间隔、租约 ≥ 心跳失活、`max_frame_bytes ∈ [256KB, 8MB]`）；`runnerWsUrl` 须为 `ws://` / `wss://` 合法地址、`runnerApiBaseUrl` 须为 `http://` / `https://` 合法地址、`runnerImage` 非空；`allowedOrigins` 仅允许精确 origin、不允许 `*` / `null`。编排器为 `docker` 时 `docker.host` 必填，`docker.tlsEnabled=true` 时三份 TLS 凭据须已配置（本次提供或已存）；为 `kubernetes` 时 `kubernetes.namespace` 必填，`useInClusterSa=false` 时 kubeconfig 须已配置。不满足返回 1000011056，不写入；保存成功写审计（仅变更项与已配置 / 已替换 / 已清除摘要）、立即失效运行时配置缓存并返回与 3.11.1 同构的视图。
+- **生效口径**：保存后新批次立即按最新配置解析编排器与参数；保存与切换编排器不终止进行中批次，进行中批次按 `ai_runner_job.orchestrator` 记录的编排器类型完成销毁。C11 部分更新：只更新请求内提供的字段，未提供的字段保持原值。
+
+#### 3.11.3 连接测试
+
+- **路径**：`POST /api/ai/runner-config/test`
+- **请求体**：`{ "target": "docker" }` 或 `{ "target": "kubernetes" }`；使用**已保存配置**（含已存密文）测试，不接收未保存的表单值，不修改配置；目标未保存或凭据缺失返回 1000011056。
+- **探测内容**：Docker 实现以配置的 host / TLS 凭据调用 Engine API `ping`（必要时校验仓库认证连通性仅作信息项，不作为失败）；Kubernetes 实现以集群内 ServiceAccount 优先、kubeconfig 兜底的方式访问 API Server，读取版本并探测目标命名空间与带统一标签 Job / Pod / Secret 的管理权限（如 `SelfSubjectAccessReview`），不实际创建资源。
+- **响应**：成功返回 `{ "success": true, "latencyMs": 128, "msg": "ok" }`；失败抛 1000011057 并返回脱敏后的底层原因（不含证书、kubeconfig、令牌或密码内容）；成功 / 失败均记审计（不含敏感值），不写回配置。
+
+### 3.12 错误码（10 位，号段 1000011031–1000011060，登记 `docs/04-detailed-design/02-project-module.md` 6.3）
 
 | 错误码 | 说明 | 触发点 |
 | ---- | ---- | ---- |
@@ -499,7 +722,7 @@ COMMENT ON COLUMN ai_runner_job.destroyed_at IS '资源确认销毁时间；为�
 | 1000011039 | 跳过仅由 AI 执行产生 | 3.9 |
 | 1000011040 | 环境不存在 | 3.2/3.4/3.5 |
 | 1000011041 | 历史保留：入口/账号收敛为单条后不再产生 | — |
-| 1000011042 | 编排服务不可用（执行端编排器未配置或不可达） | 3.7 / 3.8 / 4.1 |
+| 1000011042 | 编排服务不可用（执行端编排未配置、配置不完整或编排器不可达） | 3.7 / 3.8 / 4.1 |
 | 1000011043 | 历史保留：同计划重复发起已放开（同计划允许并发批次），不再由 UI 执行触发 | — |
 | 1000011044 | 所选模型不可用 | 3.8 |
 | 1000011045 | 执行端并发已满，请稍后重试 | 3.7 / 3.8 / 4.1 |
@@ -512,25 +735,29 @@ COMMENT ON COLUMN ai_runner_job.destroyed_at IS '资源确认销毁时间；为�
 | 1000011052 | 截图引用无效（不属于当前任务轨迹） | 3.10 |
 | 1000011054 | 计划正在被其他操作修改，请稍后重试（计划快照锁等待超时） | 3.7 |
 | 1000011055 | 执行端编排失败（创建资源失败、就绪超时或销毁失败） | 4.1（错误详情记入任务 `abort_meta` / `ai_runner_job.error_msg`） |
+| 1000011056 | 执行端编排配置不完整或参数非法 | 3.11 |
+| 1000011057 | 执行端编排连接测试失败 | 3.11 |
 
 ## 4. 业务逻辑设计
 
 ### 4.1 通道服务与执行端编排（服务端侧）
 
-- **独立通道**：新增 `RunnerWebSocketConfigurer` / `RunnerHandler` / `RunnerHandshakeInterceptor` / `RunnerSessionRegistry`，端点 `/ws/runner`；**不复用**现有文档协作 WS 的 `/ws/documents` 配置、用户 JWT 认证拦截器、单 `MiGooWebSocketHandler` 与按用户路由（`DistributedWebSocketSessionManager`）。连接会话按 `jobId` / `sessionId` 注册（一次连接仅一个会话）；V1 明确单节点部署并在多节点配置下启动失败（保护性校验），多节点粘性路由 / 跨节点转发列为升级项。
+- **独立通道**：新增 `RunnerWebSocketConfigurer` / `RunnerHandler` / `RunnerHandshakeInterceptor` / `RunnerSessionRegistry`，端点 `/ws/runner`；**不复用**现有文档协作 WS 的 `/ws/documents` 配置、用户 JWT 认证拦截器、单 `MiGooWebSocketHandler` 与按用户路由（`DistributedWebSocketSessionManager`）。连接会话按 `jobId` / `sessionId` 注册（一次连接仅一个会话）；V1 明确单节点部署约束（不设多节点配置文件开关，多节点粘性路由 / 跨节点转发列为升级项）。容器层文本消息硬上限为固定常量 8MB（仅作保护），业务层消息解码前按数据库配置 `ai_runner_config.max_frame_bytes` 校验，超限以 1009 关闭连接并判定批次失败、销毁编排资源；握手 Origin 白名单从数据库配置 `allowed_origins` 读取（精确匹配，空表示不校验）。
 - **握手鉴权**：Runner 在 WS 握手阶段携带 `Authorization: Bearer <taskToken>` 与 `X-Runner-Protocol-Version: v3`。服务端建连前验签任务令牌（Runner 详设 3.3.1），核对绑定的 `taskId` / `executionId` / `jobId` 存在且编排任务处于待连接状态、任务未终止，原子消费 `jti`；令牌缺失、无效、过期、重放或状态不符直接拒绝握手（HTTP 401），协议版本不支持拒绝（HTTP 426），不创建会话、不发送任何帧。通道不存在 `register` / `register.ack` 首帧声明，不按模式或用户绑定校验，不维护执行端实例池。
-- **统一编排抽象与双实现**：定义 `RunnerOrchestrator` 接口（`provision` / `destroy` / `health` / `capacity`），按配置 `robotest.runner.orchestrator=docker|kubernetes` 注入实现，业务层不感知底层编排器。
-  - **Docker 实现（本地开发 / Compose）**：通过 Docker Engine API 创建一次性容器（镜像、启动命令、环境变量、标签 `robotest.runner.jobId` / `robotest.runner.taskId`），等待容器启动后由 Runner 主动连入；终态调用停止并删除容器。Runner 容器**禁止挂载 docker.sock**、非特权、根文件系统只读（挂载可写临时目录）、限制 CPU / 内存 / PID 与超时；服务端通过 Docker socket / TLS 凭据访问引擎，凭据仅服务端持有。
-  - **Kubernetes 实现（生产）**：通过 Kubernetes Java Client 为每个批次创建独立 Job（`backoffLimit: 0`、`restartPolicy: Never`，Pod 模板承载一次性 Runner），配置命名空间、镜像、资源 requests / limits、统一标签与作业 TTL 兜底；一次性任务令牌经每批次 Secret 挂载或环境变量注入，Pod 禁用 ServiceAccount token 自动挂载、非 root、只读根文件系统，不共享宿主 docker.sock。接入方式**集群内 ServiceAccount 优先、kubeconfig 兜底**，不直接调用 Rancher API；集群侧 RBAC 最小权限（仅管理带统一标签的 Job / Pod / Secret）。
-  - **公共约束**：编排器拉起资源并等待 Runner 握手；拉起失败、`session.ready` 超时、会话失活 / 断连或任务终态，统一调用 `destroy` 销毁资源并写 `destroyed_at`；销毁幂等，失败记 `error_msg` 由定时清扫重试。定时清扫兜底清理 `destroyed_at IS NULL` 的终态编排任务及超出时限的带标签容器 / Job（孤儿资源），并提示告警。
-- **发起前置校验（后端强制，`POST /api/ai/tasks` 提交时）**：校验当前编排器已配置且可用、非终态 `ai_runner_job` 数量小于 `maxConcurrent`（默认并发上限由服务端配置），否则拒绝（1000011042 / 1000011045）。precheck（3.7）**只提示、不替代**本校验。并发限制由提交事务校验保证，编排器侧资源配额（Docker 资源上限 / Kubernetes ResourceQuota）作为兜底。
-- **编排任务生命周期**：提交事务写入 `ai_runner_job(status=pending)`（3.8）；事务提交后异步置 `provisioning` 并调用编排器，同时为 Runner 准备一次性任务令牌（Runner 详设 3.3.1）；Runner 握手并回 `session.ready` 后置 `running`、建立会话租约（默认 120s）；正常结束置 `finished`、用户取消置 `cancelled`、编排失败 / 握手超时 / 失活 / 断连 / 进程异常置 `failed`；任一终态均终止批次（如未终态）并销毁资源、写 `destroyed_at`。V1 不重排、不重连续跑，用户重新发起。
-- **会话启动组装**：确认编排任务处于 `provisioning` / `running` 且连接会话匹配后生成 `sessionId`，按 Runner 详设 3.3.2 签发绑定 `taskId` / `executionId` / `jobId` / `sessionId` 的批次级短时上传凭据（`0 < exp - iat ≤ 600` 秒，随 `session.start` 下发并在剩余有效期不足时经 `upload.credential` 刷新）；**不下发任务令牌、用例正文或账号凭据**；`execParams` 取环境配置（含 `readOnly` / `allowEvaluate`），附 `budgetSeq` 起始值；**不携带 `originWhitelist`**，Runner 不做目标 origin 白名单校验。回执中的 `screenshotRef` 仅做文件 UUID、文件存在与任务归属的基本校验，不建立与等待项的强绑定。
+- **编排配置来源与运行时读取**：新增 `AiRunnerConfigController`（仅路由 + 参数校验，C2）、`AiRunnerConfigAdminService`（保存、校验、连接测试、审计与密文处理）与 `AiRunnerConfigService`（运行时读取、解密与缓存）。配置全部存 `ai_runner_config`（2.1.6），运行时读取带短 TTL 缓存（≤30s）并在保存成功后立即失效，返回不可变运行时快照供编排器、令牌签发方、WS 通道与清扫器使用；服务端删除 `RunnerProperties` 及全部 `robotest.runner.*` 配置读取（`application.yaml` / 环境变量不再承载 Runner 编排配置）。配置行缺失、必填缺失、密文解密失败或编排器不可达均按编排服务不可用 fail-closed（1000011042）。
+- **管理端配置页与连接测试**：管理端 AI 配置中心新增「执行端编排」分组（交互见 `docs/05-interaction-design/07-ai-capability/02-ai-admin-ui.md`），接口见 3.11；敏感字段只写不回显，返回 `*Configured` / `*Generated` 标记；保存与连接测试全部记审计（只记变更项与「已配置 / 已替换 / 已清除」摘要，不含明文与密文）；签名私钥（任务令牌、上传凭据两把独立 Ed25519 密钥）首次保存由服务端生成并加密入库，不可手工录入或导出；Docker / Kubernetes 连接测试以已保存配置做最小只读探测，不修改配置。
+- **统一编排抽象与双实现**：定义 `RunnerOrchestrator` 接口（`provision` / `destroy` / `health` / `capacity`），按 `AiRunnerConfigService` 当前配置 `orchestrator`（`docker` / `kubernetes`）选择实现，业务层不感知底层编排器；`ai_runner_job.orchestrator` 在提交事务内固化，进行中批次按该类型销毁资源，保存或切换配置不终止进行中批次。
+  - **Docker 实现（本地开发 / Compose）**：通过 Docker Engine API 创建一次性容器（镜像 `runner_image`、启动命令、环境变量、资源限制 `cpu_limit` / `memory_limit_mb` / `pids_limit`、标签 `robotest.runner.jobId` / `robotest.runner.taskId`），等待容器启动后由 Runner 主动连入；终态调用停止并删除容器。Runner 容器**禁止挂载 docker.sock**、非特权、根文件系统只读（挂载可写临时目录）、限制 CPU / 内存 / PID 与超时；服务端使用 `docker_host` 与可选 TLS 凭据（密文解密后仅在内存构造客户端）访问引擎，私有镜像拉取使用可选 `docker_registry_*` 凭据；凭据仅服务端持有、不落日志。
+  - **Kubernetes 实现（生产）**：通过 Kubernetes Java Client 为每个批次创建独立 Job（`backoffLimit: 0`、`restartPolicy: Never`，Pod 模板承载一次性 Runner），使用 `k8s_namespace`、`runner_image`、资源 requests / limits（取 `cpu_limit` / `memory_limit_mb`）、统一标签与 `k8s_job_ttl_seconds` 作业 TTL 兜底；一次性任务令牌经每批次 Secret 挂载或环境变量注入，Pod 禁用 ServiceAccount token 自动挂载、非 root、只读根文件系统，不共享宿主 docker.sock。接入方式**集群内 ServiceAccount 优先（`k8s_use_in_cluster_sa=true`）、kubeconfig 兜底（解密 `k8s_kubeconfig_encrypted`）**，不直接调用 Rancher API；集群侧 RBAC 最小权限（仅管理带统一标签的 Job / Pod / Secret）。
+  - **公共约束**：编排器拉起资源并等待 Runner 握手；拉起失败、`session.ready` 超时（`ready_timeout_seconds`）、会话失活 / 断连或任务终态，统一调用 `destroy` 销毁资源并写 `destroyed_at`；销毁幂等，失败记 `error_msg` 由定时清扫重试。定时清扫不再读取 `robotest.runner.sweep-interval-ms` 配置，按调度固定短周期轮询数据库配置 `sweep_interval_seconds` 判定到期任务，兜底清理 `destroyed_at IS NULL` 的终态编排任务及超出 `orphan_grace_seconds` 的带标签容器 / Job（孤儿资源），并提示告警。
+- **发起前置校验（后端强制，`POST /api/ai/tasks` 提交时）**：校验当前编排器配置完整且可用、非终态 `ai_runner_job` 数量小于数据库配置 `max_concurrent`，否则拒绝（1000011042 / 1000011045）。precheck（3.7）**只提示、不替代**本校验。并发限制由提交事务校验保证，编排器侧资源配额（Docker 资源上限 / Kubernetes ResourceQuota）作为兜底。
+- **编排任务生命周期**：提交事务写入 `ai_runner_job(status=pending)`（3.8）；事务提交后异步置 `provisioning` 并调用编排器，同时按数据库配置为 Runner 签发一次性任务令牌（Runner 详设 3.3.1，`token_issuer` / `task_token_ttl_seconds` / 任务令牌私钥）；Runner 握手并回 `session.ready`（等待上限取 `ready_timeout_seconds`，`session.start` → `session.ready` 取 `session_start_timeout_seconds`）后置 `running`、建立会话租约（`lease_seconds`）；正常结束置 `finished`、用户取消置 `cancelled`、编排失败 / 握手超时 / 失活 / 断连 / 进程异常置 `failed`；任一终态均终止批次（如未终态）并销毁资源、写 `destroyed_at`。V1 不重排、不重连续跑，用户重新发起。
+- **会话启动组装**：确认编排任务处于 `provisioning` / `running` 且连接会话匹配后生成 `sessionId`，按 Runner 详设 3.3.2 签发绑定 `taskId` / `executionId` / `jobId` / `sessionId` 的批次级短时上传凭据（`token_issuer` / `upload_credential_ttl_seconds` / 上传凭据私钥，默认 `0 < exp - iat ≤ 600` 秒，随 `session.start` 下发并在剩余有效期不足时经 `upload.credential` 刷新）；**不下发任务令牌、用例正文或账号凭据**；`execParams` 取环境配置（含 `readOnly` / `allowEvaluate`），附 `budgetSeq` 起始值；**不携带 `originWhitelist`**，Runner 不做目标 origin 白名单校验。回执中的 `screenshotRef` 仅做文件 UUID、文件存在与任务归属的基本校验，不建立与等待项的强绑定。
 - **截图上传服务侧接入**：文件接口 `POST /api/files/upload-intents`（仅 `purpose=runner-screenshot`）、`POST /api/files/{fileId}/complete`、`POST /api/files/{fileId}/abort` 除用户登录态外接受上传凭据鉴权：验签上传凭据（`aud=robotest-file-upload`、用途 `runner-screenshot`）、核对绑定批次与文件归属，`uploader_id` 记任务提交人；上传凭据不授予其他文件接口或业务接口权限（文件管理详设 4.12）。
-- **凭据下发（最小化）**：`session.start` 不携带账号凭据。用例通过 `credential.grant` 授权；批次预置通过 `initial_actions.execute.credentialGrant` 独立授权，仅向锁定的当前连接及会话授予本组引用账号，凭据在发送前从当前批次项目与环境读取。服务端记录授权、确认执行的引用步骤及授权范围关闭；缺少可信回执不能视为已执行。Runner 按 Runner 详设 4.6 清除组级映射。帧、凭据和异常堆栈不落日志。
+- **凭据下发（最小化）**：`session.start` 不携带账号凭据。用例通过 `credential.grant` 授权；批次预置通过 `initial_actions.execute.credentialGrant` 独立授权，仅向锁定的当前连接及会话授予本组引用账号，凭据在发送前从当前批次项目与环境读取。服务端记录授权、确认执行的引用步骤及授权范围关闭；缺少可信回执不能视为已执行。Runner 按 Runner 详设 4.6 清除组级映射。帧、凭据、编排配置密文与异常堆栈不落日志。
 - `action.execute` 分发前完成**动作枚举二次校验**（15 执行原语，`done` 为服务端语义原语不下发，Runner 分册 4.1；**无 origin 白名单校验**）、`budgetSeq` 分配与预算计数（**计数在服务端**，Runner 不决策预算）；`evaluate` 在环境开关关闭或 `readOnly=true` 时直接拒绝并记为动作失败（`readOnly` 下强制关闭）；开关允许时源码先过内容护栏，命中浏览器存储 / 登录态即整条拒收并判该用例 `block`（`evaluate_forbidden`，4.2）。
 - `action.result`：成功 → `ui_action_log` 落 `action`；失败 → 落 `action_failed` + 原因码，交步进决策循环决定重试/换路/止损；通用轨迹仅记进度 / 状态摘要事件。**仅接受终态前（`running`）的业务写回**；批次进入 `closed` / `aborted` 后迟到的 `action.result` / `initial_actions.result` / `observe.result` 一律拒收、不落库。
-- **心跳与租约**：会话心跳刷新 `ai_runner_job.last_heartbeat_at` 并续租 `lease_expires_at`；60s 无心跳或租约到期 → 终止批次（`aborted`，`abort_meta.reason=heartbeat_lost`）、编排任务置 `failed` 并销毁资源（与 4.2 落存口径同源）；V1 不自动重排，用户重新发起。
+- **心跳与租约**：会话心跳刷新 `ai_runner_job.last_heartbeat_at` 并续租 `lease_expires_at`；超过数据库配置 `heartbeat_timeout_seconds` 无心跳或租约到期 → 终止批次（`aborted`，`abort_meta.reason=heartbeat_lost`）、编排任务置 `failed` 并销毁资源（与 4.2 落存口径同源）；V1 不自动重排，用户重新发起。
 - **租约时间判定**：`lease_expires_at` / `last_heartbeat_at` 的有效性统一在 SQL 内判定（如 `lease_expires_at > localtimestamp` 的条件更新），**不得**把读回值与 JVM `LocalDateTime.now()` 直接比较——框架 `UTCLocalDateTimeHandler` 读回的 `LocalDateTime` 为 UTC 墙钟值（本地墙钟 -8h，北京时间环境），据此比较会把刚建立的租约判为过期。
 - **取消与未知口径**：用户终止后**停止新动作派发**、有界等待在途动作（≤动作超时 + 宽限）；已派发但无结果的用例记入 `abort_meta.unknownCaseIds`（仅作过程留痕），**不自动重试未知**；终态编排任务拒收迟到业务写回（见上），下发 `session.end(reason=cancelled)` 后销毁资源；后续重新发起不按动作结果未知或其他状态过滤用例（3.7、3.8）。
 - **日志**：覆写基类 `handleTextMessage` 的 INFO 打印，帧内容（凭据、页面观察、JS 源码）一律不落日志，仅记录 `type` / `jobId` / `sessionId` / `budgetSeq` 等元数据；任务令牌、上传凭据、密码明文不入日志、任务、轨迹与错误摘要。
@@ -711,17 +938,21 @@ COMMENT ON COLUMN ai_runner_job.destroyed_at IS '资源确认销毁时间；为�
 - 列表与详情的 `environment` 列改渲染 `environmentName`（关联不上显示「已删除环境」）；未绑定时显示未绑定。
 - 创建计划表单「执行环境」由自由文本改为**环境下拉**（数据源 `GET /api/project/ft-environments`，无环境时提示先建并给跳转）。
 
+### 5.6 管理端「执行端编排」配置页
+
+管理端 AI 配置中心新增「执行端编排」分组（`/admin/ai/runner`），交互与状态分支以 `docs/05-interaction-design/07-ai-capability/02-ai-admin-ui.md` 为单一事实源；接口见 3.11，字段与校验见 2.1.6。页面提供编排器选择（Docker / Kubernetes）、并发与时序清理参数、Runner 地址 / 镜像 / 资源限制、Docker（地址 / TLS / 仓库凭据）与 Kubernetes（命名空间 / 集群内 SA / kubeconfig / Job TTL）连接配置、签名密钥已生成状态、保存与连接测试；敏感字段只写不回显（已配置时显示「已配置（输入新值以替换）」占位），保存成功后即时生效。配置未完成或不可用时页面展示未配置 / 不可用状态与并发占用，AI 执行入口同步按 `no_runner` / 1000011042 处理。前端仅持 `*Configured` / `*Generated` 标记，不缓存任何明文密文。
+
 ## 6. 实施说明
 
 ### 6.1 权限与迁移说明
 
-环境与项目级预置动作的查询 / 维护，以及 AI 执行前置查询、发起、进度、轨迹与终止，均仅校验当前用户是否为当前项目成员，不新增 RBAC 权限码、不校验项目角色；服务端按活动工作空间与项目上下文（C4）确认资源归属，任务详情与轨迹沿用 AI Task 任务归属可见性（AI 底座 3.6.3）。前端功能测试侧栏「测试环境」入口、创建 / 保存 / 删除表单与计划详情 [🤖 AI 执行] 入口按成员归属与业务状态呈现，不按权限码显隐。迁移只涉及 6.2 的表结构、列注释与执行环境语义调整，不涉及权限点登记或菜单权限迁移。
+环境与项目级预置动作的查询 / 维护，以及 AI 执行前置查询、发起、进度、轨迹与终止，均仅校验当前用户是否为当前项目成员，不新增 RBAC 权限码、不校验项目角色；服务端按活动工作空间与项目上下文（C4）确认资源归属，任务详情与轨迹沿用 AI Task 任务归属可见性（AI 底座 3.6.3）。执行端编排配置页归属管理端 AI 配置中心，沿用免 RBAC 权限码校验（登录即可），全部保存与连接测试记审计，不新增权限点。前端功能测试侧栏「测试环境」入口、创建 / 保存 / 删除表单与计划详情 [🤖 AI 执行] 入口按成员归属与业务状态呈现，不按权限码显隐。迁移只涉及 6.2 的表结构、列注释与执行环境语义调整，不涉及权限点登记或菜单权限迁移。
 
 ### 6.2 数据库变更清单
 
 判定回写升级使用 `server/src/main/resources/db/migration/V20261129000000__ui_verdict_writeback.sql`，在基础迁移之后、启用新版后端之前执行。`ui_verdict_review` 表为已移除的判定复核功能遗留表，结构随 `server/src/main/resources/db/migration/V20261206000000__ui_verdict_review.sql` 保留在建库基线中，应用不再读写、历史数据不清理。动作描述列升级使用 `server/src/main/resources/db/migration/V20261216000000__ui_action_log_action_text.sql`，在判定回写迁移之后执行。`execution_id` 与 `action_text` 均不回填，旧版后端仍可写入人工记录。添加可空列和创建索引需要表锁，存量大表应安排维护窗口并提前评估锁等待和扫描时长。仅在确认无需保留执行关联时才按迁移注释回滚；只移除索引和关联列，保留执行记录。
 
-1. 新增 `ft_environment`、`ft_preset_actions`、`ui_action_log`、`ui_screenshot_cleanup`、`ui_verdict_review`、`ai_runner_job`（2.1、2.3，含索引）；移除旧 `ai_runner_instance` 实例表（开发库迁移清理，无业务数据）;
+1. 新增 `ft_environment`、`ft_preset_actions`、`ui_action_log`、`ui_screenshot_cleanup`、`ai_runner_config`、`ai_runner_job` 六张表（2.1、2.3，含索引；`ui_verdict_review` 为历史遗留表保留在基线、应用不再读写）；移除旧 `ai_runner_instance` 实例表（开发库迁移清理，无业务数据）;
 2. `ft_plan_execution_record` 加 `source` 列（2.2）；
 3. `ai_task` 加 `abort_meta` 列（2.2），不设同计划运行中批次唯一索引；
 4. `ui_action_log` 加 `action_text varchar(500)` 可空列与列注释（2.1.3，存量行不回填，前端降级推导）；
@@ -729,28 +960,28 @@ COMMENT ON COLUMN ai_runner_job.destroyed_at IS '资源确认销毁时间；为�
 6. 更新 `schema.sql` 两处列注释（`result`、`last_result`）与新增表 / 新列 / 新索引；
 7. **环境绑定**：计划环境通过 `environment_id` 绑定 `ft_environment`，不保留历史自由文本字段（2.2、3.9）；
 8. **基线 + 版本化脚本双交付**（数据库规范 §5）：全量基线 `server/src/main/resources/db/schema.sql` 与版本化迁移目录 `server/src/main/resources/db/migration/` 同步维护；
-   - 基线版本号：本期以 `V20261127000000__ai_ui_testing.sql` 作为迁移目录首个脚本，内容与基线增量一致；编排任务表与旧实例表清理由 `V20261222000000__ai_runner_job.sql` 承接；
+   - 基线版本号：本期以 `V20261127000000__ai_ui_testing.sql` 作为迁移目录首个脚本，内容与基线增量一致；编排配置表、编排任务表与旧实例表清理由 `V20261222000000__ai_runner_job.sql` 承接；
    - 已有环境升级路径：存量库按版本号升序执行 `db/migration` 下全部脚本，执行记录表由框架迁移工具维护；新库直接以 `schema.sql` 初始化并登记基线版本为当前最大版本；
-   - **版本比对口径**：新库全量建库结果与「上一版全量基线 + 本版全部增量脚本顺序执行」结果做结构与数据字典比对，两路必须一致；出现分叉以本版全量基线为准修正增量脚本，比对覆盖 `ft_plan`「保留历史列 + 新增列」两路一致；
+   - **版本比对口径**：新库全量建库结果与「上一版全量基线 + 本版全部增量脚本顺序执行」结果做结构与数据字典比对，两路必须一致；出现分叉以本版全量基线为准修正增量脚本，比对覆盖 `ft_plan`「保留历史列 + 新增列」两路一致、`ai_runner_config` 单例唯一索引两路一致；
    - CI 迁移测试：CI 增加「空库跑 `schema.sql` → 与「空库跑全量迁移脚本」结构比对一致」与「存量库升级后跑一遍本模块接口冒烟」两个检查项，任一处结构漂移即失败；
-9. 回滚：按迁移脚本逆序执行对应回滚说明（`DROP` 六张新表含 `ai_runner_job` + `DROP COLUMN source` + `DROP COLUMN abort_meta` + `DROP COLUMN ui_action_log.action_text` + `DROP INDEX idx_ft_plan_environment_id` + `DROP COLUMN ft_plan.environment_id`），**历史列 `environment` 不删不改**，应用回退后旧值原样保留、不丢数据；新功能未上线即回滚、无业务数据损失；回滚不恢复旧 `ai_runner_instance` 表。
+9. 回滚：按迁移脚本逆序执行对应回滚说明（`DROP` 新表含 `ai_runner_config` 与 `ai_runner_job` + `DROP COLUMN source` + `DROP COLUMN abort_meta` + `DROP COLUMN ui_action_log.action_text` + `DROP INDEX idx_ft_plan_environment_id` + `DROP COLUMN ft_plan.environment_id`），**历史列 `environment` 不删不改**，应用回退后旧值原样保留、不丢数据；新功能未上线即回滚、无业务数据损失；回滚不恢复旧 `ai_runner_instance` 表。
 
 ### 6.3 错误码与契约
 
-- `ErrorCodeConstants` 登记 1000011031–1000011055（3.11，1000011053 已随判定复核移除注销），号段 1000011031–1000011060 已同步 `docs/04-detailed-design/02-project-module.md` 6.3 号段表。
-- OpenAPI：新接口（3.1–3.8、3.10）与改造接口（3.9）均补注解与模型，`pnpm run contract:gen` 重新生成基线；前端类型由基线生成。删除本机执行端查询接口 `/api/ai/runner-instances/mine` 的契约与前端调用（3.12 已移除）。
+- `ErrorCodeConstants` 登记 1000011031–1000011057（3.12，1000011053 已随判定复核移除注销），号段 1000011031–1000011060 已同步 `docs/04-detailed-design/02-project-module.md` 6.3 号段表。
+- OpenAPI：新接口（3.1–3.8、3.10、3.11）与改造接口（3.9）均补注解与模型，`pnpm run contract:gen` 重新生成基线；前端类型由基线生成；`/api/ai/runner-config` 敏感字段标注 `writeOnly`、响应仅含 `*Configured` / `*Generated` 标记。删除本机执行端查询接口 `/api/ai/runner-instances/mine` 的契约与前端调用。
 - 任务类型 `ui_execution` 与两提示词场景登记 AI 底座详设（单一事实源联动）；场景由处理器在模型调用时传入，执行行 `promptScene` 沿用任务类型；本类型判定不生成提案，失败 / 终止只写 `abort_meta` 过程补充记录，任务详情不展示提案区。
 
 ### 6.4 依赖与组件
 
 - 服务端新增依赖：Docker Engine API 客户端（如 `docker-java`）与 Kubernetes 官方 Java 客户端（`client-java`），用于 `RunnerOrchestrator` 的 Docker / Kubernetes 双实现；依赖引入为过会项且已批准，不引入 Rancher 专用 SDK（Kubernetes 接入为集群内 ServiceAccount 优先、kubeconfig 兜底，不直接调用 Rancher API）。其余复用 Spring AI 门面、任务引擎、文件域。
 - 新增独立组件 `runner/`（Playwright）与执行器镜像（`runner/Dockerfile`），见 `docs/04-detailed-design/09-runner/02-runner-core.md` 6.1；M1 过会项。
-- 前端无新依赖（表单化步骤编辑器用 Element Plus 组件拼装）；桌面版壳与 `electron` / `electron-builder` 依赖移除。
-- 编排配置：`robotest.runner.orchestrator`（`docker` / `kubernetes`）、`maxConcurrent`、`ready-timeout`、Runner 镜像与资源限制等由部署配置提供；Docker 引擎凭据与 Kubernetes ServiceAccount / kubeconfig 仅服务端持有，不入库、不落日志。
+- 前端无新依赖（表单化步骤编辑器与执行端编排配置页用 Element Plus 组件拼装）；桌面版壳与 `electron` / `electron-builder` 依赖移除。
+- 编排配置（零配置文件）：删除 `RunnerProperties` 与全部 `robotest.runner.*` 读取，配置全部由 `ai_runner_config` 数据库表承载，经管理端「执行端编排」配置页维护；新增 `AiRunnerConfigController`、`AiRunnerConfigAdminService`、`AiRunnerConfigService`（短 TTL 缓存 + 写后失效），Docker / Kubernetes 凭据与签名私钥加密入库、只写不回显、不落日志；Runner 进程启动参数由编排器按数据库配置注入，Runner 自身不读数据库。
 
 ### 6.5 开发批次建议
 
-数据与环境管理（2.1、3.1–3.6、5.1–5.2）→ 任务接入与主循环（3.7–3.8、4.1–4.6）→ 执行端编排（`RunnerOrchestrator` Docker / Kubernetes 双实现与资源清理）→ 轨迹与统计改造（3.9–3.10、5.3–5.5）→ Runner 联调（协议 3 与 Runner 分册）。每批以对应接口的契约测试锁定行为。
+数据与环境管理（2.1、3.1–3.6、5.1–5.2）→ 管理端执行端编排配置（2.1.6、3.11、加密存储与连接测试、前端配置页）→ 任务接入与主循环（3.7–3.8、4.1–4.6）→ 执行端编排（`RunnerOrchestrator` Docker / Kubernetes 双实现与资源清理，读取数据库配置）→ 轨迹与统计改造（3.9–3.10、5.3–5.5）→ Runner 联调（协议 3 与 Runner 分册）。每批以对应接口的契约测试锁定行为。
 
 ## 修改记录
 
@@ -812,4 +1043,5 @@ COMMENT ON COLUMN ai_runner_job.destroyed_at IS '资源确认销毁时间；为�
 | V1.0 | 2026-12-17 | 移除批次级总量限制：precheck `params` 与提交入参不再包含批次动作 / token / 成本字段，批次总时长 4 小时与连续 3 条阻塞停批取消；通用预算对 `ui_execution` 签发空快照，批次只受步级动作上限约束（3.7、3.8、3.10、4.2、4.6、5.3）。 |
 | V1.0 | 2026-12-18 | 执行 JS 与决策止损加固：`evaluate` 源码在下发前新增服务端内容护栏（`localStorage` / `sessionStorage` / `document.cookie` / `indexedDB` / `caches` 命中即整条拒收、该用例判阻塞 `evaluate_forbidden`）；决策输出契约新增互斥的主动阻塞 `{"block":true,"reason":"..."}`（判阻塞 `model_blocked`，不耗动作预算）；`caseSort` 明确为进入用例循环前按冻结快照排序重编号的 1..N，进度、`ui_action_log` 与前端标签同源不再 `+1`；用例因阻塞信号中止时补写一条 `result=block` 的执行记录（2.1、4.2、4.3、4.5）。 |
 | V1.0 | 2026-12-22 | 执行端改为按需编排一次性 Runner：新增 `ai_runner_job` 编排任务表替换 `ai_runner_instance` 实例注册表，`RunnerOrchestrator` 统一抽象（Docker 容器 / Kubernetes Job，配置切换，SA 优先、kubeconfig 兜底）；提交事务创建编排任务并异步编排，有界等待 `session.ready`，终态销毁资源与孤儿清扫；握手改为一次性任务令牌，移除常驻注册、分派与实例池；截图上传改用会话内短时上传凭据并归 `uploader_id` 任务提交人；precheck `runner` 快照改为编排器可用性与并发容量，错误码补充 1000011055；删除桌面版双形态与 `/api/ai/runner-instances/mine`，删除 `desktop/` 与 Electron 依赖，服务端新增 Docker / Kubernetes 客户端依赖（1.2、1.3、2.1.4、2.3、2.4、3.7、3.8、3.10、3.11、4.1、4.2、4.6、5.1、5.3、5.4、6.2–6.5）。 |
+| V1.0 | 2026-12-22 | 执行端编排配置改为数据库读取并新增管理端「执行端编排」配置页：新增单例表 `ai_runner_config`（编排器、并发与时序清理、通道帧上限与 Origin 白名单、Runner 地址 / 镜像 / 资源、Docker 连接 / TLS / 仓库凭据、Kubernetes 命名空间 / SA / kubeconfig / Job TTL、任务令牌与上传凭据签名私钥），敏感字段与签名私钥加密入库、只写不回显、不落日志；新增 `GET/PUT /api/ai/runner-config` 与连接测试接口（3.11），错误码补充 1000011056 / 1000011057；运行时由 `AiRunnerConfigService` 读取数据库最新配置并删除 `RunnerProperties` 与全部 `robotest.runner.*` 读取，配置缺失或不完整 fail-closed（1000011042）；同步 2.1.4、2.3、2.4、3.7、3.8、3.12、4.1、5.6、6.1–6.5。 |
 | V1.0 | 2026-12-22 | 放开同计划重复发起与用例状态过滤：移除 `duplicate_running` 阻断、1000011043 触发与 `uk_ai_task_ui_running_plan` 唯一索引，允许同一计划并发多个独立批次；precheck 移除 `candidateCount` / `actionOutcomeUnknown` / `progress.runningTaskId`，`cases` 返回全部关联用例且不按状态过滤或预勾选；停批后重发与已完成计划再发起默认 `scope=all`，`selected` 不按 `lastResult` 或动作结果未知状态限制（1.3、2.2、3.7、3.8、3.11、4.1、5.3、5.4、6.2）。 |

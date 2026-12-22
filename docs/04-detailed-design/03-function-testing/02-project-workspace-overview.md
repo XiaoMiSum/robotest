@@ -426,7 +426,7 @@
 | 1000011026 | 评审已完成，无法执行该操作 |
 | 1000011027 | 计划已结束，无法执行该操作 |
 
-AI 执行与功能测试环境管理错误码（1000011031–1000011060 号段），清单见 `docs/04-detailed-design/03-function-testing/09-ai-ui-testing.md` 3.11。
+AI 执行与功能测试环境管理错误码（1000011031–1000011060 号段），清单见 `docs/04-detailed-design/03-function-testing/09-ai-ui-testing.md` 3.12。
 
 缺陷相关错误码（1000012xxx 系列）：
 
