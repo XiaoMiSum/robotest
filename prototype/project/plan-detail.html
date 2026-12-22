@@ -96,6 +96,7 @@
     border: 1px solid var(--n-200); border-radius: var(--radius-sm); background: var(--n-25);
   }
   .ai-exec-scope-tree label { display: block; padding: 3px 0; font-size: var(--font-size-xs); color: var(--n-700); }
+  .ai-exec-scope-group { padding: 4px 0 2px; font-size: var(--font-size-xs); font-weight: 600; color: var(--n-500); }
   .ai-exec-revision { font-family: var(--font-mono); }
 
   /* 状态标签：对齐 el-tag size="small" effect="light" round */
@@ -443,7 +444,7 @@
     </div>
   </div>
 
-<!-- AI 执行发起确认：precheck 前置 + 阻断分级（交互 07 §2.3，双端一致） -->
+<!-- AI 执行发起确认：precheck 前置 + 阻断分级（交互 07 §2.3，单一 Web 形态） -->
 <div class="dialog-mask" id="ai-exec-dialog" data-mask-close hidden>
   <div class="dialog dialog--ai-exec" role="dialog" aria-modal="true" aria-labelledby="ai-exec-title">
     <div class="dialog__header">
@@ -454,7 +455,6 @@
       <div class="ai-exec-demo">
         <span>原型演示（precheck）：</span>
         <label><input type="radio" name="ai-exec-demo" value="runnable" checked> 可发起</label>
-        <label><input type="radio" name="ai-exec-demo" value="duplicate_running"> 重复批次</label>
         <label><input type="radio" name="ai-exec-demo" value="no_plan_cases"> 无计划用例</label>
         <label><input type="radio" name="ai-exec-demo" value="no_runner"> 编排器不可用</label>
         <label><input type="radio" name="ai-exec-demo" value="runner_busy"> 编排并发已满</label>
@@ -473,11 +473,7 @@
         <span class="field__label">用例范围</span>
         <label style="margin-right:16px"><input type="radio" name="ai-exec-scope" value="all" id="ai-exec-scope-all" checked> 全部（scope=all）</label>
         <label><input type="radio" name="ai-exec-scope" value="selected" id="ai-exec-scope-selected"> 自定义（scope=selected）</label>
-        <div class="ai-exec-scope-tree" id="ai-exec-tree" hidden>
-          <label><input type="checkbox" checked> 下单主流程 · 订单新建-正常流程</label>
-          <label><input type="checkbox"> 下单主流程 · 优惠券叠加</label>
-          <label><input type="checkbox"> 支付回调 · 幂等重放</label>
-        </div>
+        <div class="ai-exec-scope-tree" id="ai-exec-tree" hidden></div>
         <div class="field__hint">计划快照 <span class="ai-exec-revision" id="ai-exec-revision">r-s-20261128-8f3a</span>：过期须重新确认范围；未同步的脑图修改不进本次执行</div>
       </div>
       <div class="field">
@@ -935,8 +931,8 @@
   byId('ai-batch-close').addEventListener('click', function () { setBatchState('none'); });
 
   // ==================== AI 执行发起弹窗（交互 07 §2.3） ====================
-  // 阻断只在表单可用性与执行端提示上体现，不再渲染独立提示条
-  var AI_BLOCKED = ['duplicate_running', 'no_plan_cases', 'no_runner', 'runner_busy', 'environment_required'];
+  // 阻断只在表单可用性与执行端提示上体现，不再渲染独立提示条；同计划并发批次不构成阻断
+  var AI_BLOCKED = ['no_plan_cases', 'no_runner', 'runner_busy', 'environment_required'];
   function currentAiDemoState() {
     var el = document.querySelector('input[name="ai-exec-demo"]:checked');
     return el ? el.value : 'runnable';
@@ -967,18 +963,28 @@
     if (key === 'runner_busy') runnerHint.textContent = '执行端并发已满，请稍后重试';
     if (key === 'environment_required') byId('ai-exec-env-hint').textContent = '请先创建执行环境并配置入口 URL';
   }
+  function renderAiExecTree() {
+    var html = '';
+    TREE.forEach(function (group) {
+      group.docs.forEach(function (docId) {
+        var doc = DOCS[docId];
+        if (!doc) return;
+        html += '<div class="ai-exec-scope-group">' + esc(DOC_NAME[docId] || docId) + '</div>';
+        doc.cases.forEach(function (c) {
+          html += '<label><input type="checkbox" value="' + esc(c.id) + '" style="margin-right:6px">' + esc(c.title) + '</label>';
+        });
+      });
+    });
+    byId('ai-exec-tree').innerHTML = html;
+  }
   function openAiExecDialog(relaunch) {
     setAiDemoState('runnable');
+    renderAiExecTree();
     byId('ai-exec-dialog').hidden = false;
-    if (relaunch) {
-      byId('ai-exec-scope-selected').checked = true;
-      byId('ai-exec-tree').hidden = false;
-      byId('ai-exec-tree').querySelectorAll('input[type="checkbox"]').forEach(function (c, i) { c.checked = i < 2; });
-      toast('停批后重发：默认预勾选未执行 / 阻塞且结果已知的用例（原型演示）');
-    } else {
-      byId('ai-exec-scope-all').checked = true;
-      byId('ai-exec-tree').hidden = true;
-    }
+    // 每次打开（含停批后重发、已完成计划再发起）默认 scope=all；自定义树展示全部关联用例，不按状态过滤或预勾选
+    byId('ai-exec-scope-all').checked = true;
+    byId('ai-exec-tree').hidden = true;
+    byId('ai-exec-tree').querySelectorAll('input[type="checkbox"]').forEach(function (c) { c.checked = false; });
     if (window.RTIcons) window.RTIcons.hydrate(byId('ai-exec-dialog'));
   }
   function closeAiExecDialog() { byId('ai-exec-dialog').hidden = true; }

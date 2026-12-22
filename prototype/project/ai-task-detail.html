@@ -990,7 +990,7 @@
     var row = '<li class="' + classes + '">' +
       '<div class="ui-trace__row"><span class="ui-trace__seq">#' + r.seq + '</span>';
     if (r.type === 'action_failed') {
-      var reason = REASON_CODE[r.reasonCode] || '未知原因码，请升级客户端';
+      var reason = REASON_CODE[r.reasonCode] || '未知原因码，请升级执行端';
       row += '<span class="ui-trace__summary ui-trace__reason">✕ ' + esc(r.actionText || r.summary || '—') + ' · ' + esc(reason) + '</span>' +
         '<span class="tag tag--sm tag--danger" title="' + esc(r.reasonCode) + '">⚠ ' + esc(r.reasonCode) + '</span>' +
         (r.observe ? '<button class="btn btn--link btn--sm" type="button" data-ui-seq="' + r.seq + '">' +
