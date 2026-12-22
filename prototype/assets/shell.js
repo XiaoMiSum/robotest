@@ -6,10 +6,6 @@
  */
 (function () {
   const body = document.body;
-  body.setAttribute(
-    'data-client-form',
-    new URLSearchParams(location.search).get('clientForm') === 'desktop' ? 'desktop' : 'web'
-  );
 
   const shell = body.getAttribute('data-shell');
   if (!shell || shell === 'bare' || !window.RTIcons) return;

@@ -300,7 +300,7 @@
         <span class="btn-tip-wrap" id="act-order-wrap" title="按 AI 建议调整计划执行顺序">
           <button class="btn btn--plain btn--sm" id="act-order" title="执行顺序建议" aria-label="执行顺序建议"><span data-icon="ai" aria-hidden="true"></span></button>
         </span>
-        <span class="btn-tip-wrap" id="act-ai-exec-wrap" title="由 AI 按计划用例执行 UI 测试（Web / 桌面版一致）">
+        <span class="btn-tip-wrap" id="act-ai-exec-wrap" title="由 AI 按计划用例执行 UI 测试">
           <button class="btn btn--plain btn--sm" id="act-ai-exec"><span data-icon="ai" aria-hidden="true"></span>AI 执行</button>
         </span>
         <button class="btn btn--plain btn--sm" id="act-sync"><span data-icon="refresh"></span>同步用例</button>
@@ -456,8 +456,8 @@
         <label><input type="radio" name="ai-exec-demo" value="runnable" checked> 可发起</label>
         <label><input type="radio" name="ai-exec-demo" value="duplicate_running"> 重复批次</label>
         <label><input type="radio" name="ai-exec-demo" value="no_plan_cases"> 无计划用例</label>
-        <label><input type="radio" name="ai-exec-demo" value="no_runner"> 无执行端</label>
-        <label><input type="radio" name="ai-exec-demo" value="runner_busy"> 执行端忙</label>
+        <label><input type="radio" name="ai-exec-demo" value="no_runner"> 编排器不可用</label>
+        <label><input type="radio" name="ai-exec-demo" value="runner_busy"> 编排并发已满</label>
         <label><input type="radio" name="ai-exec-demo" value="environment_required"> 环境未配置</label>
       </div>
       <div class="field">
@@ -494,7 +494,7 @@
       </div>
     </div>
     <div class="dialog__footer">
-      <span class="text-xs muted" id="ai-exec-runner-hint" style="margin-right:auto">将由公共执行端执行</span>
+      <span class="text-xs muted" id="ai-exec-runner-hint" style="margin-right:auto">提交后由服务端按需启动一次性执行器</span>
       <button class="btn btn--default btn--sm" id="ai-exec-cancel">取消</button>
       <button class="btn btn--primary btn--sm" id="ai-exec-start">开始执行</button>
     </div>
@@ -879,7 +879,7 @@
     success: { cls: 'ai-batch--success', title: 'AI 执行完成 · 通过 8 · 失败 2 · 阻塞 1 · 跳过 1', meta: '批次 b-20261120-001 · 12 条用例', close: true },
     failed: { cls: 'ai-batch--danger', title: 'AI 执行失败', meta: '过程补充记录可在任务详情回看' },
     canceled: { cls: 'ai-batch--muted', title: 'AI 执行已取消', meta: '已写入的执行结果保留', relaunch: true },
-    aborted: { cls: 'ai-batch--muted', title: 'AI 执行已终止', meta: '批次 b-20261119-003', sub: '中断原因：执行端断开', relaunch: true }
+    aborted: { cls: 'ai-batch--muted', title: 'AI 执行已终止', meta: '批次 b-20261119-003', sub: '中断原因：执行端异常中断', relaunch: true }
   };
   var batchCancelPending = false;
   function currentBatchState() {
@@ -955,12 +955,16 @@
     byId('ai-exec-scope-all').checked = true;
     byId('ai-exec-tree').hidden = true;
     byId('ai-exec-env-hint').textContent = '必填，回显计划绑定环境；旧文本值不自动匹配';
-    runnerHint.textContent = '将由公共执行端执行';
+    runnerHint.textContent = '提交后由服务端按需启动一次性执行器';
+    runnerHint.style.color = '';
     modelHint.textContent = '所选即本批次实际执行模型；任意启用可用模型均可执行，判定基于结构化观察文本、截图留证但不送入模型';
     start.disabled = blocked;
     if (!blocked) return;
-    if (key === 'no_runner') runnerHint.textContent = '公共与本机执行端均未在线';
-    if (key === 'runner_busy') runnerHint.textContent = '执行端忙，请稍后重试';
+    if (key === 'no_runner') {
+      runnerHint.textContent = '执行端编排服务不可用，请稍后重试或联系管理员';
+      runnerHint.style.color = 'var(--st-danger)';
+    }
+    if (key === 'runner_busy') runnerHint.textContent = '执行端并发已满，请稍后重试';
     if (key === 'environment_required') byId('ai-exec-env-hint').textContent = '请先创建执行环境并配置入口 URL';
   }
   function openAiExecDialog(relaunch) {

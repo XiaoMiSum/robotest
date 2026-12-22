@@ -1268,8 +1268,8 @@
     scenes[key] = sample;
   }
   addUiSample('ui_execution_completed', 'task-ui-003', '支付链路回归 · AI 执行', 'closed', 'succeeded');
-  addUiSample('ui_execution_failed', 'task-ui-004', '结算对账冒烟 · AI 执行', 'failed', 'failed', '执行端返回异常；已写入的执行结果保留');
-  addUiSample('ui_execution_disconnected', 'task-ui-006', '履约链路回归 · AI 执行', 'aborted', 'aborted', '执行端断开，批次已终止；已写入的执行结果保留');
+  addUiSample('ui_execution_failed', 'task-ui-004', '结算对账冒烟 · AI 执行', 'failed', 'failed', '执行端异常中断；已写入的执行结果保留');
+  addUiSample('ui_execution_orchestration_failed', 'task-ui-006', '履约链路回归 · AI 执行', 'aborted', 'aborted', '编排失败，批次已终止；已写入的执行结果保留');
   addUiSample('ui_execution_canceled', 'task-ui-005', '优惠券规则冒烟 · AI 执行', 'canceled', 'canceled', '用户取消，已写入的执行结果保留');
   if (params.get('sample') === 'running') {
     addUiSample('ui_execution_canceled', 'task-ui-001', '电商下单回归 · AI 执行', 'canceled', 'canceled', '用户取消，已写入的执行结果保留');
