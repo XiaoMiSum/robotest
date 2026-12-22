@@ -296,7 +296,7 @@
 
 #### 2.1.15 AI 执行与功能测试环境表
 
-功能测试环境、项目级默认预置动作、AI 执行动作轨迹与执行端实例注册表四张表（`ft_environment`、`ft_preset_actions`、`ui_action_log`、`ai_runner_instance`）为 AI 执行功能新增，DDL、索引与生命周期统一定义于 `docs/04-detailed-design/03-function-testing/09-ai-ui-testing.md` 2.1 / 2.3，此处不重复描述。
+功能测试环境、项目级默认预置动作、AI 执行动作轨迹与执行端编排任务四张表（`ft_environment`、`ft_preset_actions`、`ui_action_log`、`ai_runner_job`）为 AI 执行功能新增，DDL、索引与生命周期统一定义于 `docs/04-detailed-design/03-function-testing/09-ai-ui-testing.md` 2.1 / 2.3，此处不重复描述。
 
 ---
 
@@ -483,4 +483,5 @@ AI 执行与功能测试环境管理错误码（1000011031–1000011060 号段�
 | V1.0 | 2026-11-20 | 2.1.2 `ft_case_node` 字段清单补 `requirement_id` 及对应索引（用例关联需求改为节点字段存储） |
 | V1.0 | 2026-11-25 | 2.1 执行环境与结果口径（环境存 `ft_environment.id`、结果新增 `skipped` 与 `source`）、2.1.15 新表指针、2.4 免 RBAC 覆盖环境与 AI 执行、2.5.1/2.6 测试环境子模块、3 错误码号段指针、分册-章节对照表 |
 | V1.0 | 2026-11-27 | 2.1.5 / 2.1.6 快照表字段类型对齐 PostgreSQL（uuid / boolean / timestamp / varchar），明确节点 type 为结构化冻结类型；2.1.7 结果列改 varchar(20)；2.1.15 补 `ai_runner_instance` 指针 |
+| V1.0 | 2026-12-22 | 2.1.15 AI 执行表指针改为 `ai_runner_job`（按需编排任务表替换执行端实例注册表） |
 | V1.0 | 2026-11-26 | 2.5 总体布局顶栏入口移除消息中心 |

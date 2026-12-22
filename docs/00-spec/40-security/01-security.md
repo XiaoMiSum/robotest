@@ -155,14 +155,15 @@ ENV_SECRET_KEY
 
 - **CSRF**：认证仅依赖 `Authorization` Bearer Header，不依赖浏览器自动携带的认证 Cookie，因此全站默认不启用 CSRF——服务端安全链显式关闭（migoo 框架 `MiGooWebSecurityFilterChainConfiguration`），属决策而非疏漏；业务接口不得改用 Cookie 承载凭证。
 - **Cookie 场景**：若未来引入 Cookie 会话或双提交 Cookie，必须先更新本文，启用 CSRF 防护（同步令牌或双重提交）并重新评估 CORS 与同源约束，之后才可编码。
-- **CORS**：前端开发经 Vite 代理、生产为前后端同源部署，默认跨源响应不开放。受控桌面端直连 Server 时，白名单仅放行实测的精确 Origin `app://robotest`，并显式处理 `OPTIONS` 预检及实际请求头（`Content-Type`、`Authorization`、`X-Active-Workspace`、`X-Active-Project`）；不得放行 `*` 或 `null`，不得启用凭据模式。
-- **桌面端 CORS 例外**：范围为桌面应用经 HTTPS 访问的业务 HTTP 接口，不改变 Bearer 认证、会话刷新、上下文隔离和服务端授权；例外原因是 Electron 内置前端使用 `app://robotest` 协议，无法沿用同源部署。责任人为桌面端负责人；当桌面端改为代理同源或不再使用该协议时，必须移除该白名单。
-- **公共接口**（登录、邀请、公开分享、WebSocket）：限流按 6.1 执行，Origin 约束按上述 CORS 白名单口径执行，一次性 Token 采用 DEC-007 方案 B（实现状态见第 9 节），并保留操作审计；WebSocket Origin 白名单已随 SEC-005 取消， Runner 独立通道另按实时协议约束。
+- **CORS**：前端开发经 Vite 代理、生产为前后端同源部署，默认跨源响应不开放，不设桌面壳或跨源例外；不得放行 `*` 或 `null`，不得启用凭据模式。
+- **公共接口**（登录、邀请、公开分享、WebSocket）：限流按 6.1 执行，Origin 约束按上述 CORS 白名单口径执行，一次性 Token 采用 DEC-007 方案 B（实现状态见第 9 节），并保留操作审计；WebSocket Origin 白名单已随 SEC-005 取消， Runner 独立通道按实时协议约束并以一次性任务令牌握手鉴权。
 
-### 6.3 SSRF 和文件上传
+### 6.3 SSRF、文件上传与执行端编排隔离
 
 - 外部 URL 拉取必须阻止环回、内网、链路本地和云元数据地址。
 - URL 协议、端口、DNS 解析结果和重定向目标都要校验。
+- 文件上传与执行端截图上传凭据按 `docs/04-detailed-design/08-file-management/02-file-management.md` §4.12、§5.1 执行：上传凭据仅限当前批次 `runner-screenshot`，不授予其他文件或业务接口权限，文件归属记任务提交人。
+- 执行端由服务端 `RunnerOrchestrator` 按需拉起为一次性隔离容器（Docker）或 Job/Pod（Kubernetes），非特权、只读根文件系统、限制 CPU / 内存 / PID 与超时、禁止挂载宿主 docker.sock；Kubernetes Pod 禁用 ServiceAccount token 自动挂载，任务令牌经每批次 Secret 注入；编排凭据仅服务端持有、不入库不落日志；批次终态即销毁资源并由定时清扫回收孤儿资源（`docs/04-detailed-design/03-function-testing/09-ai-ui-testing.md` 4.1）。
 - 上传文件不能仅依赖扩展名判断类型：客户端直传对象存储后，服务端在「确认完成」阶段读取对象实际大小与文件头内容做二次校验，校验不通过即删除对象并置失败。
 - 对象存储桶保持私有，上传 / 预览 / 下载一律使用短时效 presigned URL；上传凭证绑定服务端生成的对象键，原始文件名不得进入对象键。
 - 直传 CORS 仅放行配置的精确 Origin，暴露分片上传所需的 `ETag`，不得放行 `*` 或启用凭据模式。
@@ -251,6 +252,7 @@ changes
 | V1.0 | 2026-11-18 | 新增 §3.4 业务模块免 RBAC 权限码例外登记，明确 5 个业务模块不做权限码校验、保留成员归属隔离，管理域与隔离要求继续适用 |
 | V1.0 | 2026-11-28 | 明确受控桌面端的精确 HTTP CORS 白名单、预检请求头、例外责任人与失效条件；继续禁止通配 Origin、凭据模式和 WebSocket 白名单口径变更 |
 | V1.0 | 2026-12-08 | 文件上传口径改为客户端直传对象存储：确认阶段按实际大小与文件头二次校验、私有桶短时效 presigned、直传 CORS 精确 Origin 并暴露 ETag、下载换签前校验宿主权限（6.3） |
+| V1.0 | 2026-12-22 | 移除桌面端 CORS 例外与 `app://robotest` 白名单；6.3 补执行端截图上传凭据与一次性容器 / Pod 编排隔离要求（6.2、6.3） |
 
 ---
 

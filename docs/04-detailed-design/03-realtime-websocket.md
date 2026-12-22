@@ -129,7 +129,7 @@ wss://<host>/ws/{resourceType}/{resourceId}?ticket=<opaque-ticket>
 
 握手任一步骤失败都必须在加入业务房间前拒绝连接；不得先建立房间再异步补鉴权。Origin 缺失、生产环境使用通配符或 Ticket 无效时均按安全策略拒绝。
 
-**部署级非浏览器客户端例外**：AI 执行端 Runner（`{ws|wss}://{server}/ws/runner`）不申请资源 Ticket、不携带工作空间 / 项目上下文。`desktop-hosted` 实例经握手 `Authorization` 头提交登录态业务 access token，服务端验签并从 `sub` / `userId` 取实例归属；`cli` 公共实例不带 `Authorization` 头，握手免鉴权放行（当前发布版本不部署该形态，仅本地联调）；其后首帧仅作 `mode` 声明，并与凭据存在性交叉校验。仍严格遵守「握手即鉴权、不得先建连后补鉴权」，凭据不出现在 URL 与首帧载荷中。端点与帧协议见 `docs/04-detailed-design/09-runner/02-runner-core.md` 3.1。
+**部署级非浏览器客户端例外**：AI 执行端 Runner（`{ws|wss}://{server}/ws/runner`）不申请资源 Ticket、不携带工作空间 / 项目上下文。Runner 在握手阶段经 `Authorization: Bearer <taskToken>` 提交服务端编排时签发的一次性任务令牌（协议 v3，附 `X-Runner-Protocol-Version: v3`）：服务端验签（`typ=robotest-runner-task+jwt`、`aud=robotest-runner-task`、TTL ≤300s，绑定 `taskId` / `executionId` / `jobId` / `ownerId` / `jti`），核对编排任务处于待连接状态且任务未终止并原子消费 `jti`；令牌缺失、无效、过期、重复使用或状态不符拒绝握手（HTTP 401），协议版本不支持拒绝（HTTP 426）。首帧即 `session.start`，不存在 `register` / `register.ack`，连接按编排任务单次会话注册、终态即失效；不使用用户登录态业务凭据，亦无免鉴权放行分支。仍严格遵守「握手即鉴权、不得先建连后补鉴权」，令牌不出现在 URL 与首帧载荷中。端点与帧协议见 `docs/04-detailed-design/09-runner/02-runner-core.md` 3.1。
 
 ### 3.3 文本 JSON 消息信封
 
@@ -343,3 +343,4 @@ WebSocket 文本写入操作的数据库事务边界、异步落库、重试和�
 | V1.0 | 2026-11-26 | 3.2 补部署级非浏览器客户端（Runner）握手鉴权例外：凭据走 `Authorization` 头、首帧仅身份声明，不复用 Ticket 与上下文头 |
 | V1.0 | 2026-12-01 | Runner 握手例外收敛：`desktop-hosted` 复用登录态业务 access token 验签取归属，`cli` 公共实例免鉴权；保留 `allowedOrigins` 作为 WSS 部署层 Origin 白名单并明确与浏览器目标 origin 无关（3.2、3.5）。 |
 | V1.0 | 2026-12-05 | Runner 控制通道端点放开为 `ws://` / `wss://`（3.2）。 |
+| V1.0 | 2026-12-22 | Runner 握手例外改为一次性任务令牌：协议 v3，`Authorization: Bearer <taskToken>` 验签并原子消费 `jti`、绑定编排任务与单次会话，移除登录态业务 token / 公共实例免鉴权与首帧 `register` 声明；协议版本不支持拒绝握手（3.2）。 |

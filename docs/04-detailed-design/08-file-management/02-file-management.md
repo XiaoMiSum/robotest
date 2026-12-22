@@ -434,11 +434,12 @@ pending ──(单文件确认通过)──────────────�
 
 ### 4.12 Runner 截图接入
 
-- Runner 使用桌面壳注入的登录态业务 `access_token`：
-  1. `POST /api/files/upload-intents`（`purpose=runner-screenshot`，固定文件名 `ai-ui-screenshot.png`，PNG，≤300KB 压缩后）；
+- Runner 使用服务端在 `session.start` 下发的批次级短时上传凭据（JWS `typ=robotest-runner-upload+jwt`、`aud=robotest-file-upload`、`purpose=runner-screenshot`、TTL ≤600s，剩余有效期不足时经 `upload.credential` 刷新；见 `docs/04-detailed-design/09-runner/02-runner-core.md` 3.3.2）调用：
+  1. `POST /api/files/upload-intents`（`purpose=runner-screenshot`，固定文件名 `ai-ui-screenshot.png`，PNG，≤300KB 压缩后；`Authorization: Bearer <uploadCredential>` 或 `X-Upload-Credential`）；
   2. 对返回的 `uploadUrl` 发起无鉴权 PUT（presigned 已含签名）；
-  3. `POST /api/files/{id}/complete`；
+  3. `POST /api/files/{id}/complete`（同一上传凭据）；
   4. 取 `id` 作为 `screenshotRef`。
+- 上传凭据仅授权当前批次绑定 `taskId` / `executionId` / `jobId` / `sessionId` 下的 `runner-screenshot` 上传意向、确认与取消，不授予其他用途或其他文件 / 业务接口权限；文件资源 `uploader_id` 记任务提交人（批次执行身份 = 提交人），凭据与任务令牌均不入库、不落日志、不进入轨迹。
 - 任一步失败不生成、不猜测、不复用 `screenshotRef`；验证观察缺少截图按证据不足处理。
 - 截图保留期与业务清理仍由 AI UI 执行模块管理（verdict 30 天 / 其他动作 7 天），不属于通用 ready 孤儿自动清理范围。
 
@@ -449,8 +450,9 @@ pending ──(单文件确认通过)──────────────�
 ### 5.1 鉴权口径
 
 - 上传意向、分片签名、确认、取消、预览 / 下载换签：`/api/**` 默认登录鉴权（SecurityConfig，未进 permit-all）；
+- **Runner 上传凭据例外**：`POST /api/files/upload-intents`（仅 `purpose=runner-screenshot`）、`POST /api/files/{fileId}/complete`、`POST /api/files/{fileId}/abort` 同时接受 Runner 短时上传凭据鉴权——验签 `aud=robotest-file-upload`、`typ=robotest-runner-upload+jwt`、用途 `runner-screenshot`，核对绑定批次与会话与文件归属；`uploader_id` 记任务提交人，文件归属校验以任务提交人身份进行（4.12）；上传凭据不授予其他文件接口或业务接口权限；
 - 列表 / 删除：`file:view` / `file:delete` 权限点（§2.3）；
-- 上传者本人校验：分片签名、确认、取消只允许 `file_resource.uploader_id = 当前用户`，否则按 `FILE_NOT_FOUND` 处理，避免探测；
+- 上传者本人校验：分片签名、确认、取消只允许 `file_resource.uploader_id = 当前用户`（Runner 截图按批次提交人身份），否则按 `FILE_NOT_FOUND` 处理，避免探测；
 - **泛化资源无宿主归属可校验**（登记明确不挂上下文），安全边界为：登录态 + 128 位不可猜测 UUID + presigned 短时效 + 管理页权限点；
   使用方（需求详情、缺陷详情、AI 任务）在已通过**宿主实体权限**的页面内才发起换签 / 下载，宿主权限由各业务模块自己的接口把关。
 
@@ -642,3 +644,4 @@ docker compose up -d --build
 | V1.0 | 2026-10-10 | 正文贴图接入口径更新：编辑器定标 Vditor 所见即所得，上传经其 `upload` 配置接入，渲染换签外补读取归一化（presigned 地址不入库） | AI |
 | V1.0 | 2026-10-18 | 迁移基线口径收敛：§2.4 移除 `db/migration/V20261004180000__file_management.sql` 引用，改为 schema.sql 唯一事实源 + 存量库人工增量 SQL | AI |
 | V1.0 | 2026-12-08 | 服务端中转改 presigned 直连：上传退化为「上传意向 + 确认」、预览/下载统一换签并删除代理接口；`file_resource` 增加 `status`（pending/uploading/ready/failed）、声明大小与分片字段；大文件走 S3 Multipart；新增 pending 超时与无行对象孤儿清理闭环；缺陷附件、需求导入、Markdown 正文贴图、Runner 截图全部改为直传 + 稳定内容引用（§2–§9） | AI |
+| V1.0 | 2026-12-22 | Runner 截图接入改为会话内下发的批次级短时上传凭据（`aud=robotest-file-upload`、仅限 `runner-screenshot`），文件归 `uploader_id` 任务提交人；文件接口对上传意向、确认、取消接受上传凭据鉴权，不授予其他用途或业务接口权限（§4.12、§5.1） | AI |
