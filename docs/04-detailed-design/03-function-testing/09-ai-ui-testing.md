@@ -29,7 +29,6 @@
 | 预算序号 `budgetSeq` | 服务端为每次动作下发分配的序号，与 Runner 回传对账 |
 | 发起范围 `scope` | 提交批次的用例选择模式：`all`（冻结计划关联全部用例、不附 `caseIds`）/ `selected`（仅提交 `caseIds` 指定用例，非空且属于本计划） |
 | 快照版本 `snapshotRevision` | 由服务端按计划用例结构与模块锚点的规范序列计算的内容版本；precheck 返回、提交同事务重算并原子比较；执行结果变化不改变该版本，计算口径见 3.7 |
-| `actionOutcomeUnknown` | 由最近一次已终止批次的 `abort_meta.unknownCaseIds` 派生的用例标记，表示动作已派发但结果未知；不单独持久化布尔列，发起弹窗手选即视为已核实 |
 | 编排任务 `ai_runner_job` | 一次批次对应的一次性执行器编排资源记录，记录编排器类型、资源引用、状态、会话租约与销毁时间 |
 | 编排器 `RunnerOrchestrator` | 服务端创建与销毁一次性执行器的统一抽象，提供 Docker 与 Kubernetes 两种实现 |
 
@@ -238,10 +237,10 @@ COMMENT ON COLUMN ui_screenshot_cleanup.next_retry_at IS '指数退避下次重�
 | ft_plan_execution_record | 结果枚举扩展 | `result` 既有 `VARCHAR(20)`，直接接受 `skipped`，**无 DDL**；仅更新列注释为「pass/fail/block/untested/skipped」 |
 | ft_plan_node_snapshot | 最后结果扩展 | `last_result` 同为 `VARCHAR(20)`，接受 `skipped`，无 DDL；列注释同步 |
 | ft_plan | 执行环境绑定 | `environment_id uuid` 存 `ft_environment.id`（无物理外键）；`CREATE INDEX idx_ft_plan_environment_id ON ft_plan (environment_id);`（C9）。绑定后展示关联环境名，关联不上（环境已删）展示「已删除环境」；未绑定展示未绑定。 |
-| ai_task | 过程补充记录落点 | `ALTER TABLE ai_task ADD COLUMN abort_meta jsonb NULL;`——失败 / 取消时写中断阶段、已处理条目、已写记录清单、token 与成本、中断原因，以及 `unknownCaseIds: [{snapshotNodeId, caseSort, phase, budgetSeq}]`（已派发但无结果的用例）；`unknownCaseIds` 是 `actionOutcomeUnknown` 的唯一派生来源；任务详情接口透出，避免复用 `result_meta` 污染批次汇总 |
-| ai_task | 同计划唯一运行中批次 | `CREATE UNIQUE INDEX uk_ai_task_ui_running_plan ON ai_task (project_id, (input->>'planId')) WHERE type = 'ui_execution' AND status = 'running' AND is_deleted = FALSE;`——并发提交由数据库兜底；批次进入 `closed` / `aborted` 后自动释放 |
+| ai_task | 过程补充记录落点 | `ALTER TABLE ai_task ADD COLUMN abort_meta jsonb NULL;`——失败 / 取消时写中断阶段、已处理条目、已写记录清单、token 与成本、中断原因，以及 `unknownCaseIds: [{snapshotNodeId, caseSort, phase, budgetSeq}]`（已派发但无结果的用例）；`unknownCaseIds` 仅作过程留痕，不参与发起用例过滤或默认勾选；任务详情接口透出，避免复用 `result_meta` 污染批次汇总 |
+| ai_task | 同计划并发批次 | 不设「同计划唯一运行中批次」索引，同一计划允许同时存在多个运行中批次；每次发起创建独立任务行、执行行与编排任务，批次之间独立执行与取消 |
 
-> `ft_plan` 改造为**只增列不重写**：保留历史列 `environment varchar(200)`，仅新增 `environment_id` 与索引，存量数据零改写、回滚只删新列与新索引即可完整保留旧值。唯一索引 `uk_ai_task_ui_running_plan` 表达式依赖 `input->>'planId'`，要求发起时 `planId` 必填（3.8 已校验）；该索引仅作用于 `type='ui_execution'` 的批次，不影响其他任务类型。
+> `ft_plan` 改造为**只增列不重写**：保留历史列 `environment varchar(200)`，仅新增 `environment_id` 与索引，存量数据零改写、回滚只删新列与新索引即可完整保留旧值。同计划允许并发批次，不建立运行中批次唯一索引，也不影响其他任务类型。
 
 ### 2.3 执行端编排任务表（ai_runner_job）
 
@@ -392,23 +391,21 @@ COMMENT ON COLUMN ai_runner_job.destroyed_at IS '资源确认销毁时间；为�
   "boundEnvironmentId": "…",
   "boundEnvironmentName": "staging",
   "totalAssociated": 12,
-  "candidateCount": 5,
-  "cases": [{ "id": "…", "title": "销售订单新建-正常流程", "priority": "P1", "documentId": "…", "lastResult": "block", "actionOutcomeUnknown": false }],
+  "cases": [{ "id": "…", "title": "销售订单新建-正常流程", "priority": "P1", "documentId": "…", "lastResult": "block" }],
   "params": {
     "stepActionLimit": 50,
     "stepActionLimitMax": 200
   },
-  "runner": { "available": true, "busy": false, "orchestrator": "docker", "running": 1, "maxConcurrent": 4 },
-  "progress": { "runningTaskId": null }
+  "runner": { "available": true, "busy": false, "orchestrator": "docker", "running": 1, "maxConcurrent": 4 }
 }
 ```
 
-- **校验顺序**：项目成员校验先于资源读取；随后检查总开关、计划状态（`new` / `in_progress` / `completed` 允许发起；已关闭 / 已阻塞返回 `plan_not_allowed`）、同计划重复批次、执行端编排可用性与并发容量、至少一个有效环境、存在可用模型（不要求图像输入能力）、计划是否有用例。预检只提示，提交以 3.8 为准。编排器未配置或不可达为 `no_runner`，编排器可用但并发已满为 `runner_busy`；模型不可用时沿用总册入口禁用提示，UI 执行不再产生 `image_capability_required`，模型选择不按 `imageInput` 限制。
+- **校验顺序**：项目成员校验先于资源读取；随后检查总开关、计划状态（`new` / `in_progress` / `completed` 允许发起；已关闭 / 已阻塞返回 `plan_not_allowed`）、执行端编排可用性与并发容量、至少一个有效环境、存在可用模型（不要求图像输入能力）、计划是否有用例。预检只提示，提交以 3.8 为准。编排器未配置或不可达为 `no_runner`，编排器可用但并发已满为 `runner_busy`；模型不可用时沿用总册入口禁用提示，UI 执行不再产生 `image_capability_required`，模型选择不按 `imageInput` 限制。`cases` 返回计划全部关联用例，不按 `lastResult` 或其他执行状态过滤、排序或预勾选；同计划已有进行中批次不构成阻断。
 - **预算参数**：`params` 只返回步级动作上限（`stepActionLimit` / `stepActionLimitMax`）；批次不设动作总数、token、成本与时长上限，预检不再下发批次上限与计算公式。
 - **执行端编排容量提示**：`runner` 快照表示服务端编排器的可用性与并发容量——`orchestrator` 为当前生效实现（`docker` / `kubernetes`），`running` 为非终态 `ai_runner_job` 数量，`maxConcurrent` 为配置的并发上限；`available=true` 表示编排器可用且 `running < maxConcurrent`，`busy=true` 表示编排器可用但并发已满，两者皆 false 表示编排器未配置或不可达。预检不做环境 / 账号过滤；提交事务内按 4.1 再次校验并写入编排任务。
-- **阻断分级**：`blockType=hard` 表示弹窗内不可纠正（`plan_not_allowed`、`duplicate_running`、`no_plan_cases`）；`blockType=correctable` 表示弹窗保留、按 `correctableActions` 修正后重检（`no_runner`、`runner_busy`、`environment_required`）。前端不渲染独立阻断提示条，`hard` 只禁用表单与 [开始执行] 并给跳转 / 关闭动作，`correctable` 只在执行环境行或执行端提示行就地显示原因。`no_plan_cases` 指计划无关联用例；默认重发候选为零只影响「自定义」下的预勾选，不产生阻断。UI 执行不再产生 `image_capability_required` 阻断，模型选择不按 `imageInput` 限制或引导改选。`plan_not_allowed` 仅由计划已关闭 / 已阻塞产生，已完成计划允许再次发起（发起即回退为 `in_progress`，见 3.8）。
+- **阻断分级**：`blockType=hard` 表示弹窗内不可纠正（`plan_not_allowed`、`no_plan_cases`）；`blockType=correctable` 表示弹窗保留、按 `correctableActions` 修正后重检（`no_runner`、`runner_busy`、`environment_required`）。前端不渲染独立阻断提示条，`hard` 只禁用表单与 [开始执行] 并给跳转 / 关闭动作，`correctable` 只在执行环境行或执行端提示行就地显示原因。`no_plan_cases` 指计划无关联用例。UI 执行不再产生 `image_capability_required` 阻断，模型选择不按 `imageInput` 限制或引导改选。`plan_not_allowed` 仅由计划已关闭 / 已阻塞产生，已完成计划允许再次发起（发起即回退为 `in_progress`，见 3.8）。
 - **快照版本计算**：服务端按 `plan_id` 读取 `is_deleted=false` 的用例结构节点（`is_associated=true` 且 `type ∈ {case, precondition, step, expected}`）与模块锚点节点（`ft_plan_module_snapshot` 中 `type ∈ {document, directory}` 且被上述用例引用或其祖先），对 `{id, type, title, parentId, sortOrder, documentSnapshotId, priority, isAssociated}` 与 `{id, planId, originalModuleId, parentId, name, type, sortOrder}` 分别按 `sortOrder, id` 排序后做规范化 JSON（固定键序、无空白差异），取 SHA-256 十六进制串作为 `snapshotRevision`。结果字段 `last_result / last_executor_id / last_executed_at` 不参与计算；环境选择变化不改变该版本。提交与所有改写快照结构的入口（同步、调整用例、重规划、追加执行记录、计划状态迁移、排序采纳）共用按计划维度的 Redis 分布式锁（Key `robotest:plan-snapshot:lock:{planId}`，值取 `UUID` 持有者标识，租期 60s，获取等待上限 10s、每 50ms 重试；同事务内可重入，事务提交或回滚后按持有者校验释放，进程崩溃由租期兜底），锁内重算并比较，不一致即 1000011048，抢锁超时即 1000011054；`ai_task.input` 保存本次版本与冻结结构，供回放核对。Redis 不可用时该路径失败关闭（拒绝写入），不降级为无锁并发生成快照版本。
-- **说明**：`snapshotRevision` 仅校验计划中的用例结构与模块锚点，不因结果变化或改选环境而失效；实际选择的环境在提交时单独校验并冻结。无有效绑定时默认选项目默认环境；历史环境文本只读，不参与匹配。`candidateCount` 表示默认重发候选数，只影响「自定义」下的预勾选，不产生阻断、不限制后续手动选择。`cases[].lastResult` 为 `untested` 或 `block` 且 `actionOutcomeUnknown=false` 才默认勾选；`actionOutcomeUnknown` 从本计划最近一次 `aborted` 任务的 `abort_meta.unknownCaseIds` 派生，手选提交即视为已核实，下一次批次终态后由新批次结果取代。`models[].imageInput` 由 AI 底座模型配置 `capabilities` 是否含 `vision` 映射（AI 底座 2.3、4.2），保留为兼容字段；UI 执行不据此限制选项、不产生阻断，也不影响模型调用（判定为纯文本）。
+- **说明**：`snapshotRevision` 仅校验计划中的用例结构与模块锚点，不因结果变化或改选环境而失效；实际选择的环境在提交时单独校验并冻结。无有效绑定时默认选项目默认环境；历史环境文本只读，不参与匹配。`cases` 返回计划全部关联用例，不按用例执行结果（含 `untested` / `pass` / `fail` / `block` / `skipped`）或动作结果未知状态过滤、预勾选或限制可选性；用例选择默认 `scope=all`，`scope=selected` 时由用户自由勾选任意子集。`models[].imageInput` 由 AI 底座模型配置 `capabilities` 是否含 `vision` 映射（AI 底座 2.3、4.2），保留为兼容字段；UI 执行不据此限制选项、不产生阻断，也不影响模型调用（判定为纯文本）。
 
 ### 3.8 发起批次（提交任务）
 
@@ -435,10 +432,10 @@ COMMENT ON COLUMN ai_runner_job.destroyed_at IS '资源确认销毁时间；为�
 - **input 校验**（按 `ui_execution` 分发，AI 底座 3.6.2）：`planId` 必填且属于当前项目（1000011010），计划状态须为 `new` / `in_progress` / `completed`（已关闭 / 已阻塞 → 1000011035）；`scope` 必填，`all` 不得附 `caseIds`（范围无效或参数混用 → 1000011049），`selected` 必须附非空 `caseIds`，逐条属于当前计划（空选或计划无用例 → 1000011050；越界用例 → 1000011036）。`snapshotRevision` 缺失或事务内比较不一致 → 1000011048。`environmentId` 必须属于当前项目且至少配置一个入口（1000011037）。解析指定模型或系统默认模型后，只校验可用性（1000011044），不校验图像输入能力；1000011051 保留为存量兼容码但不再由 UI 执行触发。实际模型写入 `model_id`。步级动作数 1–200、默认 50，越界或非数字 → 1000011038（沿用非法预算码）；批次不设动作总数、token、成本与时长上限，请求中出现的旧批次字段忽略。
 - **编排可用性校验**：提交时按 4.1 校验当前配置的编排器可用且非终态 `ai_runner_job` 数量小于 `maxConcurrent`——编排器未配置 / 不可达按 1000011042，编排器可用但并发已满按 1000011045；不做环境 / 账号 / 信任域 / 准入过滤。写操作风险由目标账号权限承担；`evaluate` 随环境开关关闭。
 - **预算签发**：`ui_execution` 不声明批次预算维度，`BudgetGuard` 签发的预算快照为空，通用预算的步数 / token / 成本闸门对该类型不生效；批次只受步级动作上限约束（4.6）。步级动作上限随 `ai_task.input` 冻结。
-- **创建与编排任务同事务**：任务行、执行行与编排任务记录 `ai_runner_job`（`status='pending'`、`orchestrator` 取当前生效实现）在**同一数据库事务**内创建；同一事务内还复核计划状态（`new` / `in_progress` / `completed`，已关闭 / 已阻塞 → 1000011035），计划为 `new` 或 `completed` 时部分更新为 `in_progress` 并记录项目活动 `PLAN_STARTED`，使 AI 执行发起即反映为执行中；任一步失败（校验不通过、唯一索引冲突、编排器不可用或并发已满）整笔回滚——不留任务行、不留编排任务、不改变计划状态。仅 `type='ui_execution'` 走此路径，不影响其他任务类型。
-- **重复发起**：提交时服务端按 `planId` 查同计划进行中批次，存在则直接拒绝（1000011043），不创建任务；数据库部分唯一索引 `uk_ai_task_ui_running_plan` 兜底并发提交（仅 `ui_execution`）。precheck 的 `progress.runningTaskId` 仅作前端提前呈现。
+- **创建与编排任务同事务**：任务行、执行行与编排任务记录 `ai_runner_job`（`status='pending'`、`orchestrator` 取当前生效实现）在**同一数据库事务**内创建；同一事务内还复核计划状态（`new` / `in_progress` / `completed`，已关闭 / 已阻塞 → 1000011035），计划为 `new` 或 `completed` 时部分更新为 `in_progress` 并记录项目活动 `PLAN_STARTED`，使 AI 执行发起即反映为执行中；任一步失败（校验不通过、编排器不可用或并发已满）整笔回滚——不留任务行、不留编排任务、不改变计划状态。仅 `type='ui_execution'` 走此路径，不影响其他任务类型。
+- **同计划并发批次**：允许对正在执行的测试计划重复下发任务，同一计划可同时存在多个进行中批次；提交不按 `planId` 拒绝已有进行中批次，也不设运行中批次唯一索引。每次发起创建独立任务、执行行与编排任务，批次各自独立执行、取消、失败终止与销毁资源，互不影响；任务列表 / AI 任务中心分别呈现各批次，计划详情批次条按交互分册规则展示最新未终态批次。precheck 不再返回重复批次阻断或 `runningTaskId`。
 - **提交后编排与握手**：事务提交、任务创建后异步触发编排——服务端为批次签发一次性任务令牌，调用 `RunnerOrchestrator.provision` 创建容器 / Job 并写入 `resource_ref`，等待 Runner 连接 `/ws/runner` 完成握手并回 `session.ready`；从请求编排到 ready **有界等待**（默认 ≤60s）。拉起失败、未收到 ready（超时 / 拒收 / 断连）即终止批次（任务 `aborted`，`abort_meta.reason=orchestration_failed` 或 `handshake_failed`），编排任务置 `failed` 并销毁已创建资源，V1 不自动重派。收到 ready 后方进入 4.2 主循环。
-- **停批后重发**：不单独设接口，仍走本接口（`scope=selected`）；默认由前端按 `precheck.cases[].lastResult` 与 `actionOutcomeUnknown` 预勾选「未执行 + 阻塞」用例，`pass` / `fail` 与结果未知的用例默认不勾选（用户核实后手选），服务端只校验 `caseIds` 属于本计划，不做"已通过不重跑"的强制拦截。已完成计划再次发起沿用同一入口与默认勾选口径（默认仅「未执行 + 阻塞」，已执行用例在「自定义」中手动勾选即可重跑），发起事务内把计划回退为 `in_progress`（见 3.8 创建与编排任务同事务）。每次重发生成独立任务与执行记录，历史判定与轨迹保留，计划统计按用例最新判定聚合。
+- **停批后重发与已完成计划再发起**：不单独设接口，仍走本接口；不按测试用例的执行状态过滤范围或预勾选——每次发起（含停批后重发、已完成计划再发起）默认 `scope=all`，`scope=selected` 时展示并允许勾选计划全部关联用例，不按 `lastResult` 或动作结果未知状态过滤、排除或限制，服务端只校验 `caseIds` 非空且属于本计划，不做"已通过不重跑"等强制拦截。发起事务内把已完成计划回退为 `in_progress`（见 3.8 创建与编排任务同事务）。每次重发生成独立任务与执行记录，历史判定与轨迹保留，计划统计按用例最新判定聚合。
 - **处理**：发起即冻结当前计划用例快照——服务端从 `ft_plan_node_snapshot` 按 `case / precondition / step / expected` 节点提取**结构化用例数据**（节点 ID、type、title、parent_id、sort_order，不经既有 120 字符截断），模块锚点由用例快照的 `document_snapshot_id` 定位文档模块后沿 `ft_plan_module_snapshot.parent_id` 上溯得到树路径，环境内容取环境快照、步级上限与模型入参，连同校验通过的 `snapshotRevision` 一并写入 `ai_task.input`；正文在每次模型调用前由处理器按冻结结构拼装为 markdown（见 4.2）、不预先落库（未同步的脑图修改不进本次执行）。`type=ui_execution`；执行行 `promptScene` 按 AI Task 现有规则记 `ui_execution`，两个模型场景 `ui_execution_decision` / `ui_execution_verdict` 由处理器调用 `AiModelClient` 时直接传入并用于用量归因。任务创建即启动执行（`status=running`，执行实例 `running`，编排任务 `pending`），提交即返回。
 - **响应**：AI 底座 3.6.2 同构（`taskId` / `executionId` / `status` / ...）。
 - **进度 / 终止**：复用现有 REST——任务详情 `GET /api/ai/tasks/{taskId}`（2s 轮询取终态）、执行轨迹 `GET /api/ai/tasks/{taskId}/executions/{executionId}/events?afterSeq=`（游标轮询取进度）与终止 `POST /api/ai/tasks/{taskId}/executions/{executionId}/abort`（AI 底座 3.6.3/3.6.4）；不新增 SSE / WS 端点、不改 DTO 与契约，UI 执行不消费轨迹的 WebSocket 推送；进度经 `status_change` 事件承载，`detail.kind=ui_progress`，含用例序号 / 标题（`caseSort` / `caseTitle`）、步骤 x/y、动作数、四值计数与 `status`，`summary` 为「用例 N · 用例标题 · 步骤 x/y · 已 a 动作」（概设 4.1）；分母取自冻结快照；轮询失败保留上次值并自动续拉，轮询周期 2 秒，端到端延迟另计；无步骤用例的拆解结果写入 `status_change` 事件 `detail.kind=ui_decompose`，不新增事件类型、不回写用例；终止按 4.2 有界等待回执并退出循环，已写入判定不回滚。
@@ -503,7 +500,7 @@ COMMENT ON COLUMN ai_runner_job.destroyed_at IS '资源确认销毁时间；为�
 | 1000011040 | 环境不存在 | 3.2/3.4/3.5 |
 | 1000011041 | 历史保留：入口/账号收敛为单条后不再产生 | — |
 | 1000011042 | 编排服务不可用（执行端编排器未配置或不可达） | 3.7 / 3.8 / 4.1 |
-| 1000011043 | 同计划已有进行中批次，禁止重复发起 | 3.7、3.8 |
+| 1000011043 | 历史保留：同计划重复发起已放开（同计划允许并发批次），不再由 UI 执行触发 | — |
 | 1000011044 | 所选模型不可用 | 3.8 |
 | 1000011045 | 执行端并发已满，请稍后重试 | 3.7 / 3.8 / 4.1 |
 | 1000011046 | 历史保留：入口/账号收敛为单条后不再产生 | — |
@@ -535,7 +532,7 @@ COMMENT ON COLUMN ai_runner_job.destroyed_at IS '资源确认销毁时间；为�
 - `action.result`：成功 → `ui_action_log` 落 `action`；失败 → 落 `action_failed` + 原因码，交步进决策循环决定重试/换路/止损；通用轨迹仅记进度 / 状态摘要事件。**仅接受终态前（`running`）的业务写回**；批次进入 `closed` / `aborted` 后迟到的 `action.result` / `initial_actions.result` / `observe.result` 一律拒收、不落库。
 - **心跳与租约**：会话心跳刷新 `ai_runner_job.last_heartbeat_at` 并续租 `lease_expires_at`；60s 无心跳或租约到期 → 终止批次（`aborted`，`abort_meta.reason=heartbeat_lost`）、编排任务置 `failed` 并销毁资源（与 4.2 落存口径同源）；V1 不自动重排，用户重新发起。
 - **租约时间判定**：`lease_expires_at` / `last_heartbeat_at` 的有效性统一在 SQL 内判定（如 `lease_expires_at > localtimestamp` 的条件更新），**不得**把读回值与 JVM `LocalDateTime.now()` 直接比较——框架 `UTCLocalDateTimeHandler` 读回的 `LocalDateTime` 为 UTC 墙钟值（本地墙钟 -8h，北京时间环境），据此比较会把刚建立的租约判为过期。
-- **取消与未知口径**：用户终止后**停止新动作派发**、有界等待在途动作（≤动作超时 + 宽限）；已派发但无结果的用例标 `unknown`（`precheck` 以 `actionOutcomeUnknown=true` 呈现），**不自动重试未知**；终态编排任务拒收迟到业务写回（见上），下发 `session.end(reason=cancelled)` 后销毁资源，用户核实后可在重发时手选这些用例（3.7、3.8）。
+- **取消与未知口径**：用户终止后**停止新动作派发**、有界等待在途动作（≤动作超时 + 宽限）；已派发但无结果的用例记入 `abort_meta.unknownCaseIds`（仅作过程留痕），**不自动重试未知**；终态编排任务拒收迟到业务写回（见上），下发 `session.end(reason=cancelled)` 后销毁资源；后续重新发起不按动作结果未知或其他状态过滤用例（3.7、3.8）。
 - **日志**：覆写基类 `handleTextMessage` 的 INFO 打印，帧内容（凭据、页面观察、JS 源码）一律不落日志，仅记录 `type` / `jobId` / `sessionId` / `budgetSeq` 等元数据；任务令牌、上传凭据、密码明文不入日志、任务、轨迹与错误摘要。
 - **脚本护栏边界**：全信任执行环境假设不变，执行器运行于受服务端管控的隔离容器 / Pod、目标系统为测试副本；`readOnly` 开关仍强制关闭 `evaluate`（Runner 详设 3.1、4.1、4.7）。
 
@@ -554,7 +551,7 @@ COMMENT ON COLUMN ai_runner_job.destroyed_at IS '资源确认销毁时间；为�
 - **主动阻塞决策**：模型输出 `{"block":true,"reason":"..."}` 时写一条 `ai_decision` 轨迹事件（`summary` 含模型给出的原因，`reason` 截断至 200 字符），并以 `model_blocked` 判该用例 `block`；不消耗动作预算、不写 `ui_action_log` 动作行。模型在确认前置条件（如需构造接口失败、重置浏览器存储或数据）无法用白名单原语完成时使用该出口，而非反复试动作或改用执行 JS。
 - **终止**：`POST /api/ai/tasks/{taskId}/executions/{executionId}/abort` 请求中止 → 停止新动作派发、有界等待在途动作结果 → 在回执到达或等待窗口到期时退出主循环 → 下发 `session.end(reason=cancelled)` → 编排任务置 `cancelled` 并销毁执行端资源 → 任务置 `aborted`，已写判定与轨迹保留；已派发无结果的用例标 `unknown`，终态拒收迟到回执，不自动重试未知（4.1）。
 - **批次规模**：批次不设动作总数、token、成本与时长上限，也不因连续阻塞自动停批；规模由用例范围与每步动作上限决定，仅由手动取消、执行端异常 / 失活与编排失败终止。
-- **失败 / 终止落存**（仅 UI 执行批次口径）：任务失败、用户取消、执行端失活 / 异常或编排失败时由执行中转入已终止（`aborted`），在 `ai_task.abort_meta` 写过程补充记录——中断阶段、已处理用例、已写记录清单、token 与成本消耗、中断原因——可在任务详情回看；执行端资源在终态由编排器销毁（4.1）。已写入的执行记录、轨迹与快照状态不回滚、不清理。本能力不产生提案，过程补充记录只含轨迹与判定明细，不建立正式业务数据写入。执行判定直接写入执行记录，不属 AI 生成物 / 提案，不适用待采纳。V1 不做批次完成 / 停批通知，状态在页面可见；断线不续跑，用户重新发起时默认仅重跑未执行与阻塞用例（3.8）。
+- **失败 / 终止落存**（仅 UI 执行批次口径）：任务失败、用户取消、执行端失活 / 异常或编排失败时由执行中转入已终止（`aborted`），在 `ai_task.abort_meta` 写过程补充记录——中断阶段、已处理用例、已写记录清单、token 与成本消耗、中断原因——可在任务详情回看；执行端资源在终态由编排器销毁（4.1）。已写入的执行记录、轨迹与快照状态不回滚、不清理。本能力不产生提案，过程补充记录只含轨迹与判定明细，不建立正式业务数据写入。执行判定直接写入执行记录，不属 AI 生成物 / 提案，不适用待采纳。V1 不做批次完成 / 停批通知，状态在页面可见；断线不续跑，用户重新发起不按用例状态过滤，默认 `scope=all`（3.8）。
 
 ### 4.3 判定与改判
 
@@ -563,8 +560,8 @@ COMMENT ON COLUMN ai_runner_job.destroyed_at IS '资源确认销毁时间；为�
 - **反证优先**：出现与预期相反的确定证据（错误提示、错误数据、异常状态）即判 `fail`（反证成立），即使其余预期有通过证据，不以「多数预期通过」抵消反证。
 - **证据校验**：服务端校验判定引用的观察序号与文件资源 UUID 对应文件存在、属于本用例且来自本次验证阶段；校验失败不落库，转 `block` 并在 `note` 写明「证据校验失败」。
 - 判定结果直接写入执行记录，不属 AI 生成物 / 提案，不适用待采纳；失败 / 终止时已写判定保留不回滚（见 4.2）。
-- **阻塞用例同样落记录**：用例在执行中出现 `missing_expectation` / `step_action_limit` / `invalid_action_params` / `evaluate_forbidden` / `model_blocked` / `decision_parse_failed` / 凭据或拆解类阻塞时，经同一追加入口写一条 `result=block`、`source='ai'` 的执行记录，`note` 固定为 `[AI判定] block；原因：<原因码>`（模型给出原因时附 `· <原因>`），不引用观察证据；这样进度统计、重发默认范围（未执行 + 阻塞）与人工改判口径一致。同一用例在同一执行内按 `snapshot_node_id` + `execution_id` 去重，不追加第二条。
-- 人工改判走既有 `POST /api/project/plans/:id/records`，新增一条 `source='manual'` 记录，不覆盖原 AI 判定与证据；事务内同步把快照 `last_result` 派生为最新有效记录的 `result`，进度与通过率自动重算。较新的人工记录按 4.2 时序规则阻止进行中的 AI 回写，用户核实后可在重发时手选该用例。
+- **阻塞用例同样落记录**：用例在执行中出现 `missing_expectation` / `step_action_limit` / `invalid_action_params` / `evaluate_forbidden` / `model_blocked` / `decision_parse_failed` / 凭据或拆解类阻塞时，经同一追加入口写一条 `result=block`、`source='ai'` 的执行记录，`note` 固定为 `[AI判定] block；原因：<原因码>`（模型给出原因时附 `· <原因>`），不引用观察证据；与进度统计及人工改判口径一致。同一用例在同一执行内按 `snapshot_node_id` + `execution_id` 去重，不追加第二条。
+- 人工改判走既有 `POST /api/project/plans/:id/records`，新增一条 `source='manual'` 记录，不覆盖原 AI 判定与证据；事务内同步把快照 `last_result` 派生为最新有效记录的 `result`，进度与通过率自动重算。较新的人工记录按 4.2 时序规则阻止进行中的 AI 回写；后续重新发起可按计划全部关联用例自由选择（默认 `scope=all`），不按执行状态过滤。
 - 节点状态图标五态与 skipped 统计分支在进度聚合查询中实现（`last_result='skipped'` → 已执行计数 +1、passed 不加）。
 
 ### 4.4 预置动作结构与校验（两级共用）
@@ -690,9 +687,9 @@ COMMENT ON COLUMN ai_runner_job.destroyed_at IS '资源确认销毁时间；为�
 └──────────────────────────────────────────┘
 ```
 
-- 用例范围按 3.8 提交，树形勾选按文档分组。停批后重发时按 3.7 初始化勾选；默认候选为零不阻断发起，用户在「自定义」中手选后启用。结果未知须先核实目标状态再手选。提交携带 `precheck.snapshotRevision`；收到 1000011048 时重新预检并要求用户确认范围。
+- 用例范围按 3.8 提交，树形勾选按文档分组并展示计划全部关联用例；每次打开（含停批后重发、已完成计划再发起）默认 `scope=all`，切到「自定义」时默认不勾选且不对任何执行状态的用例过滤或禁用，由用户自由勾选任意子集。提交携带 `precheck.snapshotRevision`；收到 1000011048 时重新预检并要求用户确认范围。
 - 执行端提示：默认一行灰字「提交后由服务端按需启动一次性执行器」；`available=false`（`no_runner`）时该行改为红色「执行端编排服务不可用，请稍后重试或联系管理员」，`busy=true`（`runner_busy`）时改为「执行端并发已满，请稍后重试」，两种情况 [开始执行] 禁用，重新打开弹窗即重新预检。
-- 提交成功 → 关弹窗 → 页头出现进行中批次条（进度通道，见 5.4）；弹窗不渲染独立阻断提示条，`blockType` 只决定表单可用性：`hard` 时禁用表单与 [开始执行]（`plan_not_allowed`（已关闭 / 已阻塞）→ 入口不出现，`duplicate_running` → 用户从页头批次条进入进行中批次，`no_plan_cases` → 用户关闭弹窗后先同步用例）；`correctable` 时保留表单并按 `correctableActions` 提示需引导的控件（`environment_required` 在执行环境行提示先创建环境，`no_runner` / `runner_busy` 在执行端提示行显示原因），[开始执行] 由 `runnable` 决定。绕开预检提交由服务端以 1000011043 / 1000011050 等拒绝；模型不可用时按 1000011044 处理，不再因图像能力阻断。
+- 提交成功 → 关弹窗 → 页头出现进行中批次条（进度通道，见 5.4）；弹窗不渲染独立阻断提示条，`blockType` 只决定表单可用性：`hard` 时禁用表单与 [开始执行]（`plan_not_allowed`（已关闭 / 已阻塞）→ 入口不出现，`no_plan_cases` → 用户关闭弹窗后先同步用例）；`correctable` 时保留表单并按 `correctableActions` 提示需引导的控件（`environment_required` 在执行环境行提示先创建环境，`no_runner` / `runner_busy` 在执行端提示行显示原因），[开始执行] 由 `runnable` 决定。绕开预检提交由服务端以 1000011050 等拒绝；模型不可用时按 1000011044 处理，不再因图像能力阻断。
 - 模型不可用（1000011044）时 Toast 提示并保留弹窗，刷新模型列表。
 - 加载失败/提交失败消息提示；加载失败只在弹窗内给 [重试]，不设 [关闭]。
 
@@ -704,7 +701,7 @@ COMMENT ON COLUMN ai_runner_job.destroyed_at IS '资源确认销毁时间；为�
   - **通用轨迹**（卡头左侧标题 + 条数，右侧 [展开轨迹 ▾ / 收起轨迹 ▴]，默认收起）：`ai_decision` 事件展开为「请求摘要 / 模型响应」两段；缺少 `rawRequest` / `rawResponse` 的历史事件改为展示「决策明细」（动作 + 参数），不再落「暂无原始数据」空态。
   - **批次汇总**：pass/fail/block/skipped 四色计数（取自任务 `result_meta`，`untested` 单列）。
   - **改判**：跳转计划详情既有执行记录入口（无新代码）。
-- **状态分支**：轨迹 loading/空态（未产生轨迹）/加载失败消息；失败 / 终止时展示过程补充记录（`abort_meta`：中断阶段、已处理用例、已写记录清单、token 与成本消耗、原因），已写判定与轨迹保留；本能力不产生提案，不展示提案区；执行器异常或连接中断导致批次终止时提示「执行端异常中断，批次已终止，可重新发起（默认仅重跑未执行与阻塞用例）」。
+- **状态分支**：轨迹 loading/空态（未产生轨迹）/加载失败消息；失败 / 终止时展示过程补充记录（`abort_meta`：中断阶段、已处理用例、已写记录清单、token 与成本消耗、原因），已写判定与轨迹保留；本能力不产生提案，不展示提案区；执行器异常或连接中断导致批次终止时提示「执行端异常中断，批次已终止，可重新发起」。
 - **通知**：V1 不做批次完成 / 停批通知（既有完成通知规则以本批次为唯一例外），状态在页面可见。
 
 ### 5.5 计划详情页与列表改造
@@ -726,7 +723,7 @@ COMMENT ON COLUMN ai_runner_job.destroyed_at IS '资源确认销毁时间；为�
 
 1. 新增 `ft_environment`、`ft_preset_actions`、`ui_action_log`、`ui_screenshot_cleanup`、`ui_verdict_review`、`ai_runner_job`（2.1、2.3，含索引）；移除旧 `ai_runner_instance` 实例表（开发库迁移清理，无业务数据）;
 2. `ft_plan_execution_record` 加 `source` 列（2.2）；
-3. `ai_task` 加 `abort_meta` 列与同计划运行中批次部分唯一索引 `uk_ai_task_ui_running_plan`（2.2）；
+3. `ai_task` 加 `abort_meta` 列（2.2），不设同计划运行中批次唯一索引；
 4. `ui_action_log` 加 `action_text varchar(500)` 可空列与列注释（2.1.3，存量行不回填，前端降级推导）；
 5. `ft_plan` 保留历史列 `environment varchar(200)` 原样，新增 `environment_id uuid` 与索引 `idx_ft_plan_environment_id`（2.2，存量历史值不改写、不回填）；
 6. 更新 `schema.sql` 两处列注释（`result`、`last_result`）与新增表 / 新列 / 新索引；
@@ -736,7 +733,7 @@ COMMENT ON COLUMN ai_runner_job.destroyed_at IS '资源确认销毁时间；为�
    - 已有环境升级路径：存量库按版本号升序执行 `db/migration` 下全部脚本，执行记录表由框架迁移工具维护；新库直接以 `schema.sql` 初始化并登记基线版本为当前最大版本；
    - **版本比对口径**：新库全量建库结果与「上一版全量基线 + 本版全部增量脚本顺序执行」结果做结构与数据字典比对，两路必须一致；出现分叉以本版全量基线为准修正增量脚本，比对覆盖 `ft_plan`「保留历史列 + 新增列」两路一致；
    - CI 迁移测试：CI 增加「空库跑 `schema.sql` → 与「空库跑全量迁移脚本」结构比对一致」与「存量库升级后跑一遍本模块接口冒烟」两个检查项，任一处结构漂移即失败；
-9. 回滚：按迁移脚本逆序执行对应回滚说明（`DROP` 六张新表含 `ai_runner_job` + `DROP COLUMN source` + `DROP COLUMN abort_meta` + `DROP COLUMN ui_action_log.action_text` + `DROP INDEX uk_ai_task_ui_running_plan` + `DROP INDEX idx_ft_plan_environment_id` + `DROP COLUMN ft_plan.environment_id`），**历史列 `environment` 不删不改**，应用回退后旧值原样保留、不丢数据；新功能未上线即回滚、无业务数据损失；回滚不恢复旧 `ai_runner_instance` 表。
+9. 回滚：按迁移脚本逆序执行对应回滚说明（`DROP` 六张新表含 `ai_runner_job` + `DROP COLUMN source` + `DROP COLUMN abort_meta` + `DROP COLUMN ui_action_log.action_text` + `DROP INDEX idx_ft_plan_environment_id` + `DROP COLUMN ft_plan.environment_id`），**历史列 `environment` 不删不改**，应用回退后旧值原样保留、不丢数据；新功能未上线即回滚、无业务数据损失；回滚不恢复旧 `ai_runner_instance` 表。
 
 ### 6.3 错误码与契约
 
@@ -815,3 +812,4 @@ COMMENT ON COLUMN ai_runner_job.destroyed_at IS '资源确认销毁时间；为�
 | V1.0 | 2026-12-17 | 移除批次级总量限制：precheck `params` 与提交入参不再包含批次动作 / token / 成本字段，批次总时长 4 小时与连续 3 条阻塞停批取消；通用预算对 `ui_execution` 签发空快照，批次只受步级动作上限约束（3.7、3.8、3.10、4.2、4.6、5.3）。 |
 | V1.0 | 2026-12-18 | 执行 JS 与决策止损加固：`evaluate` 源码在下发前新增服务端内容护栏（`localStorage` / `sessionStorage` / `document.cookie` / `indexedDB` / `caches` 命中即整条拒收、该用例判阻塞 `evaluate_forbidden`）；决策输出契约新增互斥的主动阻塞 `{"block":true,"reason":"..."}`（判阻塞 `model_blocked`，不耗动作预算）；`caseSort` 明确为进入用例循环前按冻结快照排序重编号的 1..N，进度、`ui_action_log` 与前端标签同源不再 `+1`；用例因阻塞信号中止时补写一条 `result=block` 的执行记录（2.1、4.2、4.3、4.5）。 |
 | V1.0 | 2026-12-22 | 执行端改为按需编排一次性 Runner：新增 `ai_runner_job` 编排任务表替换 `ai_runner_instance` 实例注册表，`RunnerOrchestrator` 统一抽象（Docker 容器 / Kubernetes Job，配置切换，SA 优先、kubeconfig 兜底）；提交事务创建编排任务并异步编排，有界等待 `session.ready`，终态销毁资源与孤儿清扫；握手改为一次性任务令牌，移除常驻注册、分派与实例池；截图上传改用会话内短时上传凭据并归 `uploader_id` 任务提交人；precheck `runner` 快照改为编排器可用性与并发容量，错误码补充 1000011055；删除桌面版双形态与 `/api/ai/runner-instances/mine`，删除 `desktop/` 与 Electron 依赖，服务端新增 Docker / Kubernetes 客户端依赖（1.2、1.3、2.1.4、2.3、2.4、3.7、3.8、3.10、3.11、4.1、4.2、4.6、5.1、5.3、5.4、6.2–6.5）。 |
+| V1.0 | 2026-12-22 | 放开同计划重复发起与用例状态过滤：移除 `duplicate_running` 阻断、1000011043 触发与 `uk_ai_task_ui_running_plan` 唯一索引，允许同一计划并发多个独立批次；precheck 移除 `candidateCount` / `actionOutcomeUnknown` / `progress.runningTaskId`，`cases` 返回全部关联用例且不按状态过滤或预勾选；停批后重发与已完成计划再发起默认 `scope=all`，`selected` 不按 `lastResult` 或动作结果未知状态限制（1.3、2.2、3.7、3.8、3.11、4.1、5.3、5.4、6.2）。 |
