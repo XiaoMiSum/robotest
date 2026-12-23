@@ -7,6 +7,7 @@ import io.github.xiaomisum.robotest.model.entity.ai.AiTask;
 import io.github.xiaomisum.robotest.model.entity.ai.AiTaskExecution;
 import io.github.xiaomisum.robotest.repository.ai.AiModelConfigMapper;
 import io.github.xiaomisum.robotest.repository.ai.AiTaskExecutionMapper;
+import io.github.xiaomisum.robotest.service.ai.config.AiFailureReason;
 import io.github.xiaomisum.robotest.service.ai.task.core.BudgetGuard;
 import io.github.xiaomisum.robotest.service.ai.task.core.ExecutionControl;
 import io.github.xiaomisum.robotest.service.ai.task.core.ExecutionLifecycle;
@@ -20,6 +21,7 @@ import jakarta.annotation.Resource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+import xyz.migoo.framework.common.exception.ServiceException;
 import xyz.migoo.framework.common.util.JsonUtils;
 
 import java.io.IOException;
@@ -50,6 +52,8 @@ public class UiExecutionLoop {
 
     private static final int RETRIES = 2;
     private static final int RECENT_ACTIONS = 8;
+    /** 终止原因落 ai_task_execution.terminate_msg（varchar(500)）的上限，与 AiFailureReason 口径一致。 */
+    private static final int TERMINATE_MSG_MAX = 500;
     /** 原样重复失败按「动作 + 参数」签名统计，只保留最近若干个签名，避免无界增长。 */
     private static final int FAILED_SIGNATURES_KEPT = 8;
     /** 单次决策可用的观察字符预算；超出后停止列举元素，避免把弹窗关键控件切掉。 */
@@ -115,9 +119,20 @@ public class UiExecutionLoop {
         } catch (ExecutionControl.BudgetExceededException e) {
             finishAbort(task, executionId, dispatch, "budget_exhausted", ErrorCodeConstants.AI_EXECUTION_FINISHED.code(),
                     "预算耗尽", Map.of(), 0, control.usage());
+        } catch (ServiceException e) {
+            // 模型调用失败要暴露真实原因（详设 4.2）：AiFailureReason 脱敏并跳过通用包装文案，避免 terminate_msg 只剩错误码。
+            String reason = AiFailureReason.of(e, TERMINATE_MSG_MAX);
+            boolean modelCall = e.getCode() != null
+                    && e.getCode() == ErrorCodeConstants.AI_MODEL_CALL_FAILED.code();
+            log.warn("[UI执行] 批次终止 code={} type={} reason={}", e.getCode(), e.getClass().getSimpleName(), reason);
+            finishAbort(task, executionId, dispatch, modelCall ? "model_call_failed" : "execution_error",
+                    ErrorCodeConstants.AI_MODEL_CALL_FAILED.code(), reason, Map.of(), 0, control.usage());
         } catch (RuntimeException e) {
+            // 非业务异常同样保留可排查的真实原因，不再统一写成「UI 执行处理器异常」。
+            String reason = AiFailureReason.of(e, TERMINATE_MSG_MAX);
+            log.warn("[UI执行] 批次异常终止 type={} reason={}", e.getClass().getSimpleName(), reason);
             finishAbort(task, executionId, dispatch, "execution_error", ErrorCodeConstants.AI_MODEL_CALL_FAILED.code(),
-                    "UI 执行处理器异常", Map.of(), 0, control.usage());
+                    reason, Map.of(), 0, control.usage());
         }
     }
 

@@ -5,6 +5,7 @@ import io.github.xiaomisum.robotest.model.dto.response.ai.RunnerPrecheckSnapshot
 import io.github.xiaomisum.robotest.model.entity.ai.AiRunnerJob;
 import io.github.xiaomisum.robotest.model.entity.ai.AiTask;
 import io.github.xiaomisum.robotest.repository.ai.AiRunnerJobMapper;
+import io.github.xiaomisum.robotest.service.ai.config.AiFailureReason;
 import io.github.xiaomisum.robotest.service.ai.task.core.ExecutionLifecycle;
 import io.github.xiaomisum.robotest.service.ai.ui.UiExecutionSessionStarter;
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerBatchSessions;
@@ -146,8 +147,9 @@ public class RunnerOrchestrationService {
             starter.run(task, executionId, new RunnerSessionRef(jobId, task.getId(), executionId));
         } catch (RuntimeException e) {
             log.warn("[RunnerOrchestration][主循环异常][jobId={}, type={}]", jobId, e.getClass().getSimpleName());
+            // 兜底也要保留真实原因（脱敏后落 terminate_msg varchar(500)），不以笼统文案代替。
             terminateTask(task.getId(), executionId, ErrorCodeConstants.RUNNER_ORCHESTRATION_FAILED.code(),
-                    "execution_error", "UI 执行处理器异常");
+                    "execution_error", AiFailureReason.of(e, 500));
             sessions.endByJob(jobId, "aborted");
             lifecycle.fail(jobId, "执行处理器异常");
             sessions.forget(jobId);

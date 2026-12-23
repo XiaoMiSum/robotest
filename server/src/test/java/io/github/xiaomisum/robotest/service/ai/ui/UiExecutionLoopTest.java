@@ -25,6 +25,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import xyz.migoo.framework.common.exception.ServiceExceptionUtil;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -367,6 +368,22 @@ class UiExecutionLoopTest {
                             && "action".equals(item.get("phase"));
                 }));
         verify(sessions).end(task.getId(), "aborted");
+    }
+
+    @Test
+    void modelCallFailureSurfacesRealReasonInTerminateMsg() throws Exception {
+        // 模型调用失败（如流式中断 / DNS 解析失败）要暴露真实原因，不能退化为「UI 执行处理器异常」或异常类型名
+        when(decisions.call(eq(task), eq(execution), eq(model), eq(UiStepDecisionClient.DECISION_SCENE),
+                anyMap(), anyString(), isNull(), isNull(), anyMap(), any(ExecutionControl.class)))
+                .thenThrow(ServiceExceptionUtil.get(ErrorCodeConstants.AI_MODEL_CALL_FAILED.code(),
+                        "Stream failed: Connection reset"));
+
+        loop.run(task, execution.getId(), dispatch);
+
+        verify(lifecycle).terminateWithAbortMeta(eq(task.getId()), eq(execution.getId()),
+                eq(ErrorCodeConstants.AI_MODEL_CALL_FAILED.code()),
+                contains("Connection reset"),
+                argThat(meta -> "model_call_failed".equals(meta.get("reason"))));
     }
 
     @Test
