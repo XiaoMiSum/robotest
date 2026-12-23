@@ -173,7 +173,6 @@
             <td class="muted">2026-12-07 10:20</td>
             <td>
               <div class="table-actions">
-                <button class="btn btn--link btn--sm btn--link-danger" type="button" data-action="abort">取消上传</button>
                 <button class="btn btn--link btn--sm btn--link-danger" type="button" data-action="delete"><span data-icon="trash"></span>删除</button>
               </div>
             </td>
@@ -195,7 +194,6 @@
             <td class="muted">2026-12-07 10:25</td>
             <td>
               <div class="table-actions">
-                <button class="btn btn--link btn--sm btn--link-danger" type="button" data-action="abort">取消上传</button>
                 <button class="btn btn--link btn--sm btn--link-danger" type="button" data-action="delete"><span data-icon="trash"></span>删除</button>
               </div>
             </td>
@@ -369,9 +367,6 @@
         toast('正在换取下载地址：' + name);
       } else if (action === 'copy') {
         toast('已复制临时下载链接（15 分钟内有效）');
-      } else if (action === 'abort') {
-        toast('已取消上传并回收分片：' + name, 'warning');
-        row.setAttribute('data-status', 'failed');
       } else if (action === 'delete') {
         deleteRow = row;
         byId('delete-name').textContent = name;

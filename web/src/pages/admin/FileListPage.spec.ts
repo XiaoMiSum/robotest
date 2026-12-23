@@ -41,4 +41,13 @@ describe('FileListPage 交互边界（详设 9）', () => {
     expect(pageSource).toContain('icon-only')
     expect(pageSource).toContain('file-list__action-header')
   })
+
+  it('按状态收敛行操作：仅 ready 提供预览/下载/复制链接，非 ready 仅删除', () => {
+    // 非 ready 行此前仍渲染下载/复制链接，点击后端 FILE_NOT_READY（详设 4.6 / 交互 4.3）
+    expect(pageSource).toContain('statusTagType')
+    expect(pageSource).toContain("(row as FileItem).status === 'ready'")
+    expect(pageSource).toContain('handlePreview')
+    expect(pageSource).toContain("visibleKeys.includes('status')")
+    expect(pageSource).toContain('STATUS_OPTIONS')
+  })
 })

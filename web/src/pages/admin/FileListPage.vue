@@ -13,6 +13,7 @@ import { useTableColumns, type TableColumnMeta } from '@/composables/common/useT
 
 const FILE_COLUMNS: TableColumnMeta[] = [
   { key: 'name', label: '文件名' },
+  { key: 'status', label: '状态' },
   { key: 'size', label: '大小' },
   { key: 'type', label: '类型' },
   { key: 'uploader', label: '上传者' },
@@ -23,6 +24,39 @@ const { visibleKeys, setVisible, selectAll, reset } = useTableColumns({
   pageKey: 'file-list',
   columns: FILE_COLUMNS,
 })
+
+type StatusTagType = 'warning' | 'info' | 'success' | 'danger'
+const STATUS_META: Record<string, { label: string; type: StatusTagType }> = {
+  pending: { label: '待上传', type: 'warning' },
+  uploading: { label: '上传中', type: 'info' },
+  ready: { label: '可用', type: 'success' },
+  failed: { label: '失败', type: 'danger' },
+}
+const STATUS_OPTIONS: { value: string; label: string }[] = [
+  { value: '', label: '全部状态' },
+  { value: 'pending', label: '待上传' },
+  { value: 'uploading', label: '上传中' },
+  { value: 'ready', label: '可用' },
+  { value: 'failed', label: '失败' },
+]
+
+function statusLabel(status?: string): string {
+  return (status && STATUS_META[status]?.label) || status || '未知'
+}
+function statusTagType(status?: string): StatusTagType {
+  return (status && STATUS_META[status]?.type) || 'info'
+}
+// ready 取实际大小，其余取声明大小；失败行实际对象已回收，不再展示数值（详设 4.2）
+function sizeText(row: FileItem): string {
+  if (row.status === 'ready') return formatFileSize(row.fileSize)
+  if (row.status === 'failed') return '—'
+  return formatFileSize(row.declaredSize)
+}
+function sizeHint(row: FileItem): string {
+  if (row.status === 'ready') return ''
+  if (row.status === 'failed') return row.declaredSize ? `声明 ${formatFileSize(row.declaredSize)}` : ''
+  return '声明大小'
+}
 
 const authStore = useAuthStore()
 // 删除即回收空间且不可恢复（详设 5.3），仅 file:delete 可见
@@ -37,11 +71,12 @@ let requestId = 0
 
 const query = reactive({
   fileName: '',
+  status: '',
   pageNo: 1,
   pageSize: 20,
 })
 
-const hasFilters = computed(() => Boolean(query.fileName))
+const hasFilters = computed(() => Boolean(query.fileName || query.status))
 const emptyMode = computed(() =>
   loading.value ? 'loading' : loadError.value ? 'error' : hasFilters.value ? 'filtered' : 'empty',
 )
@@ -59,6 +94,7 @@ async function loadFiles() {
   try {
     const page = await fetchFiles({
       fileName: query.fileName || undefined,
+      status: query.status || undefined,
       pageNo: query.pageNo,
       pageSize: query.pageSize,
     })
@@ -82,7 +118,17 @@ function handleSearch() {
 
 function handleReset() {
   query.fileName = ''
+  query.status = ''
   handleSearch()
+}
+
+async function handlePreview(row: FileItem) {
+  try {
+    const { url } = await fetchFileAccessUrl(row.id)
+    window.open(url, '_blank', 'noopener,noreferrer')
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '获取预览地址失败')
+  }
 }
 
 async function handleDownload(row: FileItem) {
@@ -143,7 +189,7 @@ onMounted(() => {
     <div class="file-list__head">
       <div>
         <h1 class="file-list__title">文件管理</h1>
-        <p class="file-list__desc">平台泛化附件资源：查看、下载与清理</p>
+        <p class="file-list__desc">对象存储资源、上传状态与生命周期治理</p>
       </div>
     </div>
 
@@ -158,6 +204,9 @@ onMounted(() => {
             style="width: 220px"
             @keyup.enter="handleSearch"
           />
+          <el-select v-model="query.status" placeholder="全部状态" style="width: 130px" @change="handleSearch">
+            <el-option v-for="opt in STATUS_OPTIONS" :key="opt.value" :label="opt.label" :value="opt.value" />
+          </el-select>
           <el-button @click="handleSearch">
             <el-icon><Search /></el-icon>查询
           </el-button>
@@ -183,9 +232,19 @@ onMounted(() => {
               <ListTitleLink :title="(row as FileItem).fileName" @open="() => {}" />
             </template>
           </el-table-column>
-          <el-table-column v-if="visibleKeys.includes('size')" label="大小" width="110">
+          <el-table-column v-if="visibleKeys.includes('status')" label="状态" width="110">
             <template #default="{ row }">
-              <span class="file-list__num">{{ formatFileSize((row as FileItem).fileSize) }}</span>
+              <el-tag :type="statusTagType((row as FileItem).status)" size="small" effect="light" round>
+                {{ statusLabel((row as FileItem).status) }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column v-if="visibleKeys.includes('size')" label="大小" width="120">
+            <template #default="{ row }">
+              <span class="file-list__num">{{ sizeText(row as FileItem) }}</span>
+              <span v-if="sizeHint(row as FileItem)" class="file-list__muted file-list__size-hint">
+                {{ sizeHint(row as FileItem) }}
+              </span>
             </template>
           </el-table-column>
           <el-table-column v-if="visibleKeys.includes('type')" label="类型" min-width="160">
@@ -203,7 +262,7 @@ onMounted(() => {
               <span class="file-list__num">{{ formatDateTime((row as FileItem).createdAt) }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="230" fixed="right">
+          <el-table-column label="操作" width="260" fixed="right">
             <template #header>
               <div class="file-list__action-header">
                 <span>操作</span>
@@ -218,9 +277,12 @@ onMounted(() => {
               </div>
             </template>
             <template #default="{ row }">
-              <el-button link type="primary" @click="handleDownload(row as FileItem)">下载</el-button>
-              <el-button link type="primary" @click="handleCopyLink(row as FileItem)">复制链接</el-button>
-              <el-button v-if="canDelete" link type="danger" size="small" @click="handleDelete(row as FileItem)">删除</el-button>
+              <template v-if="(row as FileItem).status === 'ready'">
+                <el-button link type="primary" @click="handlePreview(row as FileItem)">预览</el-button>
+                <el-button link type="primary" @click="handleDownload(row as FileItem)">下载</el-button>
+                <el-button link type="primary" @click="handleCopyLink(row as FileItem)">复制链接</el-button>
+              </template>
+              <el-button v-if="canDelete" link type="danger" @click="handleDelete(row as FileItem)">删除</el-button>
             </template>
           </el-table-column>
           <template #empty>
@@ -319,6 +381,11 @@ onMounted(() => {
 .file-list__muted {
   color: var(--el-text-color-secondary);
   font-size: 13px;
+}
+
+.file-list__size-hint {
+  display: block;
+  font-size: 12px;
 }
 
 .file-list__num {
