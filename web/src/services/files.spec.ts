@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),
@@ -26,10 +26,6 @@ import {
 } from './files'
 
 describe('文件管理服务（详设 4.1）', () => {
-  afterEach(() => {
-    Reflect.deleteProperty(window, 'electronBridge')
-  })
-
   beforeEach(() => {
     vi.clearAllMocks()
     URL.createObjectURL = vi.fn(() => 'blob:mock')

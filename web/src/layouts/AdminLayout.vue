@@ -3,14 +3,12 @@ import { computed, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useNavStore } from '@/stores/nav'
-import { isDesktopClient } from '@/utils/clientForm'
 import ChangePasswordDialog from '@/components/common/ChangePasswordDialog.vue'
 
 const router = useRouter()
 const route = useRoute()
 const authStore = useAuthStore()
 const navStore = useNavStore()
-const desktop = isDesktopClient()
 
 const activeSidebarPath = computed(() => {
   const current = route.path
@@ -51,7 +49,7 @@ function goWorkbench() {
 </script>
 
 <template>
-  <div class="admin-layout" :class="{ 'admin-layout--desktop': desktop }">
+  <div class="admin-layout">
     <header class="admin-layout__topbar">
       <div class="admin-layout__topbar-left">
         <span class="admin-layout__logo">
@@ -324,20 +322,5 @@ function goWorkbench() {
   border: 1px solid var(--shell-border);
   border-radius: var(--radius-xl);
   box-shadow: var(--shadow-float);
-}
-
-/* 桌面版页面主体左右页边距归零，贴视口外缘去圆角/浮影（视觉设计 6.1） */
-.admin-layout--desktop {
-  .admin-layout__sidebar {
-    margin-left: 0;
-    border-radius: 0 var(--radius-xl) var(--radius-xl) 0;
-    box-shadow: none;
-  }
-
-  .admin-layout__content {
-    margin-right: 0;
-    border-radius: var(--radius-xl) 0 0 var(--radius-xl);
-    box-shadow: none;
-  }
 }
 </style>

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import type { InvitationEffectiveStatus, InvitationListItem } from '@/types'
 import {
   buildInvitationShareText,
@@ -8,10 +8,6 @@ import {
   canExpireInvitation,
   invitationStatusMeta,
 } from './workspaceInvitation'
-
-afterEach(() => {
-  Reflect.deleteProperty(window, 'electronBridge')
-})
 
 function invitation(effectiveStatus: InvitationEffectiveStatus): InvitationListItem {
   return {
@@ -76,18 +72,7 @@ describe('workspace invitation presentation', () => {
     expect(invitationStatusMeta(status)).toEqual({ label, tone })
   })
 
-  it('桌面形态邀请链接使用 publicOrigin，浏览器形态保持当前域名', () => {
+  it('邀请链接按当前域名补全', () => {
     expect(buildInviteUrl('a/b')).toBe(`${window.location.origin}/join?token=a%2Fb`)
-
-    Object.defineProperty(window, 'electronBridge', {
-      configurable: true,
-      value: {
-        getRuntimeConfig: () => ({
-          serverOrigin: 'https://api.example.com',
-          publicOrigin: 'https://www.example.com',
-        }),
-      },
-    })
-    expect(buildInviteUrl('a/b')).toBe('https://www.example.com/join?token=a%2Fb')
   })
 })

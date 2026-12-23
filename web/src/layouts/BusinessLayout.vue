@@ -4,7 +4,6 @@ import { useRouter, useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import { useNavStore } from '@/stores/nav'
-import { isDesktopClient } from '@/utils/clientForm'
 import ChangePasswordDialog from '@/components/common/ChangePasswordDialog.vue'
 import AiAssistantEntry from '@/components/ai/assistant/AiAssistantEntry.vue'
 import AiTaskIndicator from '@/components/ai/AiTaskIndicator.vue'
@@ -15,7 +14,6 @@ const router = useRouter()
 const route = useRoute()
 const authStore = useAuthStore()
 const navStore = useNavStore()
-const desktop = isDesktopClient()
 
 const activeDynamicMenu = computed(() => {
   const p = route.path
@@ -400,7 +398,6 @@ function handleUserCommand(cmd: string) {
       class="business-layout__content"
       :class="{
         'business-layout__content--full': isFullHeightPage,
-        'business-layout__content--desktop': desktop,
       }"
     >
       <RouterView />
@@ -780,28 +777,6 @@ function handleUserCommand(cmd: string) {
     border: none;
     border-radius: 0;
     box-shadow: none;
-  }
-
-  /* 桌面版页面主体左右页边距归零，贴视口外缘去圆角/浮影（视觉设计 6.1） */
-  &--desktop {
-    margin-left: 0;
-    margin-right: 0;
-    border-radius: 0;
-    box-shadow: none;
-  }
-
-  &--desktop.business-layout__content--full {
-    :deep(.func-testing__sidebar),
-    :deep(.api-testing__sidebar) {
-      border-radius: 0 var(--radius-xl) var(--radius-xl) 0;
-      box-shadow: none;
-    }
-
-    :deep(.func-testing__main),
-    :deep(.api-testing__main) {
-      border-radius: var(--radius-xl) 0 0 var(--radius-xl);
-      box-shadow: none;
-    }
   }
 }
 

@@ -1,13 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useAuthStore } from '@/stores/auth'
-import RunnerSettingsPanel from '@/components/settings/RunnerSettingsPanel.vue'
-import { isDesktopClient } from '@/utils/clientForm'
 
 const authStore = useAuthStore()
-const desktop = isDesktopClient()
 
-// V1 只开放执行端设置；常规/通知保留壳层呈现，不臆造持久化接口。
+// V1 只开放基本信息展示；常规/通知保留壳层呈现，不臆造持久化接口。
 const clientName = computed(() => `${authStore.displayName || '当前用户'} 的 RoboTest`)
 </script>
 
@@ -15,9 +12,7 @@ const clientName = computed(() => `${authStore.displayName || '当前用户'} �
   <div class="personal-settings">
     <header class="personal-settings__head">
       <h1 class="personal-settings__title">个人设置</h1>
-      <p class="personal-settings__hint">
-        {{ desktop ? '桌面版' : 'Web 版' }} · 执行端设置仅在桌面版提供
-      </p>
+      <p class="personal-settings__hint">RoboTest 个人偏好与信息</p>
     </header>
 
     <el-tabs class="personal-settings__tabs" tab-position="left">
@@ -60,10 +55,6 @@ const clientName = computed(() => `${authStore.displayName || '当前用户'} �
             title="V1 批次不发送完成 / 停批通知，状态在页面可见。"
           />
         </section>
-      </el-tab-pane>
-
-      <el-tab-pane v-if="desktop" label="执行端">
-        <RunnerSettingsPanel />
       </el-tab-pane>
     </el-tabs>
   </div>

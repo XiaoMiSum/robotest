@@ -183,7 +183,7 @@ function checkBackend() {
   }
 }
 
-// ─── Node 子包验证（runner / desktop） ───────────────────────────
+// ─── Node 子包验证（runner） ───────────────────────────
 function checkNodePackage(dir, steps) {
   console.log('');
   console.log(`=== ${dir} 验证 ===`);
@@ -220,13 +220,6 @@ function checkRunner() {
   ]);
 }
 
-function checkDesktop() {
-  checkNodePackage('desktop', [
-    ['check', 'check'],
-    ['test', 'test'],
-  ]);
-}
-
 const CHECKS = {
   docs: { title: 'RoboTest 质量验证 — 文档端', run: checkDocs },
   frontend: {
@@ -240,7 +233,6 @@ const CHECKS = {
   },
   backend: { title: 'RoboTest 质量验证 — 后端（server）', run: checkBackend },
   runner: { title: 'RoboTest 质量验证 — 执行端（runner）', run: checkRunner },
-  desktop: { title: 'RoboTest 质量验证 — 桌面壳（desktop）', run: checkDesktop },
 };
 
 // 运行单项检查并返回是否通过（按执行前后的失败计数差判定）
@@ -269,15 +261,13 @@ const MODES = {
   '-b': 'backend',
   '--runner': 'runner',
   '-r': 'runner',
-  '--desktop': 'desktop',
-  '-d': 'desktop',
   '--all': 'all',
   '-a': 'all',
 };
 
 const mode = process.argv[2] ?? '--all';
 if (!MODES[mode]) {
-  console.log('用法: node scripts/validate.mjs [--docs|--frontend|--backend|--runner|--desktop|--all]');
+  console.log('用法: node scripts/validate.mjs [--docs|--frontend|--backend|--runner|--all]');
   process.exit(1);
 }
 
@@ -290,7 +280,7 @@ if (MODES[mode] === 'all') {
   const commitFailures = state.failures;
 
   let subFailures = 0;
-  for (const key of ['docs', 'frontend', 'backend', 'runner', 'desktop']) {
+  for (const key of ['docs', 'frontend', 'backend', 'runner']) {
     // 与 POSIX 编排一致：每个端子脚本各自打印标题头
     banner(`  ${CHECKS[key].title}`);
     if (!runCheck(CHECKS[key])) subFailures += 1;

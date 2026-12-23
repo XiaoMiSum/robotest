@@ -2,11 +2,6 @@
 import type { AxiosResponse, InternalAxiosRequestConfig } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const CONFIG = Object.freeze({
-  serverOrigin: 'https://api.example.com',
-  publicOrigin: 'https://www.example.com',
-})
-
 type RequestConfig = InternalAxiosRequestConfig & { _retry?: boolean }
 
 function okResponse(config: InternalAxiosRequestConfig, data: unknown): AxiosResponse {
@@ -15,10 +10,6 @@ function okResponse(config: InternalAxiosRequestConfig, data: unknown): AxiosRes
 
 beforeEach(() => {
   vi.resetModules()
-  Object.defineProperty(window, 'electronBridge', {
-    configurable: true,
-    value: { getRuntimeConfig: () => CONFIG },
-  })
   localStorage.clear()
   localStorage.setItem('robotest_active_workspace', 'ws-1')
   localStorage.setItem('robotest_active_project', 'project-1')
@@ -27,14 +18,13 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
-  Reflect.deleteProperty(window, 'electronBridge')
   localStorage.clear()
 })
 
-describe('桌面形态网络层', () => {
-  it('REST 基址走 serverOrigin，上下文仍只经请求头传递', async () => {
+describe('Web 单一形态网络层', () => {
+  it('REST 基址为同源相对路径，上下文仍只经请求头传递', async () => {
     const { default: api } = await import('./index')
-    expect(api.defaults.baseURL).toBe('https://api.example.com/api')
+    expect(api.defaults.baseURL).toBe('/api')
 
     const observed: { config: RequestConfig | null } = { config: null }
     api.defaults.adapter = async (config) => {
@@ -51,7 +41,7 @@ describe('桌面形态网络层', () => {
     })
   })
 
-  it('刷新与登出走 serverOrigin，令牌头语义不变', async () => {
+  it('刷新与登出走同源相对路径，令牌头语义不变', async () => {
     const { default: axios } = await import('axios')
     const { default: api, setTokens } = await import('./index')
     const { revokeSession } = await import('./auth')
@@ -82,7 +72,7 @@ describe('桌面形态网络层', () => {
 
     expect(post).toHaveBeenNthCalledWith(
       1,
-      'https://api.example.com/api/auth/refresh',
+      '/api/auth/refresh',
       null,
       expect.objectContaining({
         headers: expect.objectContaining({ 'X-Refresh-Token': 'old-refresh' }),
@@ -90,7 +80,7 @@ describe('桌面形态网络层', () => {
     )
     expect(post).toHaveBeenNthCalledWith(
       2,
-      'https://api.example.com/api/auth/logout',
+      '/api/auth/logout',
       null,
       expect.objectContaining({
         headers: expect.objectContaining({
@@ -102,7 +92,7 @@ describe('桌面形态网络层', () => {
     )
   })
 
-  it('SSE 请求地址走 serverOrigin，上下文头与认证头保持既有语义', async () => {
+  it('SSE 请求地址为同源相对路径，上下文头与认证头保持既有语义', async () => {
     const { streamAssistantMessage } = await import('./assistantSse')
     const fetchMock = vi.fn().mockRejectedValue(new Error('offline'))
     vi.stubGlobal('fetch', fetchMock)
@@ -113,7 +103,7 @@ describe('桌面形态网络层', () => {
     })
 
     expect(fetchMock).toHaveBeenCalledWith(
-      'https://api.example.com/api/ai/conversations/c1/messages',
+      '/api/ai/conversations/c1/messages',
       expect.objectContaining({
         method: 'POST',
         headers: expect.objectContaining({

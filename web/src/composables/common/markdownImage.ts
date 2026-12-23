@@ -1,7 +1,6 @@
 import { ElMessage } from 'element-plus'
 import { fetchFileAccessUrl } from '@/services/files'
 import { directUploadFile } from '@/composables/common/fileDirectUpload'
-import { getRuntimeConfig } from '@/utils/runtimeConfig'
 
 // 单张上限与缺陷附件口径一致；大小与类型校验放在编辑器前置执行（文件管理详设 5.2），
 // 绕过前端的请求由模块入口的 20MB 与白名单兜底
@@ -16,16 +15,9 @@ const IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp'])
 const FILE_ID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 
 // 正文只持久化稳定下载路径，presigned 地址过期即裂图，禁止回写正文（文件管理详设 3.3）
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
-// 桌面壳渲染在 app:// 下，稳定路径会带 serverOrigin；同一资源需同时识别相对与绝对形态
 function contentPathPattern(global: boolean, anchored = false): RegExp {
-  const config = getRuntimeConfig()
-  const prefix = config === null ? '' : `(?:${escapeRegExp(config.serverOrigin)})?`
   return new RegExp(
-    `${anchored ? '^' : ''}${prefix}/api/files/(${FILE_ID})/(?:content|download)/?${anchored ? '$' : ''}`,
+    `${anchored ? '^' : ''}/api/files/(${FILE_ID})/(?:content|download)/?${anchored ? '$' : ''}`,
     global ? 'gi' : 'i',
   )
 }
