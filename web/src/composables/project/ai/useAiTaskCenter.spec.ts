@@ -381,6 +381,20 @@ describe('useAiTaskCenter', () => {
       expect(mocks.ElMessage.error).toHaveBeenCalledWith('任务不存在')
     })
 
+    it('ui_execution 终止可再次执行，assistant_parse 终止不展示再次执行', async () => {
+      const s = center()
+      mocks.fetchAiTasks.mockResolvedValue({
+        list: [
+          makeItem({ taskId: 'ui', status: 'aborted', type: 'ui_execution' }),
+          makeItem({ taskId: 'as', status: 'aborted', type: 'assistant_parse' }),
+        ],
+        total: 2,
+      } as PageResult<AiTaskItem>)
+      await s.load()
+      expect(s.rows.value[0].canReExecute).toBe(true)
+      expect(s.rows.value[1].canReExecute).toBe(false)
+    })
+
     it('待采纳任务状态正确展示且不提供审核入口', async () => {
       const s = center()
       mocks.fetchAiTasks.mockResolvedValue({

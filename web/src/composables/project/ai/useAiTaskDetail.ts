@@ -240,8 +240,10 @@ export function useAiTaskDetail() {
     () =>
       execution.value?.status === 'running' || execution.value?.status === 'waiting_confirmation',
   )
-  /** 任务已终止时可再次执行（交互 2.2 操作） */
-  const canReExecute = computed(() => detail.value?.status === 'aborted')
+  /** 任务已终止时可再次执行（交互 2.2 操作）；assistant_parse 不支持通用再次执行，走重新发送生成新任务 */
+  const canReExecute = computed(
+    () => detail.value?.status === 'aborted' && detail.value?.type !== 'assistant_parse',
+  )
   const isRunning = computed(() => detail.value?.status === 'running')
 
   onMounted(() => {

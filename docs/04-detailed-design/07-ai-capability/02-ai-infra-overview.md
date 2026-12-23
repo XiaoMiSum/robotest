@@ -865,7 +865,7 @@ CREATE INDEX idx_ai_vector_index_embedding ON ai_vector_index USING hnsw (embedd
 #### 3.6.4 执行管理与轨迹
 
 - **终止**：`POST /api/ai/tasks/{taskId}/executions/{executionId}/abort` —— 仅 `running / waiting_confirmation` 的执行可终止（否则 1000018127）；执行置 `aborted`、任务置 `aborted`（终止原因「用户中止」）；终止不产生任何提案与落库数据。
-- **再次执行**：`POST /api/ai/tasks/{taskId}/executions` —— 任务处于 `aborted`（终止后重跑）或 `proposals_ready`（附反馈重新生成）时可发起；创建新执行实例，`retry_of_execution_id` 指向原执行、`model_id` 按最新默认模型重新解析（选型规则见 4.2），不沿用上次执行的模型；同任务同时至多一个进行中执行；新执行产生新提案（`execution_id` 指向新执行，同名键与原提案并存不冲突，见 2.6.4），原提案与采纳记录保留。
+- **再次执行**：`POST /api/ai/tasks/{taskId}/executions` —— 任务处于 `aborted`（终止后重跑）或 `proposals_ready`（附反馈重新生成）时可发起；创建新执行实例，`retry_of_execution_id` 指向原执行、`model_id` 按最新默认模型重新解析（选型规则见 4.2），不沿用上次执行的模型；同任务同时至多一个进行中执行；新执行产生新提案（`execution_id` 指向新执行，同名键与原提案并存不冲突，见 2.6.4），原提案与采纳记录保留。`ui_execution` 批次终止（`aborted`）后同样经本端点再次执行：复用 `ai_task.input` 的 `planId` / `scope` / `caseIds` / `environmentId` / `modelId` / 步级上限，按**当前**计划快照、环境与模型重新校验并重新冻结 `ai_task.input`，创建新执行实例（`retry_of_execution_id` 指向原执行）与新的编排任务 `ai_runner_job` 并拉起一次性 Runner，不跳回计划详情、不由业务入口新建任务（细则见 `docs/04-detailed-design/03-function-testing/09-ai-ui-testing.md` 3.8）；`assistant_parse` 仍禁止经本端点重跑。
 - **轨迹查询**：`GET /api/ai/tasks/{taskId}/executions/{executionId}/events`——参数 `afterSeq`（游标，默认 0）、`pageSize`（默认 200，上限 500）；响应 `{ items: [ { seq, eventType, summary, detail, createdAt } ], nextSeq, total }`，其中 `total` 为该执行实例的全部轨迹条数（按 `execution_id` 计数，不随 `afterSeq` / `pageSize` 变化），供界面展示真实总条数而非已加载条数。轨迹同时经既有 WebSocket 通道按执行订阅实时推送；前端未接通时以游标轮询兜底。UI 执行（`ui_execution`）不消费 WebSocket 推送，需新增前端轮询逻辑，以本端点的 `afterSeq` 游标轮询取进度（`status_change` 事件的 `detail.kind=ui_progress` / `ui_decompose`）与状态摘要。轨迹只增不改，是通用执行过程审计与回放的事实源；**UI 执行的动作明细事实源为 `ui_action_log`**（功能测试分册 09 2.1.3 / 3.10），本端点在 UI 批次中不重复落动作明细。`ai_decision` 事件的 `detail.rawRequest` / `detail.rawResponse` 随本接口原样下发，供前端展开查看；沿用任务归属可见性，不新增权限码；完整响应可能较大，前端按折叠方式渲染，不进入日志与审计详情。
   - **UI 执行动作明细查询**：`GET /api/ai/tasks/{taskId}/action-logs`（免 RBAC 权限码校验，仅校验项目成员与任务归属）——参数 `executionId?`、`snapshotNodeId?`，按 `(caseSort, seq)` 升序一次性返回该执行全部 `ui_action_log`，不分页；仅 `ui_execution` 类型任务消费，字段结构与错误码见功能测试分册 09 3.10。本端点在 AI 能力总览登记路径与职责，不重复定义报文。
 
@@ -1207,3 +1207,4 @@ ALTER TABLE ai_usage_log ADD COLUMN cost numeric(14,6) NOT NULL DEFAULT 0;
 | V1.0 | 2026-12-17 | 3.6.4 轨迹查询响应补 `total`（该执行全部轨迹条数，不随游标分页变化），支撑界面展示真实总条数而非已加载条数。 |
 | V1.0 | 2026-12-17 | 3.6.1 明确 `ui_execution` 批次动作 / token / 成本上限按本次实际执行用例数动态计算、只允许下调，专用预算 profile 以最终批次上限推导（3.6.1）。 |
 | V1.0 | 2026-12-17 | 3.6.1 移除 `ui_execution` 批次动作 / token / 成本入参与专用预算 profile：该类型不签发批次预算维度，批次只受步级动作上限约束（3.6.1）。 |
+| V1.0 | 2026-12-23 | 3.6.4 明确 `ui_execution` 批次终止后经 `POST /api/ai/tasks/{taskId}/executions` 直接再次执行：复用原任务输入、按当前计划快照重新校验并重新冻结、创建新执行与编排任务并拉起一次性 Runner，不再限定为跳回计划重新发起。 |

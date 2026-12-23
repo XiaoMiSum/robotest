@@ -246,6 +246,18 @@ describe('useAiTaskDetail', () => {
       expect(s.canAbort.value).toBe(false)
     })
 
+    it('ui_execution 终止仍可再次执行，assistant_parse 终止不展示再次执行', async () => {
+      mocks.fetchAiTask.mockResolvedValue({ ...makeAbortedDetail(), type: 'ui_execution' })
+      const ui = mountDetail()
+      await vi.waitFor(() => expect(ui.loading.value).toBe(false))
+      expect(ui.canReExecute.value).toBe(true)
+
+      mocks.fetchAiTask.mockResolvedValue({ ...makeAbortedDetail(), type: 'assistant_parse' })
+      const assistant = mountDetail()
+      await vi.waitFor(() => expect(assistant.loading.value).toBe(false))
+      expect(assistant.canReExecute.value).toBe(false)
+    })
+
     it('待采纳但无提案时不展示只读提案区', async () => {
       mocks.fetchAiTask.mockResolvedValue(makeDetail({ proposals: null }))
       const s = mountDetail()

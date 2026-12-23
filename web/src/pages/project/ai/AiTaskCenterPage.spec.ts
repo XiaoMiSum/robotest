@@ -101,12 +101,12 @@ describe('AiTaskCenterPage 行操作', () => {
     expect(actions[0]?.props('actions')).toEqual([
       { key: 'detail', label: '详情', form: 'PLsm' },
       { key: 'abort', label: '终止', form: 'DGsm', visible: true },
-      { key: 'reExecute', label: '重新执行', form: 'PLsm', visible: false },
+      { key: 'reExecute', label: '再次执行', form: 'PLsm', visible: false },
     ])
     expect(actions[1]?.props('actions')).toEqual([
       { key: 'detail', label: '详情', form: 'PLsm' },
       { key: 'abort', label: '终止', form: 'DGsm', visible: false },
-      { key: 'reExecute', label: '重新执行', form: 'PLsm', visible: true },
+      { key: 'reExecute', label: '再次执行', form: 'PLsm', visible: true },
     ])
     wrapper.unmount()
   })

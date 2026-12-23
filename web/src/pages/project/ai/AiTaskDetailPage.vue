@@ -146,7 +146,7 @@ watch(
               type="primary"
               size="small"
               @click="handleReExecute"
-            >重新执行</el-button>
+            >再次执行</el-button>
           </div>
         </header>
 

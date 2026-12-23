@@ -597,14 +597,17 @@ public class AiTaskServiceImpl implements AiTaskService {
         if (!settingsReader.settings().enabled()) {
             throw ServiceExceptionUtil.get(ErrorCodeConstants.AI_DISABLED);
         }
+        // UI 批次终止后经本端点直接再次执行：复用原任务输入重校验并重新冻结，拉起一次性 Runner，
+        // 不跳回计划、不新建任务（详设 09 3.8；AI 底座 3.6.4）
+        if (Constants.AiTaskType.UI_EXECUTION.equals(task.getType())) {
+            return reExecuteUiExecution(task, loginUser);
+        }
         TaskTypeAdapter adapter = adapterRegistry.get(task.getType());
         if (adapter == null) {
             throw ServiceExceptionUtil.get(ErrorCodeConstants.AI_TASK_TYPE_UNSUPPORTED);
         }
         // 助手消息禁止经通用「再次执行」重跑（分册 04 §4.1）：重新发送生成新消息与新任务
-        // UI 批次重发同样走专用提交（3.8 scope=selected），不得复用通用 Agent 执行核
-        if (Constants.AiTaskType.ASSISTANT_PARSE.equals(task.getType())
-                || Constants.AiTaskType.UI_EXECUTION.equals(task.getType())) {
+        if (Constants.AiTaskType.ASSISTANT_PARSE.equals(task.getType())) {
             throw ServiceExceptionUtil.get(ErrorCodeConstants.AI_TASK_TYPE_UNSUPPORTED);
         }
         // 同任务同时至多一个进行中执行（3.6.4）
@@ -654,6 +657,73 @@ public class AiTaskServiceImpl implements AiTaskService {
         });
         if (created == null) {
             throw new IllegalStateException("再次执行事务未返回结果");
+        }
+        return buildSubmitResp(created.task(), created.execution());
+    }
+
+    /**
+     * UI 批次再次执行（详设 09 3.8 / AI 底座 3.6.4）：复用原任务输入按当前计划快照重新校验并重新冻结，
+     * 事务内 aborted → running、创建新执行与编排任务，提交后拉起一次性 Runner；不跳回计划、不新建任务。
+     */
+    private AiTaskRespDTO reExecuteUiExecution(AiTask task, LoginUser loginUser) {
+        UUID projectId = task.getProjectId();
+        UUID workspaceId = task.getWorkspaceId();
+        UUID userId = loginUser.getId();
+        if (projectId == null || workspaceId == null) {
+            throw ServiceExceptionUtil.get(ErrorCodeConstants.CONTEXT_HEADER_MISSING);
+        }
+        projectAccessGuard.requireProjectMember(projectId, workspaceId, userId);
+        // 事务外先只读校验（计划 / 环境 / 模型）并确认编排器可用，尽早失败
+        UiExecutionSupport.Validated preValidated = uiExecutionSupport.validate(task.getInput(), projectId);
+        runnerOrchestrationService.ensureSubmittable();
+        Map<String, Object> budget = budgetGuard.sign(Map.of(), null);
+        TransactionTemplate template = new TransactionTemplate(transactionManager);
+        CreatedRun created = template.execute(status -> {
+            planSnapshotLock.lock(preValidated.plan().getId());
+            AiTask lockedTask = taskMapper.selectByIdForUpdate(task.getId());
+            if (lockedTask == null || !canReExecute(lockedTask)
+                    || executionMapper.countActiveByTaskId(task.getId()) > 0) {
+                throw ServiceExceptionUtil.get(ErrorCodeConstants.AI_TASK_STATE_INVALID);
+            }
+            // 事务内按当前计划快照重新校验并冻结，保证与最新计划一致
+            UiExecutionSupport.Validated validated = uiExecutionSupport.validate(task.getInput(), projectId);
+            UUID planId = validated.plan().getId();
+            String orchestrator = runnerOrchestrationService.ensureCapacityForJob();
+            testPlanService.startPlanForAiExecution(projectId, planId, userId);
+            Map<String, Object> frozen = uiExecutionSupport.freeze(validated, budget);
+            if (!taskMapper.markRerun(task.getId())) {
+                throw ServiceExceptionUtil.get(ErrorCodeConstants.AI_TASK_STATE_INVALID);
+            }
+            // 覆盖任务输入为本次冻结快照与最新基础参数（部分更新，C11）
+            AiTask inputUpdate = new AiTask();
+            inputUpdate.setId(task.getId());
+            inputUpdate.setInput(frozen);
+            taskMapper.updateById(inputUpdate);
+            AiTaskExecution previous = executionMapper.selectLatestByTaskId(task.getId());
+            UUID previousId = previous == null ? null : previous.getId();
+            AiTaskExecution execution = createExecution(task.getId(), userId, Constants.AiTaskType.UI_EXECUTION,
+                    validated.model().getId(), budget, previousId);
+            AiRunnerJob job = new AiRunnerJob();
+            job.setTaskId(task.getId());
+            job.setExecutionId(execution.getId());
+            job.setOrchestrator(orchestrator);
+            job.setStatus(RunnerConstants.STATUS_PENDING);
+            runnerJobMapper.insert(job);
+            UUID jobId = job.getId();
+            lockedTask.setStatus(Constants.AiTaskFlowStatus.RUNNING);
+            lockedTask.setTerminateCode(null);
+            lockedTask.setTerminateMsg(null);
+            lockedTask.setInput(frozen);
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    runnerOrchestrationService.start(lockedTask, execution.getId(), jobId);
+                }
+            });
+            return new CreatedRun(lockedTask, execution);
+        });
+        if (created == null) {
+            throw new IllegalStateException("UI 批次再次执行事务未返回结果");
         }
         return buildSubmitResp(created.task(), created.execution());
     }

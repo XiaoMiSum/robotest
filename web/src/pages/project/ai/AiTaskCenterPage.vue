@@ -50,7 +50,7 @@ function actionsOf(row: unknown) {
   return [
     { key: 'detail', label: '详情', form: 'PLsm' as const },
     { key: 'abort', label: '终止', form: 'DGsm' as const, visible: task.canAbort },
-    { key: 'reExecute', label: '重新执行', form: 'PLsm' as const, visible: task.canReExecute },
+    { key: 'reExecute', label: '再次执行', form: 'PLsm' as const, visible: task.canReExecute },
   ]
 }
 

@@ -110,7 +110,7 @@ export function useAiTaskCenter() {
       createdAt: item.createdAt,
       executionId: execution?.executionId ?? null,
       canAbort: abortable,
-      canReExecute: item.status === 'aborted',
+      canReExecute: item.status === 'aborted' && item.type !== 'assistant_parse',
       terminateText:
         item.terminateReason?.msg
         || execution?.terminateReason?.msg
