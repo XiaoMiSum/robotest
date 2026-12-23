@@ -44,6 +44,8 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    // 容器化 AI Runner 经 host.docker.internal 访问本机前端做 UI 执行，需监听所有网卡（仅绑回环容器不可达）
+    host: true,
     proxy: {
       '/api': {
         target: 'http://localhost:58080',
