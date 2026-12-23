@@ -3,81 +3,65 @@ import type { ScreenshotUploader } from '../channel/screenshot-uploader.js';
 import { Redactor, redactObservation } from '../cli/redaction.js';
 import { guardEvaluate } from '../guards/evaluate-guard.js';
 import type { ActionParams } from '../protocol/action.js';
-import type { ConnectionIdentity } from '../protocol/connection.js';
 import type {
   HeartbeatPayload,
   InitialActionStepResult,
   ResolvedSessionStart,
   RunnerFrame,
-  RunnerMode,
   ServerFrame,
 } from '../protocol/frames.js';
 import type { Observation } from '../protocol/observation.js';
 import type { SessionErrorCode } from '../protocol/session-error-code.js';
 import { validateActionExecute, validateObserve, validateSessionStart } from '../protocol/validate.js';
-import { PROTOCOL_VERSION } from '../protocol/version.js';
-import type { BatchTokenVerifier } from './batch-token.js';
-import { BatchTokenReplayGuard } from './batch-token.js';
 import { CredentialMap } from './credentials.js';
 import type { ActionExecutor } from './executor.js';
 import { SessionState } from './state.js';
 
 type FramePayload<T extends RunnerFrame['type']> = Extract<RunnerFrame, { type: T }>['payload'];
 
+const DEFAULT_HEARTBEAT_INTERVAL_MS = 15_000;
+
 export interface ControllerOptions {
-  mode: RunnerMode;
-  /** runnerId 由注册确认分配，重连复用；故按需读取而非构造时固化。 */
-  runnerId: () => string | undefined;
-  /** 当前已认证连接；重连换 nonce 后旧令牌与旧会话状态即作废。 */
-  connection: () => ConnectionIdentity | null;
-  tokenVerifier: BatchTokenVerifier;
   uploader: ScreenshotUploader;
-  /** 独立控制器自行注册；托管在控制面上的 CLI 由控制面统一注册。缺省自行注册。 */
-  register?: boolean;
+  /**
+   * 会话心跳间隔；批次进行中按此周期发 `heartbeat` 续租。
+   * 0 关闭自动心跳（契约测试手动触发）。
+   */
+  heartbeatIntervalMs?: number;
   now?: () => number;
 }
 
 /** 帧驱动的会话编排：只执行、只观察、只上报，不做重试 / 判定 / 预算决策。 */
 export class SessionController {
-  private readonly state: SessionState;
+  private readonly state = new SessionState();
   private readonly credentials = new CredentialMap();
   private readonly presetCredentials = new CredentialMap();
   private presetExpiry?: ReturnType<typeof setTimeout>;
   private readonly redactor = new Redactor();
-  private readonly replay = new BatchTokenReplayGuard();
   private readonly now: () => number;
+  private readonly heartbeatIntervalMs: number;
+  private heartbeatTimer?: ReturnType<typeof setInterval>;
   private unsubscribe: (() => void) | null = null;
-  private unsubscribeClose?: () => void;
-  private boundNonce: string | null = null;
 
   constructor(
     private readonly channel: RunnerChannel,
     private readonly executor: ActionExecutor,
     private readonly options: ControllerOptions,
   ) {
-    this.state = new SessionState(options.mode, options.runnerId);
     this.now = options.now ?? Date.now;
+    this.heartbeatIntervalMs = options.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS;
   }
 
   start(): void {
-    this.unsubscribeClose = this.channel.onClose?.(() => this.discardConnectionState());
     this.unsubscribe = this.channel.onFrame((frame) => {
       void this.handle(frame).catch(() => this.sendError('BROWSER_CRASHED', 'frame handler failed'));
     });
-    if (this.options.register !== false) {
-      this.send('register', {
-        mode: this.state.mode,
-        protocolVersion: PROTOCOL_VERSION,
-      });
-    }
   }
 
   stop(): void {
     this.unsubscribe?.();
     this.unsubscribe = null;
-    this.unsubscribeClose?.();
-    this.unsubscribeClose = undefined;
-    this.discardConnectionState();
+    this.discardSessionState();
     this.channel.close();
   }
 
@@ -94,19 +78,25 @@ export class SessionController {
     });
   }
 
-  /** 控制面托管的心跳定时器读取此状态；忙时带 sessionId 供租约续期与进度归属。 */
-  heartbeatState(): { status: 'idle' | 'busy'; sessionId?: string } {
-    const busy = this.state.active;
-    const sessionId = busy ? this.state.sessionId : null;
-    return { status: busy ? 'busy' : 'idle', ...(sessionId === null ? {} : { sessionId }) };
+  /** 会话进行中按周期上报，用于进度展示与租约续期；无空闲心跳。 */
+  heartbeat(progress: Partial<Pick<HeartbeatPayload, 'caseIdx' | 'stepIdx' | 'actionSeq'>> = {}): void {
+    const sessionId = this.state.sessionId;
+    if (sessionId === null) return;
+    this.send('heartbeat', { sessionId, ...progress });
   }
 
-  heartbeat(progress: Partial<Pick<HeartbeatPayload, 'caseIdx' | 'stepIdx' | 'actionSeq'>> = {}): void {
-    this.send('heartbeat', {
-      runnerId: this.state.runnerId,
-      ...this.heartbeatState(),
-      ...progress,
-    });
+  private startHeartbeat(): void {
+    this.stopHeartbeat();
+    if (this.heartbeatIntervalMs <= 0) return;
+    this.heartbeatTimer = setInterval(() => this.heartbeat(), this.heartbeatIntervalMs);
+    this.heartbeatTimer.unref?.();
+  }
+
+  private stopHeartbeat(): void {
+    if (this.heartbeatTimer !== undefined) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = undefined;
+    }
   }
 
   private safeObservation(observation: Observation, sessionId: string): Observation {
@@ -121,10 +111,9 @@ export class SessionController {
     return this.credentials.injectPlaceholders(value ?? '', this.now()).injected;
   }
 
-  private discardConnectionState(): void {
+  private discardSessionState(): void {
+    this.stopHeartbeat();
     void Promise.resolve(this.executor.end?.()).catch(() => undefined);
-    this.replay.reset();
-    this.boundNonce = null;
     this.credentials.clear();
     this.clearPresetCredentials();
     this.redactor.clear();
@@ -137,63 +126,32 @@ export class SessionController {
     this.presetCredentials.clear();
   }
 
-  /** 断连或换 nonce 后，旧会话状态不得再被任何批次帧推进。 */
-  private syncConnection(): ConnectionIdentity | null {
-    const binding = this.options.connection();
-    if (binding === null || binding.runnerId !== this.state.runnerId || binding.mode !== this.state.mode) {
-      this.discardConnectionState();
-      return null;
-    }
-    if (binding.connectionNonce !== this.boundNonce) {
-      this.discardConnectionState();
-      this.boundNonce = binding.connectionNonce;
-    }
-    return binding;
-  }
-
   private async uploadScreenshot(png: Uint8Array | undefined): Promise<string | undefined> {
     if (png === undefined) return undefined;
+    const credential = this.state.uploadCredential(this.now());
+    if (credential === undefined) return undefined;
     try {
       // 只有上传响应中的文件资源 UUID 可作为引用；失败时留空由服务端按证据不足处理。
-      return await this.options.uploader.upload({ png });
+      return await this.options.uploader.upload({ png, uploadCredential: credential });
     } catch {
       return undefined;
     }
   }
 
   async handle(frame: ServerFrame): Promise<void> {
-    const binding = this.syncConnection();
     switch (frame.type) {
-      case 'register.ack':
-        return;
-
       case 'error': {
-        // 下行控制面错误：只记录脱敏元数据，不把 message 当可信指令，不触发 WP-5 行为。
+        // 下行控制面错误：只记录脱敏元数据，不把 message 当可信指令。
         const code = typeof frame.payload.code === 'string' ? frame.payload.code : 'UNKNOWN';
         console.warn(`[runner] server error code=${this.redactor.redact(code)}`);
         return;
       }
 
       case 'session.start': {
-        if (this.state.active || binding === null) return;
+        if (this.state.active) return;
         const checked = validateSessionStart(frame.payload);
         // 详设未为畸形 session.start 定义 error 码；失败即不发 ready，由服务端有界等待兜底。
         if (!checked.ok) return;
-        const nowMs = this.now();
-        const verified = this.options.tokenVerifier.verify(frame.payload.batchToken, {
-          nowMs,
-          binding,
-          sessionId: checked.value.sessionId,
-          taskId: checked.value.taskId,
-          mode: this.state.mode,
-        });
-        if (!verified.ok) {
-          if (verified.code !== 'invalid') {
-            this.sendError(verified.code, `session start rejected (${verified.code})`, checked.value.sessionId);
-          }
-          return;
-        }
-        if (!this.replay.consume(checked.value.sessionId, verified.claims.exp, nowMs)) return;
         this.credentials.clear();
         this.clearPresetCredentials();
         try {
@@ -207,6 +165,13 @@ export class SessionController {
           sessionId: checked.value.sessionId,
           resolved: { accountAliases: [] },
         });
+        this.startHeartbeat();
+        return;
+      }
+
+      case 'upload.credential': {
+        if (!this.state.matches(frame.payload.sessionId)) return;
+        this.state.updateUploadCredential(frame.payload.uploadCredential, frame.payload.expiresAt);
         return;
       }
 
@@ -395,6 +360,7 @@ export class SessionController {
         this.credentials.clear();
         this.clearPresetCredentials();
         this.redactor.clear();
+        this.stopHeartbeat();
         this.state.end();
         void Promise.resolve(this.executor.end?.()).catch(() => undefined);
         this.send('session.closed', { sessionId });

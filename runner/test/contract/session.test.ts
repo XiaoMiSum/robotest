@@ -1,27 +1,20 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import type { RunnerMode } from '../../src/protocol/frames.js';
 import { createTestController } from '../helpers/controller.js';
 import { REQUEST_ID, SESSION_ID, serverFrame, sessionStart } from '../helpers/frames.js';
 import { makeObservation } from '../helpers/stub-executor.js';
 
 const SECRET = 'correct-horse-battery';
 
-function create(mode: RunnerMode = 'cli') {
-  return createTestController({ mode });
+function create() {
+  return createTestController();
 }
 
 describe('会话帧契约（详设 3.1 / 3.2 / 4.5）', () => {
-  it('注册首帧只声明模式与协议版本，不携带凭据', () => {
+  it('会话建立前不发任何帧，无可注册身份声明', () => {
     const { channel, controller } = create();
     controller.start();
-    const frame = channel.last();
-    assert.equal(frame?.type, 'register');
-    if (frame?.type === 'register') {
-      assert.equal(frame.payload.mode, 'cli');
-      assert.equal(frame.payload.protocolVersion, 'v1');
-      assert.equal(JSON.stringify(frame).includes('Authorization'), false);
-    }
+    assert.equal(channel.sent().length, 0);
     controller.stop();
   });
 
@@ -317,15 +310,16 @@ describe('会话帧契约（详设 3.1 / 3.2 / 4.5）', () => {
     assert.equal(channel.sent().length, 0);
   });
 
-  it('心跳携带实例标识与忙闲状态；错误帧消息脱敏', async () => {
+  it('心跳携带会话归属与进度；错误帧消息脱敏', async () => {
     const { channel, controller } = create();
     await controller.handle(serverFrame('session.start', sessionStart()));
+    channel.clearSent();
     controller.heartbeat({ caseIdx: 1, stepIdx: 2, actionSeq: 3 });
     const heartbeat = channel.last();
     assert.equal(heartbeat?.type, 'heartbeat');
     if (heartbeat?.type === 'heartbeat') {
-      assert.equal(heartbeat.payload.runnerId, 'runner-1');
-      assert.equal(heartbeat.payload.status, 'busy');
+      assert.equal(heartbeat.payload.sessionId, SESSION_ID);
+      assert.equal(heartbeat.payload.caseIdx, 1);
     }
     controller.sendError('BROWSER_CRASHED', 'Authorization: Bearer abcdefghijk');
     const error = channel.last();
@@ -334,5 +328,14 @@ describe('会话帧契约（详设 3.1 / 3.2 / 4.5）', () => {
       assert.equal(error.payload.code, 'BROWSER_CRASHED');
       assert.equal(error.payload.message.includes('Bearer ***'), true);
     }
+  });
+
+  it('会话结束后的空闲心跳不再发送', async () => {
+    const { channel, controller } = create();
+    await controller.handle(serverFrame('session.start', sessionStart()));
+    await controller.handle(serverFrame('session.end', { sessionId: SESSION_ID, reason: 'done' }));
+    channel.clearSent();
+    controller.heartbeat();
+    assert.equal(channel.sent().length, 0);
   });
 });

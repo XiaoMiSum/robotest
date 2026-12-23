@@ -1,21 +1,14 @@
 import { isCorrelationId } from '../protocol/correlation.js';
-import type { ResolvedSessionStart, RunnerMode } from '../protocol/frames.js';
+import type { ResolvedSessionStart } from '../protocol/frames.js';
 
 export class SessionState {
   private value: ResolvedSessionStart | null = null;
+  private uploadCredentialValue: string | null = null;
+  private uploadCredentialExpiresAtMs = 0;
   private readonly seenRequestIds = new Set<string>();
   private readonly seenBudgetSeqs = new Set<number>();
   private initialActionsClaimed = false;
   private generation = 0;
-
-  constructor(
-    readonly mode: RunnerMode,
-    private readonly runnerIdProvider: () => string | undefined,
-  ) {}
-
-  get runnerId(): string {
-    return this.runnerIdProvider() ?? '';
-  }
 
   get active(): boolean {
     return this.value !== null;
@@ -36,12 +29,33 @@ export class SessionState {
 
   begin(config: ResolvedSessionStart): void {
     this.value = config;
+    this.updateUploadCredential(config.uploadCredential, config.uploadCredentialExpiresAt);
     this.resetCorrelation();
   }
 
   end(): void {
     this.value = null;
+    this.uploadCredentialValue = null;
+    this.uploadCredentialExpiresAtMs = 0;
     this.resetCorrelation();
+  }
+
+  /** 上传凭据可经 `upload.credential` 帧刷新；新凭据覆盖旧值，旧凭据立即失效。 */
+  updateUploadCredential(credential: string, expiresAt: string): void {
+    this.uploadCredentialValue = credential;
+    const parsed = Date.parse(expiresAt);
+    this.uploadCredentialExpiresAtMs = Number.isFinite(parsed) ? parsed : 0;
+  }
+
+  /** 仅在会话进行中且未过期时返回可用上传凭据，否则清空并返回 undefined。 */
+  uploadCredential(now: number): string | undefined {
+    if (this.value === null) return undefined;
+    if (this.uploadCredentialValue === null || now >= this.uploadCredentialExpiresAtMs) {
+      this.uploadCredentialValue = null;
+      this.uploadCredentialExpiresAtMs = 0;
+      return undefined;
+    }
+    return this.uploadCredentialValue;
   }
 
   matches(sessionId: unknown): boolean {

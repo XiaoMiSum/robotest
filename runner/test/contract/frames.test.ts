@@ -4,7 +4,6 @@ import { EXECUTION_ACTIONS, isExecutionAction, isPresetAction } from '../../src/
 import type { ActionExecutePayload } from '../../src/protocol/frames.js';
 import { isReasonCode, REASON_CODES } from '../../src/protocol/reason-code.js';
 import { isRunnerFrame, isServerFrame, validateActionExecute, validateSessionStart } from '../../src/protocol/validate.js';
-import { PROTOCOL_VERSION } from '../../src/protocol/version.js';
 import { runnerFrame, SESSION_ID, serverFrame, sessionStart } from '../helpers/frames.js';
 
 describe('协议帧与枚举（详设 3.2 / 4.1）', () => {
@@ -46,9 +45,20 @@ describe('协议帧与枚举（详设 3.2 / 4.1）', () => {
     assert.equal(isServerFrame({ ...frame, payload: [] }), false);
     assert.equal(isServerFrame({ type: 'unknown', payload: {}, ts: frame.ts }), false);
     assert.equal(
-      isRunnerFrame(runnerFrame('register', { mode: 'cli', protocolVersion: PROTOCOL_VERSION })),
+      isRunnerFrame(runnerFrame('heartbeat', { sessionId: SESSION_ID })),
       true,
     );
+  });
+
+  it('session.start 校验要求 v3 与有效上传凭据', () => {
+    const valid = validateSessionStart(sessionStart());
+    assert.equal(valid.ok, true);
+    if (valid.ok) {
+      assert.equal(valid.value.uploadCredential, 'upload-credential-fixture');
+      assert.equal(valid.value.leaseTtlSec, 120);
+    }
+    assert.equal(validateSessionStart(sessionStart({ protocolVersion: 'v2' })).ok, false);
+    assert.equal(validateSessionStart(sessionStart({ uploadCredential: '' })).ok, false);
   });
 
   it('session.start 校验只读强制关闭 evaluate', () => {

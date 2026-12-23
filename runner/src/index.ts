@@ -1,6 +1,5 @@
 export * from './protocol/version.js';
 export * from './protocol/correlation.js';
-export * from './protocol/connection.js';
 export * from './protocol/reason-code.js';
 export * from './protocol/session-error-code.js';
 export * from './protocol/action.js';
@@ -15,8 +14,8 @@ export * from './session/state.js';
 export * from './session/executor.js';
 export * from './session/controller.js';
 export * from './browser/executor.js';
-export * from './session/batch-token.js';
 export * from './cli/redaction.js';
+export * from './cli/logger.js';
 export * from './cli/config.js';
 export * from './channel/ws-channel.js';
 export * from './channel/control-client.js';

@@ -11,8 +11,6 @@ export interface Frame<T extends string, P> {
   ts: string;
 }
 
-export type RunnerMode = 'desktop-hosted' | 'cli';
-
 export interface ExecParams {
   viewport?: { width: number; height: number };
   actionTimeout?: number;
@@ -20,7 +18,7 @@ export interface ExecParams {
   readOnly?: boolean;
 }
 
-/** 缺省口径见详设 6.2：readOnly 缺省 false，allowEvaluate 缺省 false。 */
+/** 缺省口径：readOnly 缺省 false，allowEvaluate 缺省 false；readOnly=true 时强制关闭 evaluate。 */
 export interface ResolvedExecParams {
   viewport?: { width: number; height: number };
   actionTimeout: number;
@@ -29,21 +27,29 @@ export interface ResolvedExecParams {
 }
 
 export interface SessionStartPayload extends SessionScoped {
+  protocolVersion: string;
   taskId: string;
-  batchToken: string;
   leaseTtlSec?: number;
   caseCount: number;
   execParams: ExecParams;
   budgetSeq: number;
+  uploadCredential: string;
+  uploadCredentialExpiresAt: string;
 }
 
 export interface ResolvedSessionStart extends SessionScoped {
   taskId: string;
-  batchToken: string;
   leaseTtlSec: number;
   caseCount: number;
   execParams: ResolvedExecParams;
   budgetSeq: number;
+  uploadCredential: string;
+  uploadCredentialExpiresAt: string;
+}
+
+export interface UploadCredentialRefreshPayload extends SessionScoped {
+  uploadCredential: string;
+  expiresAt: string;
 }
 
 export interface CredentialGrantPayload extends SessionScoped {
@@ -73,29 +79,15 @@ export interface SessionEndPayload extends SessionScoped {
   reason: 'done' | 'cancelled' | 'timeout';
 }
 
-export interface RegisterAckPayload {
-  runnerId: string;
-  owner: string | null;
-  protocolVersion: string;
-  /** v2 每次注册生成的新 UUID；令牌绑定后重连不得复用（详设 3.2.1）。 */
-  connectionNonce?: string;
-}
-
 export type ServerFrame =
-  | Frame<'register.ack', RegisterAckPayload>
   | Frame<'error', ServerErrorPayload>
   | Frame<'session.start', SessionStartPayload>
+  | Frame<'upload.credential', UploadCredentialRefreshPayload>
   | Frame<'credential.grant', CredentialGrantPayload>
   | Frame<'initial_actions.execute', InitialActionsExecutePayload>
   | Frame<'action.execute', ActionExecutePayload>
   | Frame<'observe', ObservePayload>
   | Frame<'session.end', SessionEndPayload>;
-
-export interface RegisterPayload {
-  mode: RunnerMode;
-  protocolVersion: string;
-  runnerId?: string;
-}
 
 /** 就绪摘要只含别名，不含密码原文（详设 3.2.2）。 */
 export interface ResolvedSummary {
@@ -141,11 +133,7 @@ export interface TrajectoryHintPayload extends SessionScoped {
   masked: string;
 }
 
-export interface HeartbeatPayload {
-  runnerId: string;
-  status: 'idle' | 'busy';
-  /** 仅 busy（批次归属）心跳携带，空闲心跳不带（详设 3.2）。 */
-  sessionId?: string;
+export interface HeartbeatPayload extends SessionScoped {
   caseIdx?: number;
   stepIdx?: number;
   actionSeq?: number;
@@ -167,7 +155,6 @@ export interface ServerErrorPayload {
 export type SessionClosedPayload = SessionScoped;
 
 export type RunnerFrame =
-  | Frame<'register', RegisterPayload>
   | Frame<'session.ready', SessionReadyPayload>
   | Frame<'initial_actions.result', InitialActionsResultPayload>
   | Frame<'action.result', ActionResultPayload>
@@ -178,9 +165,9 @@ export type RunnerFrame =
   | Frame<'session.closed', SessionClosedPayload>;
 
 export const SERVER_FRAME_TYPES = [
-  'register.ack',
   'error',
   'session.start',
+  'upload.credential',
   'credential.grant',
   'initial_actions.execute',
   'action.execute',
@@ -189,7 +176,6 @@ export const SERVER_FRAME_TYPES = [
 ] as const;
 
 export const RUNNER_FRAME_TYPES = [
-  'register',
   'session.ready',
   'initial_actions.result',
   'action.result',

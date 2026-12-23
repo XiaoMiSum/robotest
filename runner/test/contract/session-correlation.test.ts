@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { ExecutionAction, ActionParams } from '../../src/protocol/action.js';
-import { PROTOCOL_VERSION, PROTOCOL_VERSION_V2 } from '../../src/protocol/version.js';
+import { PROTOCOL_VERSION } from '../../src/protocol/version.js';
 import type { ActionExecutor, ExecutionOutcome, ObservationCapture } from '../../src/session/executor.js';
 import { RunnerControlClient } from '../../src/channel/control-client.js';
 import { createTestController } from '../helpers/controller.js';
 import { startMockRunnerServer, type MockRunnerServer } from '../helpers/mock-runner-server.js';
 import {
-  OTHER_REQUEST_ID,
   OTHER_SESSION_ID,
   REQUEST_ID,
   SESSION_ID,
@@ -59,14 +58,8 @@ async function sleep(ms: number): Promise<void> {
 }
 
 describe('批次会话关联隔离（详设 3.2，本地回环）', () => {
-  it('协议版本常量保持 v1/v2 分离，独立控制器缺省仍注册 v1', () => {
-    assert.equal(PROTOCOL_VERSION, 'v1');
-    assert.equal(PROTOCOL_VERSION_V2, 'v2');
-    const { channel, controller } = makeController(new StubExecutor());
-    controller.start();
-    const register = channel.last();
-    if (register?.type === 'register') assert.equal(register.payload.protocolVersion, 'v1');
-    controller.stop();
+  it('通道协议版本常量固定为 v3', () => {
+    assert.equal(PROTOCOL_VERSION, 'v3');
   });
 
   it('缺 sessionId 的 session.start 不建会话，后续动作不执行', async () => {
@@ -110,7 +103,7 @@ describe('批次会话关联隔离（详设 3.2，本地回环）', () => {
     assert.ok(channel.sent().some((frame) => frame.type === 'action.result'));
   });
 
-  it('回执原样带回 sessionId / requestId / budgetSeq，busy 心跳带归属', async () => {
+  it('回执原样带回 sessionId / requestId / budgetSeq，心跳带归属', async () => {
     const executor = new StubExecutor();
     executor.observation = makeObservation({ semantic: { pageType: 'form', toasts: ['token leaked-secret'], dialogs: [] } });
     const { channel, controller } = makeController(executor);
@@ -154,8 +147,7 @@ describe('批次会话关联隔离（详设 3.2，本地回环）', () => {
     if (closed?.type === 'session.closed') assert.equal(closed.payload.sessionId, SESSION_ID);
     channel.clearSent();
     controller.heartbeat();
-    const idle = channel.last();
-    if (idle?.type === 'heartbeat') assert.equal(idle.payload.sessionId, undefined);
+    assert.equal(channel.sent().length, 0);
   });
 
   it('同会话重复 budgetSeq / requestId / 预置动作不重复执行或回执', async () => {
@@ -184,7 +176,7 @@ describe('批次会话关联隔离（详设 3.2，本地回环）', () => {
 
   it('异步动作在会话结束后迟到，不挂到新会话', async () => {
     const executor = new DeferredExecutor();
-    const { channel, controller, tokens } = makeController(executor);
+    const { channel, controller } = makeController(executor);
     await controller.handle(serverFrame('session.start', sessionStart({ sessionId: SESSION_ID })));
     const pending = controller.handle(serverFrame('action.execute', {
       sessionId: SESSION_ID, action: 'click', params: { ref: 'e1' }, budgetSeq: 1,
@@ -195,7 +187,6 @@ describe('批次会话关联隔离（详设 3.2，本地回环）', () => {
     assert.equal(channel.last()?.type, 'session.closed');
     await controller.handle(serverFrame('session.start', sessionStart({
       sessionId: OTHER_SESSION_ID,
-      batchToken: tokens.sign({ sessionId: OTHER_SESSION_ID }),
     })));
     channel.clearSent();
 
@@ -236,25 +227,14 @@ describe('批次会话关联隔离（详设 3.2，本地回环）', () => {
     let server: MockRunnerServer | undefined;
     let client: RunnerControlClient | undefined;
     try {
-      server = await startMockRunnerServer({
-        onRegister: (_frame, ws) => {
-          server?.send(ws, {
-            type: 'register.ack', ts: new Date().toISOString(),
-            payload: { runnerId: 'runner-cli', owner: null, protocolVersion: 'v1' },
-          });
-        },
-      });
+      server = await startMockRunnerServer({ expectedAuthorization: 'Bearer task-token-fixture' });
       client = new RunnerControlClient({
-        url: server.url, mode: 'cli', heartbeatIntervalMs: 60_000,
+        url: server.url, taskToken: 'task-token-fixture', connectTimeoutMs: 5_000,
       });
       void client.start();
-      for (let i = 0; i < 50 && client.currentState !== 'ready'; i += 1) await sleep(20);
-      assert.equal(client.currentState, 'ready');
-      const register = server.received.find((frame) => frame['type'] === 'register');
-      const payload = register?.['payload'] as Record<string, unknown> | undefined;
-      assert.equal(payload?.['protocolVersion'], 'v1');
-
+      for (let i = 0; i < 100 && server.connections.length === 0; i += 1) await sleep(20);
       const ws = server.connections[0];
+      assert.ok(ws, 'connection was not established');
       if (ws) server.send(ws, { type: 'session.start', ts: new Date().toISOString(), payload: sessionStart() });
       await sleep(60);
       const batchReplies = server.received.filter((frame) => [
@@ -263,6 +243,19 @@ describe('批次会话关联隔离（详设 3.2，本地回环）', () => {
       assert.deepEqual(batchReplies, []);
     } finally {
       client?.stop();
+      await server?.close();
+    }
+  });
+
+  it('握手被拒（401）不重连、直接失败', async () => {
+    let server: MockRunnerServer | undefined;
+    try {
+      server = await startMockRunnerServer({ expectedAuthorization: 'Bearer the-right-token' });
+      const client = new RunnerControlClient({
+        url: server.url, taskToken: 'wrong-token', connectTimeoutMs: 5_000,
+      });
+      await assert.rejects(client.start(), /handshake rejected|connect failed/);
+    } finally {
       await server?.close();
     }
   });

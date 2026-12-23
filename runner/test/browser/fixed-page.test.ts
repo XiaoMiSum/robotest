@@ -93,7 +93,8 @@ describe('本地固定契约页浏览器用例', () => {
     const config: ResolvedSessionStart = {
       sessionId: 'b1f7ddbe-fef6-4b8a-a8b4-725ec2fc53c1',
       taskId: '0f5e4c8b-3a2d-4c9e-9b4f-9d2c30b3b0d1',
-      batchToken: 'opaque',
+      uploadCredential: 'opaque-upload-credential',
+      uploadCredentialExpiresAt: '2099-01-01T00:00:00.000Z',
       leaseTtlSec: 120,
       caseCount: 1,
       execParams: { actionTimeout: 10_000, allowEvaluate: true, readOnly: false },
@@ -414,7 +415,8 @@ function browserConfig(actionTimeout: number): ResolvedSessionStart {
   return {
     sessionId: 'b1f7ddbe-fef6-4b8a-a8b4-725ec2fc53c1',
     taskId: '0f5e4c8b-3a2d-4c9e-9b4f-9d2c30b3b0d1',
-    batchToken: 'opaque',
+    uploadCredential: 'opaque-upload-credential',
+      uploadCredentialExpiresAt: '2099-01-01T00:00:00.000Z',
     leaseTtlSec: 120,
     caseCount: 1,
     execParams: { actionTimeout, allowEvaluate: false, readOnly: false },

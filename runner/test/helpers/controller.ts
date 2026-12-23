@@ -1,11 +1,7 @@
 import type { ScreenshotUploadRequest, ScreenshotUploader } from '../../src/channel/screenshot-uploader.js';
-import type { ConnectionIdentity } from '../../src/protocol/connection.js';
-import type { RunnerMode } from '../../src/protocol/frames.js';
-import type { BatchTokenVerifier } from '../../src/session/batch-token.js';
 import { SessionController } from '../../src/session/controller.js';
 import type { ActionExecutor } from '../../src/session/executor.js';
-import { AcceptingTokenVerifier, DEFAULT_TOKEN_FIXTURE } from './batch-token.js';
-import { CONNECTION_NONCE, FIXED_NOW_MS, OWNER_ID, RUNNER_ID } from './ids.js';
+import { FIXED_NOW_MS } from './ids.js';
 import { LoopbackChannel } from './loopback-channel.js';
 import { StubExecutor } from './stub-executor.js';
 
@@ -24,39 +20,24 @@ export class RecordingUploader implements ScreenshotUploader {
 }
 
 export interface TestControllerOptions<T extends ActionExecutor = StubExecutor> {
-  mode?: RunnerMode;
-  ownerId?: string | null;
-  nonce?: string;
   now?: number;
   executor?: T;
-  verifier?: BatchTokenVerifier;
   uploader?: RecordingUploader;
+  /** 自动心跳间隔；契约测试默认关闭，手动调用 controller.heartbeat。 */
+  heartbeatIntervalMs?: number;
 }
 
-/** 本地回环控制器装配：令牌验签与上传均用测试替身，不接触真实服务、浏览器或对象存储。 */
+/** 本地回环控制器装配：上传用测试替身，不接触真实服务、浏览器或对象存储。 */
 export function createTestController<T extends ActionExecutor = StubExecutor>(
   options: TestControllerOptions<T> = {},
 ) {
-  const mode = options.mode ?? 'cli';
   const channel = new LoopbackChannel();
   const executor: T = options.executor ?? (new StubExecutor() as unknown as T);
-  const tokens = DEFAULT_TOKEN_FIXTURE;
-  const binding: { current: ConnectionIdentity | null } = {
-    current: {
-      runnerId: RUNNER_ID,
-      mode,
-      ownerId: mode === 'cli' ? null : options.ownerId ?? OWNER_ID,
-      connectionNonce: options.nonce ?? CONNECTION_NONCE,
-    },
-  };
   const uploader = options.uploader ?? new RecordingUploader();
   const controller = new SessionController(channel, executor, {
-    mode,
-    runnerId: () => RUNNER_ID,
-    connection: () => binding.current,
-    tokenVerifier: options.verifier ?? new AcceptingTokenVerifier(),
     uploader,
+    heartbeatIntervalMs: options.heartbeatIntervalMs ?? 0,
     now: () => options.now ?? FIXED_NOW_MS,
   });
-  return { channel, executor, controller, tokens, binding, uploader };
+  return { channel, executor, controller, uploader };
 }
