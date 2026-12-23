@@ -23,7 +23,9 @@ public class RunnerUploadAuthConfiguration {
             AuthUserDetailsFetcher<? extends AuthUserDetails<?, ?>> userDetailsFetcher) {
         FilterRegistrationBean<RunnerUploadAuthFilter> registration = new FilterRegistrationBean<>(
                 new RunnerUploadAuthFilter(credentials, taskMapper, userDetailsFetcher));
-        registration.addUrlPatterns("/api/files/upload-intents", "/api/files/*/complete", "/api/files/*/abort");
+        // servlet URL 模式不支持路径中段通配符（如 /api/files/*/abort），故按前缀注册，
+        // 由过滤器内部仅对三个上传端点收口，其余文件接口直接透传（详设 4.12）
+        registration.addUrlPatterns("/api/files/*");
         registration.setName("runnerUploadAuthFilter");
         // 必须晚于安全过滤链（默认 -100），否则上下文会被 SecurityContextHolderFilter 重置
         registration.setOrder(Ordered.LOWEST_PRECEDENCE);

@@ -24,6 +24,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
  * Runner 截图上传凭据鉴权（文件管理详设 4.12、5.1）。
@@ -38,6 +39,10 @@ public class RunnerUploadAuthFilter implements Filter {
     public static final String UPLOAD_AUTH_ATTRIBUTE = "robotest.runnerUploadAuth";
 
     public static final String UPLOAD_CREDENTIAL_HEADER = "X-Upload-Credential";
+
+    /** 上传凭据仅在三个上传端点生效：upload-intents、{id}/complete、{id}/abort（详设 4.12）。 */
+    private static final Pattern UPLOAD_ENDPOINT =
+            Pattern.compile("^/api/files/(?:upload-intents|[^/]+/(?:complete|abort))$");
 
     private final RunnerCredentialIssuer credentials;
     private final AiTaskMapper taskMapper;
@@ -58,11 +63,17 @@ public class RunnerUploadAuthFilter implements Filter {
             chain.doFilter(request, response);
             return;
         }
+        boolean uploadEndpoint = UPLOAD_ENDPOINT.matcher(resolvePath(httpRequest)).matches();
         String explicit = httpRequest.getHeader(UPLOAD_CREDENTIAL_HEADER);
         String bearer = SecurityFrameworkUtils.obtainAuthorization(httpRequest, "Authorization");
         boolean uploadCandidate = StringUtils.hasText(explicit)
                 || RunnerCredentialIssuer.UPLOAD_TOKEN_TYPE.equals(credentials.tokenType(bearer));
         if (uploadCandidate) {
+            // 上传凭据只授权三个上传端点；命中其它文件接口一律按不存在处理，避免凭据越权读取或删除其它文件
+            if (!uploadEndpoint) {
+                writeResult(httpResponse, Result.error(ErrorCodeConstants.FILE_NOT_FOUND));
+                return;
+            }
             String token = StringUtils.hasText(explicit) ? explicit.trim() : bearer;
             RunnerCredentialIssuer.UploadClaims claims = credentials.verifyUploadCredential(token);
             AiTask task = claims == null ? null : taskMapper.selectById(claims.taskId());
@@ -75,7 +86,12 @@ public class RunnerUploadAuthFilter implements Filter {
             chain.doFilter(request, response);
             return;
         }
-        // 用户登录态：与框架 JWT 过滤器同样核验 access token 后写入上下文
+        // 非上传端点已由安全过滤链正常鉴权，本过滤器直接透传，保持既有权限判定不变
+        if (!uploadEndpoint) {
+            chain.doFilter(request, response);
+            return;
+        }
+        // 上传端点在 permit-all 中放行，须在此对用户登录态兜底鉴权
         if (!StringUtils.hasText(bearer)) {
             writeResult(httpResponse, Result.error(GlobalErrorCodeConstants.UNAUTHORIZED));
             return;
@@ -94,6 +110,15 @@ public class RunnerUploadAuthFilter implements Filter {
         }
         SecurityFrameworkUtils.setLoginUser(details, httpRequest);
         chain.doFilter(request, response);
+    }
+
+    private String resolvePath(HttpServletRequest request) {
+        String uri = request.getRequestURI();
+        String context = request.getContextPath();
+        if (StringUtils.hasText(context) && uri.startsWith(context)) {
+            uri = uri.substring(context.length());
+        }
+        return uri;
     }
 
     private void authenticateAs(HttpServletRequest request, UUID submitterId) {
