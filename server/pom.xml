@@ -23,6 +23,9 @@
         <springdoc.version>3.1.1</springdoc.version>
         <!-- JavaParser：GitLab 集成源码扫描（详细设计 6.3，WP-0.1 已确认引入），解析器收敛在 TestSourceScanner 抽象之后 -->
         <javaparser.version>3.27.0</javaparser.version>
+        <!-- 执行端按需编排客户端（已确认新增）：Docker Engine API 与 Kubernetes 官方 Java 客户端，不引入 Rancher SDK -->
+        <docker-java.version>3.7.1</docker-java.version>
+        <kubernetes-client.version>28.0.0</kubernetes-client.version>
 
         <java.version>21</java.version>
         <maven.compiler.source>${java.version}</maven.compiler.source>
@@ -169,6 +172,25 @@
         <dependency>
             <groupId>org.aspectj</groupId>
             <artifactId>aspectjweaver</artifactId>
+        </dependency>
+
+        <!-- 执行端按需编排：Docker Engine API 客户端（一次性 Runner 容器） -->
+        <dependency>
+            <groupId>com.github.docker-java</groupId>
+            <artifactId>docker-java</artifactId>
+            <version>${docker-java.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.github.docker-java</groupId>
+            <artifactId>docker-java-transport-jersey</artifactId>
+            <version>${docker-java.version}</version>
+        </dependency>
+
+        <!-- 执行端按需编排：Kubernetes 官方 Java 客户端（一次性 Runner Job/Pod） -->
+        <dependency>
+            <groupId>io.kubernetes</groupId>
+            <artifactId>client-java</artifactId>
+            <version>${kubernetes-client.version}</version>
         </dependency>
 
         <dependency>

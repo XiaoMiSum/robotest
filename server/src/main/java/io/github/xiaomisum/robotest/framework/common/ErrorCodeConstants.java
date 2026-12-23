@@ -90,10 +90,11 @@ public class ErrorCodeConstants {
     public static final ErrorCode FT_SKIPPED_MANUAL_REJECTED = ErrorCode.of(1000011039, "跳过仅由 AI 执行产生");
     public static final ErrorCode FT_ENV_NOT_FOUND = ErrorCode.of(1000011040, "环境不存在");
     public static final ErrorCode FT_ENV_ENTRY_REFERENCED = ErrorCode.of(1000011041, "条目被预置动作引用，请先修改");
-    public static final ErrorCode RUNNER_NOT_AVAILABLE = ErrorCode.of(1000011042, "无可用执行端");
+    public static final ErrorCode RUNNER_NOT_AVAILABLE = ErrorCode.of(1000011042, "执行端编排服务不可用");
+    /** 历史保留：同计划重复发起已放开（同计划允许并发批次），不再由 UI 执行触发。 */
     public static final ErrorCode FT_PLAN_AI_RUNNING = ErrorCode.of(1000011043, "同计划已有进行中批次，禁止重复发起");
     public static final ErrorCode FT_MODEL_UNAVAILABLE = ErrorCode.of(1000011044, "所选模型不可用");
-    public static final ErrorCode RUNNER_BUSY = ErrorCode.of(1000011045, "执行端忙，请稍后重试");
+    public static final ErrorCode RUNNER_BUSY = ErrorCode.of(1000011045, "执行端并发已满，请稍后重试");
     public static final ErrorCode FT_ENV_ENTRY_DUPLICATE = ErrorCode.of(1000011046, "入口名称或账号别名重复");
     public static final ErrorCode FT_PRESET_REFERENCE_UNRESOLVED = ErrorCode.of(1000011047, "预置动作引用条目不存在");
     public static final ErrorCode FT_SNAPSHOT_REVISION_MISMATCH = ErrorCode.of(1000011048, "快照版本不匹配（计划内容已变更，请刷新后重试）");
@@ -103,6 +104,9 @@ public class ErrorCodeConstants {
     public static final ErrorCode FT_MODEL_NO_VISION = ErrorCode.of(1000011051, "所选模型不支持图像输入");
     public static final ErrorCode UI_SCREENSHOT_REF_INVALID = ErrorCode.of(1000011052, "截图引用无效");
     public static final ErrorCode PLAN_SNAPSHOT_LOCK_TIMEOUT = ErrorCode.of(1000011054, "计划正在被其他操作修改，请稍后重试");
+    public static final ErrorCode RUNNER_ORCHESTRATION_FAILED = ErrorCode.of(1000011055, "执行端编排失败");
+    public static final ErrorCode RUNNER_CONFIG_INVALID = ErrorCode.of(1000011056, "执行端编排配置不完整或参数非法");
+    public static final ErrorCode RUNNER_CONNECTION_TEST_FAILED = ErrorCode.of(1000011057, "执行端编排连接测试失败：{}");
 
     // ========== 项目模块管理 1,000,017,051-1,000,017,059（文档简写 70XX） ==========
     public static final ErrorCode PROJECT_MODULE_NOT_FOUND = ErrorCode.of(1000017051, "模块不存在");
