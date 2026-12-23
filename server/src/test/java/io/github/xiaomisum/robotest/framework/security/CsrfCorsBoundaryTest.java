@@ -25,9 +25,6 @@ class CsrfCorsBoundaryTest {
     private static final String SECURITY_CHAIN_CLASS =
             "xyz/migoo/framework/security/config/MiGooWebSecurityFilterChainConfiguration.class";
 
-    /** 安全规范 6.2 已登记的桌面端精确 Origin */
-    private static final String DESKTOP_ORIGIN = "app://robotest";
-
     /** Spring CORS 通配 / 任意 Origin 写法与凭据模式：业务源码均不得出现 */
     private static final List<String> CORS_WILDCARDS = List.of(
             "allowedOrigins(\"*\")",
@@ -60,18 +57,6 @@ class CsrfCorsBoundaryTest {
                         "禁止注册 CORS 通配 / 任意 Origin 或凭据模式（安全规范 6.2）：" + wildcard + " -> " + file);
             }
         }
-    }
-
-    @Test
-    void desktopCorsOriginIsExplicitlyDeclared() throws IOException {
-        boolean declared = false;
-        for (Path file : javaSources()) {
-            if (Files.readString(file).contains(DESKTOP_ORIGIN)) {
-                declared = true;
-                break;
-            }
-        }
-        assertTrue(declared, "桌面端 CORS 例外必须显式声明规范登记的精确 Origin：" + DESKTOP_ORIGIN);
     }
 
     @Test

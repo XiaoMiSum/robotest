@@ -6,18 +6,16 @@ import io.github.xiaomisum.robotest.framework.security.ProjectAccessGuard;
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiExecPrecheckRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.ai.RunnerPrecheckSnapshotDTO;
 import io.github.xiaomisum.robotest.model.entity.ai.AiModelConfig;
-import io.github.xiaomisum.robotest.model.entity.ai.AiTask;
 import io.github.xiaomisum.robotest.model.entity.plan.FtEnvironment;
 import io.github.xiaomisum.robotest.model.entity.plan.TestPlan;
 import io.github.xiaomisum.robotest.model.entity.plan.TestPlanNodeSnapshot;
 import io.github.xiaomisum.robotest.repository.ai.AiModelConfigMapper;
-import io.github.xiaomisum.robotest.repository.ai.AiTaskMapper;
 import io.github.xiaomisum.robotest.repository.plan.FtEnvironmentMapper;
 import io.github.xiaomisum.robotest.repository.plan.TestPlanMapper;
 import io.github.xiaomisum.robotest.repository.plan.TestPlanModuleSnapshotMapper;
 import io.github.xiaomisum.robotest.repository.plan.TestPlanNodeSnapshotMapper;
 import io.github.xiaomisum.robotest.service.ai.config.AiSettingsReader;
-import io.github.xiaomisum.robotest.service.websocket.runner.RunnerInstanceService;
+import io.github.xiaomisum.robotest.service.runner.RunnerOrchestrationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -29,7 +27,6 @@ import xyz.migoo.framework.common.exception.ServiceExceptionUtil;
 import xyz.migoo.framework.mybatis.core.LambdaQueryWrapperX;
 
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -44,7 +41,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-/** 预检只读分级、成员优先与未知用例派生（详设 3.7）。 */
+/** 预检只读分级、成员优先与编排可用性提示（详设 3.7）。 */
 @ExtendWith(MockitoExtension.class)
 class AiExecPrecheckServiceImplTest {
 
@@ -62,8 +59,7 @@ class AiExecPrecheckServiceImplTest {
     @Mock private TestPlanModuleSnapshotMapper moduleSnapshotMapper;
     @Mock private FtEnvironmentMapper environmentMapper;
     @Mock private AiModelConfigMapper modelMapper;
-    @Mock private AiTaskMapper taskMapper;
-    @Mock private RunnerInstanceService runnerInstanceService;
+    @Mock private RunnerOrchestrationService runnerOrchestrationService;
 
     private AiExecPrecheckServiceImpl service;
     private final PlanSnapshotRevisionCalculator revisionCalculator = new PlanSnapshotRevisionCalculator();
@@ -78,8 +74,7 @@ class AiExecPrecheckServiceImplTest {
         ReflectionTestUtils.setField(service, "moduleSnapshotMapper", moduleSnapshotMapper);
         ReflectionTestUtils.setField(service, "environmentMapper", environmentMapper);
         ReflectionTestUtils.setField(service, "modelMapper", modelMapper);
-        ReflectionTestUtils.setField(service, "taskMapper", taskMapper);
-        ReflectionTestUtils.setField(service, "runnerInstanceService", runnerInstanceService);
+        ReflectionTestUtils.setField(service, "runnerOrchestrationService", runnerOrchestrationService);
         ReflectionTestUtils.setField(service, "revisionCalculator", revisionCalculator);
     }
 
@@ -93,7 +88,7 @@ class AiExecPrecheckServiceImplTest {
                 () -> service.precheck(PROJECT_ID, WORKSPACE_ID, PLAN_ID, USER_ID));
 
         assertEquals(ErrorCodeConstants.NO_PERMISSION.code(), thrown.getCode());
-        verifyNoInteractions(planMapper, nodeSnapshotMapper, runnerInstanceService, taskMapper);
+        verifyNoInteractions(planMapper, nodeSnapshotMapper, runnerOrchestrationService);
     }
 
     @Test
@@ -106,7 +101,7 @@ class AiExecPrecheckServiceImplTest {
         assertFalse(resp.isRunnable());
         assertEquals("ai_disabled", resp.getBlockReason());
         assertEquals("hard", resp.getBlockType());
-        verifyNoInteractions(planMapper, runnerInstanceService);
+        verifyNoInteractions(planMapper, runnerOrchestrationService);
     }
 
     @Test
@@ -120,22 +115,14 @@ class AiExecPrecheckServiceImplTest {
         assertFalse(resp.isRunnable());
         assertEquals("plan_not_allowed", resp.getBlockReason());
         assertEquals("hard", resp.getBlockType());
-        verifyNoInteractions(runnerInstanceService);
+        verifyNoInteractions(runnerOrchestrationService);
     }
 
     @Test
     void completedPlan_passesPlanStatusGate_forRelaunch() {
-        when(settingsReader.settings()).thenReturn(
-                new AiSettingsReader.AiSettings(true, MODEL_ID, 600, 2));
-        TestPlan plan = new TestPlan();
-        plan.setId(PLAN_ID);
-        plan.setProjectId(PROJECT_ID);
-        plan.setStatus(Constants.Status.COMPLETED);
-        when(planMapper.selectById(PLAN_ID)).thenReturn(plan);
-        RunnerPrecheckSnapshotDTO runner = new RunnerPrecheckSnapshotDTO();
-        runner.setAvailable(false);
-        runner.setBusy(false);
-        when(runnerInstanceService.precheck(USER_ID)).thenReturn(runner);
+        stubSettingsAndPlan(Constants.Status.COMPLETED);
+        stubRunner(runnerSnapshot(false, false));
+        stubSelectableFields(1);
 
         AiExecPrecheckRespDTO resp = service.precheck(PROJECT_ID, WORKSPACE_ID, PLAN_ID, USER_ID);
 
@@ -158,42 +145,14 @@ class AiExecPrecheckServiceImplTest {
         assertFalse(resp.isRunnable());
         assertEquals("plan_not_allowed", resp.getBlockReason());
         assertEquals("hard", resp.getBlockType());
-        verifyNoInteractions(runnerInstanceService);
-    }
-
-    @Test
-    void duplicateRunning_isHardBlock_withoutRunnerOrEnvironmentLookup() {
-        stubMemberAndPlan();
-        AiTask running = new AiTask();
-        running.setId(UUID.randomUUID());
-        when(taskMapper.findRunningUiByPlanId(PROJECT_ID, PLAN_ID)).thenReturn(running);
-
-        AiExecPrecheckRespDTO resp = service.precheck(PROJECT_ID, WORKSPACE_ID, PLAN_ID, USER_ID);
-
-        assertFalse(resp.isRunnable());
-        assertEquals("duplicate_running", resp.getBlockReason());
-        assertEquals("hard", resp.getBlockType());
-        assertEquals(running.getId(), resp.getProgress().getRunningTaskId());
-        assertNotNullRevision(resp);
-        verifyNoInteractions(runnerInstanceService, environmentMapper);
     }
 
     @Test
     void noRunner_isCorrectable_andStillReturnsSelectableFields() {
-        stubMemberAndPlan();
-        when(taskMapper.findRunningUiByPlanId(PROJECT_ID, PLAN_ID)).thenReturn(null);
-        RunnerPrecheckSnapshotDTO runner = new RunnerPrecheckSnapshotDTO();
-        runner.setAvailable(false);
-        runner.setBusy(false);
-        when(runnerInstanceService.precheck(USER_ID)).thenReturn(runner);
-        FtEnvironment env = new FtEnvironment();
-        env.setId(ENV_ID);
-        env.setName("staging");
-        env.setIsDefault(true);
-        when(environmentMapper.listByProject(PROJECT_ID)).thenReturn(List.of(env));
-        when(modelMapper.selectList(any(LambdaQueryWrapperX.class))).thenReturn(List.of(textModel()));
-        when(nodeSnapshotMapper.listCaseSnapshotsByPlanId(PLAN_ID))
-                .thenReturn(List.of(caseNode(UUID.randomUUID(), "untested", 1)));
+        stubSettingsAndPlan(Constants.Status.IN_PROGRESS);
+        RunnerPrecheckSnapshotDTO runner = runnerSnapshot(false, false);
+        stubRunner(runner);
+        stubSelectableFields(1);
 
         AiExecPrecheckRespDTO resp = service.precheck(PROJECT_ID, WORKSPACE_ID, PLAN_ID, USER_ID);
 
@@ -212,12 +171,23 @@ class AiExecPrecheckServiceImplTest {
     }
 
     @Test
+    void runnerBusy_isCorrectable_withWaitRunnerHint() {
+        stubSettingsAndPlan(Constants.Status.IN_PROGRESS);
+        stubRunner(runnerSnapshot(false, true));
+        stubSelectableFields(1);
+
+        AiExecPrecheckRespDTO resp = service.precheck(PROJECT_ID, WORKSPACE_ID, PLAN_ID, USER_ID);
+
+        assertFalse(resp.isRunnable());
+        assertEquals("runner_busy", resp.getBlockReason());
+        assertEquals("correctable", resp.getBlockType());
+        assertTrue(resp.getCorrectableActions().contains("wait_runner"));
+    }
+
+    @Test
     void noEnvironment_isCorrectable_andStillReturnsModelsAndCases() {
-        stubMemberAndPlan();
-        when(taskMapper.findRunningUiByPlanId(PROJECT_ID, PLAN_ID)).thenReturn(null);
-        RunnerPrecheckSnapshotDTO runner = new RunnerPrecheckSnapshotDTO();
-        runner.setAvailable(true);
-        when(runnerInstanceService.precheck(USER_ID)).thenReturn(runner);
+        stubSettingsAndPlan(Constants.Status.IN_PROGRESS);
+        stubRunner(runnerSnapshot(true, false));
         when(environmentMapper.listByProject(PROJECT_ID)).thenReturn(List.of());
         when(modelMapper.selectList(any(LambdaQueryWrapperX.class))).thenReturn(List.of(textModel()));
         when(nodeSnapshotMapper.listCaseSnapshotsByPlanId(PLAN_ID))
@@ -233,16 +203,9 @@ class AiExecPrecheckServiceImplTest {
 
     @Test
     void noPlanCases_isHardBlock_afterFieldsLoaded() {
-        stubMemberAndPlan();
-        when(taskMapper.findRunningUiByPlanId(PROJECT_ID, PLAN_ID)).thenReturn(null);
-        RunnerPrecheckSnapshotDTO runner = new RunnerPrecheckSnapshotDTO();
-        runner.setAvailable(true);
-        when(runnerInstanceService.precheck(USER_ID)).thenReturn(runner);
-        FtEnvironment env = new FtEnvironment();
-        env.setId(ENV_ID);
-        env.setName("staging");
-        env.setIsDefault(true);
-        when(environmentMapper.listByProject(PROJECT_ID)).thenReturn(List.of(env));
+        stubSettingsAndPlan(Constants.Status.IN_PROGRESS);
+        stubRunner(runnerSnapshot(true, false));
+        when(environmentMapper.listByProject(PROJECT_ID)).thenReturn(List.of(defaultEnv()));
         when(modelMapper.selectList(any(LambdaQueryWrapperX.class))).thenReturn(List.of(textModel()));
         when(nodeSnapshotMapper.listCaseSnapshotsByPlanId(PLAN_ID)).thenReturn(List.of());
 
@@ -254,53 +217,10 @@ class AiExecPrecheckServiceImplTest {
     }
 
     @Test
-    void actionOutcomeUnknown_comesFromAbortMeta_andDefaultCandidatesExcludeIt() {
-        stubMemberAndPlan();
-        when(taskMapper.findRunningUiByPlanId(PROJECT_ID, PLAN_ID)).thenReturn(null);
-        RunnerPrecheckSnapshotDTO runner = new RunnerPrecheckSnapshotDTO();
-        runner.setAvailable(true);
-        when(runnerInstanceService.precheck(USER_ID)).thenReturn(runner);
-        FtEnvironment env = new FtEnvironment();
-        env.setId(ENV_ID);
-        env.setName("staging");
-        env.setIsDefault(true);
-        when(environmentMapper.listByProject(PROJECT_ID)).thenReturn(List.of(env));
-        when(modelMapper.selectList(any(LambdaQueryWrapperX.class))).thenReturn(List.of(visionModel()));
-
-        UUID unknownId = UUID.randomUUID();
-        UUID blockedId = UUID.randomUUID();
-        TestPlanNodeSnapshot unknown = caseNode(unknownId, "block", 1);
-        TestPlanNodeSnapshot blocked = caseNode(blockedId, "block", 2);
-        when(nodeSnapshotMapper.listCaseSnapshotsByPlanId(PLAN_ID)).thenReturn(List.of(unknown, blocked));
-        AiTask aborted = new AiTask();
-        aborted.setAbortMeta(Map.of("unknownCaseIds",
-                List.of(Map.of("snapshotNodeId", unknownId.toString()))));
-        when(taskMapper.findLatestAbortedUiByPlanId(PROJECT_ID, PLAN_ID)).thenReturn(aborted);
-
-        AiExecPrecheckRespDTO resp = service.precheck(PROJECT_ID, WORKSPACE_ID, PLAN_ID, USER_ID);
-
-        assertTrue(resp.isRunnable());
-        assertEquals(2, resp.getTotalAssociated());
-        assertEquals(1, resp.getCandidateCount());
-        assertTrue(resp.getCases().get(0).isActionOutcomeUnknown());
-        assertFalse(resp.getCases().get(1).isActionOutcomeUnknown());
-        assertEquals("staging", resp.getBoundEnvironmentName());
-    }
-
-    @Test
     void textOnlyModel_doesNotBlockPrecheck() {
-        stubMemberAndPlan();
-        RunnerPrecheckSnapshotDTO runner = new RunnerPrecheckSnapshotDTO();
-        runner.setAvailable(true);
-        when(runnerInstanceService.precheck(USER_ID)).thenReturn(runner);
-        FtEnvironment env = new FtEnvironment();
-        env.setId(ENV_ID);
-        env.setName("staging");
-        env.setIsDefault(true);
-        when(environmentMapper.listByProject(PROJECT_ID)).thenReturn(List.of(env));
-        when(modelMapper.selectList(any(LambdaQueryWrapperX.class))).thenReturn(List.of(textModel()));
-        when(nodeSnapshotMapper.listCaseSnapshotsByPlanId(PLAN_ID))
-                .thenReturn(List.of(caseNode(UUID.randomUUID(), "untested", 1)));
+        stubSettingsAndPlan(Constants.Status.IN_PROGRESS);
+        stubRunner(runnerSnapshot(true, false));
+        stubSelectableFields(1);
 
         AiExecPrecheckRespDTO resp = service.precheck(PROJECT_ID, WORKSPACE_ID, PLAN_ID, USER_ID);
 
@@ -314,55 +234,69 @@ class AiExecPrecheckServiceImplTest {
     }
 
     @Test
-    void zeroCandidate_staysRunnable_forManualRelaunch() {
-        stubMemberAndPlan();
-        when(taskMapper.findRunningUiByPlanId(PROJECT_ID, PLAN_ID)).thenReturn(null);
-        RunnerPrecheckSnapshotDTO runner = new RunnerPrecheckSnapshotDTO();
-        runner.setAvailable(true);
-        when(runnerInstanceService.precheck(USER_ID)).thenReturn(runner);
-        FtEnvironment env = new FtEnvironment();
-        env.setId(ENV_ID);
-        env.setName("staging");
-        env.setIsDefault(true);
-        when(environmentMapper.listByProject(PROJECT_ID)).thenReturn(List.of(env));
+    void allCasesReturnedRegardlessOfLastResult() {
+        stubSettingsAndPlan(Constants.Status.IN_PROGRESS);
+        stubRunner(runnerSnapshot(true, false));
+        when(environmentMapper.listByProject(PROJECT_ID)).thenReturn(List.of(defaultEnv()));
         when(modelMapper.selectList(any(LambdaQueryWrapperX.class))).thenReturn(List.of(textModel()));
-        when(nodeSnapshotMapper.listCaseSnapshotsByPlanId(PLAN_ID))
-                .thenReturn(List.of(caseNode(UUID.randomUUID(), "pass", 1)));
+        when(nodeSnapshotMapper.listCaseSnapshotsByPlanId(PLAN_ID)).thenReturn(List.of(
+                caseNode(UUID.randomUUID(), "pass", 1),
+                caseNode(UUID.randomUUID(), "block", 2)));
 
         AiExecPrecheckRespDTO resp = service.precheck(PROJECT_ID, WORKSPACE_ID, PLAN_ID, USER_ID);
 
-        // 默认重发候选为零只影响「自定义」下的预勾选，不阻断发起（详设 09 §3.7）
+        // scope=all 默认下发全部关联用例，不按结果状态过滤（详设 09 §3.7）
         assertTrue(resp.isRunnable());
         assertNull(resp.getBlockReason());
-        assertEquals(0, resp.getCandidateCount());
-        assertEquals(1, resp.getCases().size());
+        assertEquals(2, resp.getTotalAssociated());
+        assertEquals(2, resp.getCases().size());
         assertNotNull(resp.getParams());
         assertEquals(UiExecutionInput.STEP_ACTION_MAX / 4, resp.getParams().getStepActionLimit());
         assertEquals(UiExecutionInput.STEP_ACTION_MAX, resp.getParams().getStepActionLimitMax());
     }
 
-    private void stubMemberAndPlan() {
+    private void stubSettingsAndPlan(String status) {
         when(settingsReader.settings()).thenReturn(
                 new AiSettingsReader.AiSettings(true, MODEL_ID, 600, 2));
         TestPlan plan = new TestPlan();
         plan.setId(PLAN_ID);
         plan.setProjectId(PROJECT_ID);
-        plan.setStatus(Constants.Status.IN_PROGRESS);
+        plan.setStatus(status);
         when(planMapper.selectById(PLAN_ID)).thenReturn(plan);
         when(nodeSnapshotMapper.listRevisionNodesByPlanId(PLAN_ID)).thenReturn(List.of());
         when(moduleSnapshotMapper.listRevisionModulesByPlanId(PLAN_ID)).thenReturn(List.of());
     }
 
-    private void assertNotNullRevision(AiExecPrecheckRespDTO resp) {
-        assertTrue(resp.getSnapshotRevision() != null && resp.getSnapshotRevision().startsWith("s-"));
+    private void stubRunner(RunnerPrecheckSnapshotDTO runner) {
+        when(runnerOrchestrationService.precheckSnapshot()).thenReturn(runner);
     }
 
-    private static AiModelConfig visionModel() {
-        AiModelConfig model = new AiModelConfig();
-        model.setId(MODEL_ID);
-        model.setName("vision-model");
-        model.setCapabilities(List.of(AiSettingsReader.CAPABILITY_VISION));
-        return model;
+    private void stubSelectableFields(int caseCount) {
+        when(environmentMapper.listByProject(PROJECT_ID)).thenReturn(List.of(defaultEnv()));
+        when(modelMapper.selectList(any(LambdaQueryWrapperX.class))).thenReturn(List.of(textModel()));
+        List<TestPlanNodeSnapshot> cases = new java.util.ArrayList<>();
+        for (int i = 1; i <= caseCount; i++) {
+            cases.add(caseNode(UUID.randomUUID(), "untested", i));
+        }
+        when(nodeSnapshotMapper.listCaseSnapshotsByPlanId(PLAN_ID)).thenReturn(cases);
+    }
+
+    private static RunnerPrecheckSnapshotDTO runnerSnapshot(boolean available, boolean busy) {
+        RunnerPrecheckSnapshotDTO dto = new RunnerPrecheckSnapshotDTO();
+        dto.setAvailable(available);
+        dto.setBusy(busy);
+        dto.setOrchestrator("docker");
+        dto.setRunning(0);
+        dto.setMaxConcurrent(4);
+        return dto;
+    }
+
+    private static FtEnvironment defaultEnv() {
+        FtEnvironment env = new FtEnvironment();
+        env.setId(ENV_ID);
+        env.setName("staging");
+        env.setIsDefault(true);
+        return env;
     }
 
     private static AiModelConfig textModel() {

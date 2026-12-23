@@ -1,35 +1,48 @@
 package io.github.xiaomisum.robotest.service.websocket.runner;
 
 /**
- * Runner 注册控制面常量（Runner 详设 3.1–3.2 与 AI UI 详设 4.1）。
- * <p>帧类型只登记 WP-3.1 收发集合；批次帧属 WP-5，不在此登记。
+ * Runner 单次会话通道常量（AI UI 详设 4.1、Runner 详设 3.1–3.2）。
+ * <p>仅保留一次性编排会话所需的帧类型与协议版本；执行端不再常驻注册、无实例池、无首帧身份声明。
  */
 public final class RunnerConstants {
 
     private RunnerConstants() {
     }
 
-    /** 桌面壳托管实例，握手复用登录态业务 access token */
-    public static final String MODE_DESKTOP_HOSTED = "desktop-hosted";
+    /** Runner 与服务器约定的唯一协议版本；不匹配握手拒绝（HTTP 426）。 */
+    public static final String PROTOCOL_VERSION = "v3";
 
-    /** 公共实例，握手不带凭据 */
-    public static final String MODE_CLI = "cli";
+    /** 握手请求头：协议版本。 */
+    public static final String PROTOCOL_VERSION_HEADER = "X-Runner-Protocol-Version";
 
-    public static final String STATUS_ONLINE = "online";
-    public static final String STATUS_OFFLINE = "offline";
-    public static final String HEARTBEAT_IDLE = "idle";
-    public static final String HEARTBEAT_BUSY = "busy";
+    public static final String STATUS_PENDING = "pending";
+    public static final String STATUS_PROVISIONING = "provisioning";
+    public static final String STATUS_RUNNING = "running";
+    public static final String STATUS_FINISHED = "finished";
+    public static final String STATUS_FAILED = "failed";
+    public static final String STATUS_CANCELLED = "cancelled";
 
-    public static final String FRAME_REGISTER = "register";
-    public static final String FRAME_REGISTER_ACK = "register.ack";
-    public static final String FRAME_HEARTBEAT = "heartbeat";
+    /** 服务端下行帧。 */
     public static final String FRAME_ERROR = "error";
+    public static final String FRAME_SESSION_START = "session.start";
+    public static final String FRAME_UPLOAD_CREDENTIAL = "upload.credential";
+    public static final String FRAME_CREDENTIAL_GRANT = "credential.grant";
+    public static final String FRAME_INITIAL_ACTIONS_EXECUTE = "initial_actions.execute";
+    public static final String FRAME_ACTION_EXECUTE = "action.execute";
+    public static final String FRAME_OBSERVE = "observe";
+    public static final String FRAME_SESSION_END = "session.end";
 
-    public static final String ERROR_PROTOCOL_VERSION = "PROTOCOL_VERSION";
-    public static final String CONTROL_PROTOCOL_VERSION = "v1";
-    public static final String BATCH_PROTOCOL_VERSION = "v2";
+    /** Runner 上行帧。 */
+    public static final String FRAME_SESSION_READY = "session.ready";
+    public static final String FRAME_INITIAL_ACTIONS_RESULT = "initial_actions.result";
+    public static final String FRAME_ACTION_RESULT = "action.result";
+    public static final String FRAME_OBSERVE_RESULT = "observe.result";
+    public static final String FRAME_HEARTBEAT = "heartbeat";
+    public static final String FRAME_SESSION_CLOSED = "session.closed";
+
     public static final String ERROR_WS_PROTOCOL_INVALID = "WS_PROTOCOL_INVALID";
+    public static final String ERROR_PROTOCOL_VERSION = "PROTOCOL_VERSION";
 
-    /** Runner 侧实例标识上限（详设 2.3 varchar(64)） */
-    public static final int RUNNER_ID_MAX_LENGTH = 64;
+    /** 业务层单帧硬保护上限（容器层同值，仅作保护；真正限制读数据库 max_frame_bytes）。 */
+    public static final int CONTAINER_MAX_FRAME_BYTES = 8 * 1024 * 1024;
 }

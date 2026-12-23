@@ -22,11 +22,6 @@ robotest:
   env:
     # 仅限本地开发的非生产示例值（Base64 编码 32 字节）
     secret-key: ${ENV_SECRET_KEY:4chJwgVabFLPyA0Mty7RDhu7lXR5Hik2QZ0FJjS3rtI=}
-  runner:
-    # 仅限本地联调的批次令牌签名（Ed25519），与 desktop dev 内置公钥配对；禁止用于共享或生产环境
-    batch-issuer: ${ROBOTEST_RUNNER_BATCH_ISSUER:robotest-dev}
-    batch-key-id: ${ROBOTEST_RUNNER_BATCH_KEY_ID:dev}
-    batch-private-key: ${ROBOTEST_RUNNER_BATCH_PRIVATE_KEY:MC4CAQAwBQYDK2VwBCIEINQ37CwMui0jZbx7q4biarnEP8+2sJHczRkWLyfqNlep}
   api-test:
     import:
       url-policy: ${IMPORT_URL_POLICY:intranet}

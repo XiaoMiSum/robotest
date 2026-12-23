@@ -16,8 +16,8 @@ public class AiExecPrecheckRespDTO {
     @Schema(description = "当前是否可发起；false 时按 blockType 区分硬阻断与可修正阻断")
     private boolean runnable;
 
-    @Schema(description = "阻断原因码：ai_disabled / plan_not_allowed / duplicate_running / no_runner / runner_busy / environment_required / no_plan_cases",
-            allowableValues = {"ai_disabled", "plan_not_allowed", "duplicate_running",
+    @Schema(description = "阻断原因码：ai_disabled / plan_not_allowed / no_runner / runner_busy / environment_required / no_plan_cases",
+            allowableValues = {"ai_disabled", "plan_not_allowed",
                     "no_runner", "runner_busy", "environment_required", "no_plan_cases"})
     private String blockReason;
 
@@ -45,15 +45,11 @@ public class AiExecPrecheckRespDTO {
 
     private int totalAssociated;
 
-    private int candidateCount;
-
     private List<CaseItem> cases;
 
     private Params params;
 
     private RunnerPrecheckSnapshotDTO runner;
-
-    private Progress progress;
 
     @Data
     @Schema(description = "可选模型；imageInput 由 capabilities.vision 映射，仅作兼容信息字段，不影响发起与模型调用")
@@ -75,14 +71,13 @@ public class AiExecPrecheckRespDTO {
     }
 
     @Data
-    @Schema(description = "计划关联用例及默认重发候选判定")
+    @Schema(description = "计划关联用例（全部返回，不按执行状态过滤）")
     public static class CaseItem {
         private UUID id;
         private String title;
         private String priority;
         private UUID documentId;
         private String lastResult;
-        private boolean actionOutcomeUnknown;
     }
 
     @Data
@@ -90,11 +85,5 @@ public class AiExecPrecheckRespDTO {
     public static class Params {
         private int stepActionLimit;
         private int stepActionLimitMax;
-    }
-
-    @Data
-    @Schema(description = "同计划进行中批次提示")
-    public static class Progress {
-        private UUID runningTaskId;
     }
 }

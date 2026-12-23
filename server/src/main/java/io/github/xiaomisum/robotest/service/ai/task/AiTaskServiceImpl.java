@@ -22,7 +22,7 @@ import io.github.xiaomisum.robotest.model.dto.response.ai.AiTaskTraceEventRespDT
 import io.github.xiaomisum.robotest.model.dto.response.ai.AiTerminateReasonRespDTO;
 import io.github.xiaomisum.robotest.model.dto.response.file.FileAccessUrlRespDTO;
 import io.github.xiaomisum.robotest.model.entity.ai.AiModelConfig;
-import io.github.xiaomisum.robotest.model.entity.ai.AiRunnerInstance;
+import io.github.xiaomisum.robotest.model.entity.ai.AiRunnerJob;
 import io.github.xiaomisum.robotest.model.entity.ai.AiTask;
 import io.github.xiaomisum.robotest.model.entity.ai.AiTaskAdoption;
 import io.github.xiaomisum.robotest.model.entity.ai.AiTaskExecution;
@@ -31,7 +31,7 @@ import io.github.xiaomisum.robotest.model.entity.ai.AiTaskTraceEvent;
 import io.github.xiaomisum.robotest.model.entity.ai.UiActionLog;
 import io.github.xiaomisum.robotest.model.entity.file.FileResource;
 import io.github.xiaomisum.robotest.model.entity.plan.TestPlanNodeSnapshot;
-import io.github.xiaomisum.robotest.repository.ai.AiRunnerInstanceMapper;
+import io.github.xiaomisum.robotest.repository.ai.AiRunnerJobMapper;
 import io.github.xiaomisum.robotest.repository.ai.AiTaskAdoptionMapper;
 import io.github.xiaomisum.robotest.repository.ai.AiTaskExecutionMapper;
 import io.github.xiaomisum.robotest.repository.ai.AiTaskMapper;
@@ -52,12 +52,11 @@ import io.github.xiaomisum.robotest.service.ai.ui.UiExecutionSessionStarter;
 import io.github.xiaomisum.robotest.service.ai.ui.UiExecutionSupport;
 import io.github.xiaomisum.robotest.service.domain.file.S3StorageService;
 import io.github.xiaomisum.robotest.service.domain.plan.TestPlanService;
-import io.github.xiaomisum.robotest.service.websocket.runner.RunnerBatchSessions;
-import io.github.xiaomisum.robotest.service.websocket.runner.RunnerInstanceService;
+import io.github.xiaomisum.robotest.service.runner.RunnerOrchestrationService;
+import io.github.xiaomisum.robotest.service.websocket.runner.RunnerConstants;
 import jakarta.annotation.Resource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.core.task.TaskRejectedException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -153,13 +152,9 @@ public class AiTaskServiceImpl implements AiTaskService {
     @Resource
     private TestPlanService testPlanService;
     @Resource
-    private RunnerInstanceService runnerInstanceService;
+    private RunnerOrchestrationService runnerOrchestrationService;
     @Resource
-    private AiRunnerInstanceMapper runnerInstanceMapper;
-    @Resource
-    private UiExecutionSessionStarter uiExecutionSessionStarter;
-    @Resource
-    private RunnerBatchSessions runnerBatchSessions;
+    private AiRunnerJobMapper runnerJobMapper;
     @Resource
     private FileResourceMapper fileResourceMapper;
     @Resource
@@ -200,63 +195,51 @@ public class AiTaskServiceImpl implements AiTaskService {
         // 批次消费者已接线（Runner v2 + 主循环）；预检与提交不再做额外能力开关拦截。
         UiExecutionSupport.Validated validated = uiExecutionSupport.validate(rawInput, projectId);
         UUID planId = validated.plan().getId();
-        if (taskMapper.findRunningUiByPlanId(projectId, planId) != null) {
-            throw ServiceExceptionUtil.get(ErrorCodeConstants.FT_PLAN_AI_RUNNING);
-        }
+        // 提交前编排可用性与并发容量校验（预检只提示）；未配置 / 不可达 / 并发已满在此直接失败
+        runnerOrchestrationService.ensureSubmittable();
         Map<String, Object> budget = budgetGuard.sign(Map.of(), null);
         TransactionTemplate template = new TransactionTemplate(transactionManager);
         CreatedRun created;
-        try {
-            created = template.execute(status -> {
-                planSnapshotLock.lock(planId);
-                if (taskMapper.findRunningUiByPlanId(projectId, planId) != null) {
-                    throw ServiceExceptionUtil.get(ErrorCodeConstants.FT_PLAN_AI_RUNNING);
+        created = template.execute(status -> {
+            planSnapshotLock.lock(planId);
+            if (!validated.snapshotRevision().equals(uiExecutionSupport.currentRevision(planId))) {
+                throw ServiceExceptionUtil.get(ErrorCodeConstants.FT_SNAPSHOT_REVISION_MISMATCH);
+            }
+            // 事务内再次校验并发容量并固化当前生效编排器；保存/切换配置不终止进行中批次
+            String orchestrator = runnerOrchestrationService.ensureCapacityForJob();
+            // 批次创建同事务内开始计划：失败整笔回滚，计划状态不会先于任务生效
+            testPlanService.startPlanForAiExecution(projectId, planId, userId);
+            Map<String, Object> frozen = uiExecutionSupport.freeze(validated, budget);
+            AiTask task = new AiTask();
+            task.setType(Constants.AiTaskType.UI_EXECUTION);
+            task.setTitle(AiTaskTitleResolver.resolve(Constants.AiTaskType.UI_EXECUTION,
+                    validated.plan().getName()));
+            task.setStatus(Constants.AiTaskFlowStatus.RUNNING);
+            task.setProjectId(projectId);
+            task.setWorkspaceId(workspaceId);
+            task.setSubmittedBy(userId);
+            task.setInput(frozen);
+            task.setTokensIn(0);
+            task.setTokensOut(0);
+            taskMapper.insert(task);
+            AiTaskExecution execution = createExecution(task.getId(), userId,
+                    Constants.AiTaskType.UI_EXECUTION, validated.model().getId(), budget, null);
+            AiRunnerJob job = new AiRunnerJob();
+            job.setTaskId(task.getId());
+            job.setExecutionId(execution.getId());
+            job.setOrchestrator(orchestrator);
+            job.setStatus(RunnerConstants.STATUS_PENDING);
+            runnerJobMapper.insert(job);
+            UUID jobId = job.getId();
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    // 事务提交后异步拉起一次性 Runner：建资源、下发 session.start、驱动主循环
+                    runnerOrchestrationService.start(task, execution.getId(), jobId);
                 }
-                if (!validated.snapshotRevision().equals(uiExecutionSupport.currentRevision(planId))) {
-                    throw ServiceExceptionUtil.get(ErrorCodeConstants.FT_SNAPSHOT_REVISION_MISMATCH);
-                }
-                // 批次创建同事务内开始计划：失败整笔回滚，计划状态不会先于任务生效
-                testPlanService.startPlanForAiExecution(projectId, planId, userId);
-                Map<String, Object> frozen = uiExecutionSupport.freeze(validated, budget);
-                AiTask task = new AiTask();
-                task.setType(Constants.AiTaskType.UI_EXECUTION);
-                task.setTitle(AiTaskTitleResolver.resolve(Constants.AiTaskType.UI_EXECUTION,
-                        validated.plan().getName()));
-                task.setStatus(Constants.AiTaskFlowStatus.RUNNING);
-                task.setProjectId(projectId);
-                task.setWorkspaceId(workspaceId);
-                task.setSubmittedBy(userId);
-                task.setInput(frozen);
-                task.setTokensIn(0);
-                task.setTokensOut(0);
-                taskMapper.insert(task);
-                RunnerInstanceService.DispatchResult dispatch = runnerInstanceService.dispatch(
-                        new RunnerInstanceService.DispatchCommand(userId, task.getId()));
-                Map<String, Object> runnerInfo = new LinkedHashMap<>();
-                runnerInfo.put("runnerId", dispatch.runnerId());
-                runnerInfo.put("mode", dispatch.mode());
-                runnerInfo.put("leaseExpiresAt", dispatch.leaseExpiresAt() == null
-                        ? null : dispatch.leaseExpiresAt().toString());
-                frozen.put("runner", runnerInfo);
-                taskMapper.updateInput(task.getId(), frozen);
-                task.setInput(frozen);
-                AiTaskExecution execution = createExecution(task.getId(), userId,
-                        Constants.AiTaskType.UI_EXECUTION, validated.model().getId(), budget, null);
-                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                    @Override
-                    public void afterCommit() {
-                        try {
-                            uiExecutionSessionStarter.start(task, execution.getId(), dispatch);
-                        } catch (TaskRejectedException ignored) {
-                            uiExecutionSessionStarter.fail(task.getId(), execution.getId(), dispatch.runnerId());
-                        }
-                    }
-                });
-                return new CreatedRun(task, execution);
             });
-        } catch (org.springframework.dao.DuplicateKeyException e) {
-            throw ServiceExceptionUtil.get(ErrorCodeConstants.FT_PLAN_AI_RUNNING);
-        }
+            return new CreatedRun(task, execution);
+        });
         if (created == null) {
             throw new IllegalStateException("UI 批次创建事务未返回结果");
         }
@@ -594,11 +577,7 @@ public class AiTaskServiceImpl implements AiTaskService {
                     ErrorCodeConstants.AI_TASK_ABORTED_BY_USER.code(), ABORT_MSG, abortMeta)) {
                 throw ServiceExceptionUtil.get(ErrorCodeConstants.AI_EXECUTION_FINISHED);
             }
-            AiRunnerInstance leased = runnerInstanceMapper.selectByCurrentTaskId(taskId);
-            runnerBatchSessions.end(taskId, "cancelled");
-            if (leased != null) {
-                runnerInstanceService.release(leased.getRunnerId(), taskId);
-            }
+            runnerOrchestrationService.cancel(executionId);
             return buildDetailResp(taskMapper.selectById(taskId), null, loginUser);
         }
         if (!executionLifecycle.terminate(taskId, executionId,

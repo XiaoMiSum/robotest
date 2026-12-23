@@ -11,10 +11,11 @@ import io.github.xiaomisum.robotest.service.ai.task.core.BudgetGuard;
 import io.github.xiaomisum.robotest.service.ai.task.core.ExecutionControl;
 import io.github.xiaomisum.robotest.service.ai.task.core.ExecutionLifecycle;
 import io.github.xiaomisum.robotest.service.ai.task.core.TraceRecorder;
+import io.github.xiaomisum.robotest.service.runner.RunnerJobLifecycle;
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerActionResult;
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerBatchSessions;
-import io.github.xiaomisum.robotest.service.websocket.runner.RunnerInstanceService;
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerObserveResult;
+import io.github.xiaomisum.robotest.service.websocket.runner.RunnerSessionRef;
 import jakarta.annotation.Resource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -69,7 +70,7 @@ public class UiExecutionLoop {
     @Resource
     private ExecutionLifecycle lifecycle;
     @Resource
-    private RunnerInstanceService instances;
+    private RunnerJobLifecycle jobLifecycle;
     @Resource
     private TraceRecorder traces;
     @Resource
@@ -89,7 +90,7 @@ public class UiExecutionLoop {
     @Resource
     private UiPresetCredentials caseCredentials;
 
-    public void run(AiTask task, UUID executionId, RunnerInstanceService.DispatchResult dispatch) {
+    public void run(AiTask task, UUID executionId, RunnerSessionRef dispatch) {
         AiTaskExecution execution = executionMapper.selectById(executionId);
         if (execution == null || !Constants.AiTaskExecutionStatus.RUNNING.equals(execution.getStatus())) {
             return;
@@ -121,7 +122,7 @@ public class UiExecutionLoop {
     }
 
     private Map<String, Object> iterateCases(AiTask task, AiTaskExecution execution, AiModelConfig model,
-                                             RunnerInstanceService.DispatchResult dispatch,
+                                             RunnerSessionRef dispatch,
                                              ExecutionControl control) {
         UiExecutionInput input = UiExecutionInput.parse(task.getInput());
         Map<?, ?> frozen = task.getInput().get("frozen") instanceof Map<?, ?> value ? value : Map.of();
@@ -170,7 +171,7 @@ public class UiExecutionLoop {
     }
 
     private String runCase(AiTask task, AiTaskExecution execution, AiModelConfig model,
-                           RunnerInstanceService.DispatchResult dispatch, Map<?, ?> frozen,
+                           RunnerSessionRef dispatch, Map<?, ?> frozen,
                            UiActionPolicy.Config config, UiExecutionInput input, Map<String, Object> caseNode,
                            int caseSort, ExecutionControl control, int[] actions)
             throws CaseBlockSignal {
@@ -185,7 +186,7 @@ public class UiExecutionLoop {
     }
 
     private String runCaseInner(AiTask task, AiTaskExecution execution, AiModelConfig model,
-                           RunnerInstanceService.DispatchResult dispatch, Map<?, ?> frozen,
+                           RunnerSessionRef dispatch, Map<?, ?> frozen,
                            UiActionPolicy.Config config, UiExecutionInput input, Map<String, Object> caseNode,
                            UUID nodeId, int caseSort, ExecutionControl control, int[] actions,
                            Set<String> grantedAliases)
@@ -262,7 +263,7 @@ public class UiExecutionLoop {
                         grantedAliases);
                 RunnerActionResult result;
                 try {
-                    result = sessions.executeAction(dispatch, task.getId(), budgetSeq, decision.action(), params,
+                    result = sessions.executeAction(dispatch, budgetSeq, decision.action(), params,
                             ACTION_WAIT);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
@@ -307,7 +308,7 @@ public class UiExecutionLoop {
         UUID requestId = UUID.randomUUID();
         RunnerObserveResult observe;
         try {
-            observe = sessions.observe(dispatch, task.getId(), requestId, "verify", OBSERVE_WAIT);
+            observe = sessions.observe(dispatch, requestId, "verify", OBSERVE_WAIT);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new StopSignal("interrupted", ErrorCodeConstants.AI_MODEL_CALL_FAILED.code(),
@@ -472,7 +473,7 @@ public class UiExecutionLoop {
     }
 
     private void checkStop(AiTask task, UUID executionId,
-                           RunnerInstanceService.DispatchResult dispatch,
+                           RunnerSessionRef dispatch,
                            ExecutionControl control, int actions, String nodeId, int caseSort) {
         if (!lifecycle.isCurrentActive(task.getId(), executionId) || !isActiveExecution(task)) {
             throw new StopSignal("cancelled", ErrorCodeConstants.AI_TASK_ABORTED_BY_USER.code(), "用户中止或执行失活",
@@ -484,15 +485,15 @@ public class UiExecutionLoop {
         return Constants.AiTaskFlowStatus.RUNNING.equals(task.getStatus());
     }
 
-    private void finishSuccess(AiTask task, UUID executionId, RunnerInstanceService.DispatchResult dispatch,
+    private void finishSuccess(AiTask task, UUID executionId, RunnerSessionRef dispatch,
                                Map<String, Object> resultMeta, ExecutionLifecycle.Usage usage) {
         lifecycle.succeed(task.getId(), executionId, List.of(), resultMeta, usage, false);
         scheduleScreenshotCleanup(task, executionId);
         sessions.end(task.getId(), "done");
-        instances.release(dispatch.runnerId(), task.getId());
+        jobLifecycle.finish(dispatch.jobId());
     }
 
-    private void finishAbort(AiTask task, UUID executionId, RunnerInstanceService.DispatchResult dispatch,
+    private void finishAbort(AiTask task, UUID executionId, RunnerSessionRef dispatch,
                              String reason, int code, String message, Map<String, Object> partial, int actions,
                              ExecutionLifecycle.Usage usage) {
         Map<String, Object> abortMeta = new LinkedHashMap<>(partial);
@@ -505,7 +506,11 @@ public class UiExecutionLoop {
         lifecycle.terminateWithAbortMeta(task.getId(), executionId, code, message, abortMeta);
         scheduleScreenshotCleanup(task, executionId);
         sessions.end(task.getId(), "aborted");
-        instances.release(dispatch.runnerId(), task.getId());
+        if ("cancelled".equals(reason)) {
+            jobLifecycle.cancel(dispatch.jobId());
+        } else {
+            jobLifecycle.fail(dispatch.jobId(), reason);
+        }
     }
 
     /** 截图不随批次终态立即删除：登记保留期任务，由每日扫描按 verdict / 动作区分回收。 */
@@ -683,7 +688,7 @@ public class UiExecutionLoop {
      * 明文仅经 Runner 帧传递，不进轨迹、日志或冻结结构。
      */
     private void ensureCaseCredentials(AiTask task, AiTaskExecution execution,
-                                       RunnerInstanceService.DispatchResult dispatch, Map<?, ?> frozen, UUID nodeId,
+                                       RunnerSessionRef dispatch, Map<?, ?> frozen, UUID nodeId,
                                        String action, Map<String, Object> params, Set<String> grantedAliases)
             throws CaseBlockSignal {
         if (!"fill".equals(action) || !(params.get("value") instanceof String value)) {
@@ -729,7 +734,7 @@ public class UiExecutionLoop {
             }
         });
         try {
-            sessions.grantCaseCredentials(dispatch, task.getId(), nodeId == null ? "" : nodeId.toString(),
+            sessions.grantCaseCredentials(dispatch, nodeId == null ? "" : nodeId.toString(),
                     Instant.parse(expiresAt), plain);
         } catch (IOException | RuntimeException e) {
             throw new CaseBlockSignal("credential_grant_failed");
@@ -740,13 +745,13 @@ public class UiExecutionLoop {
     }
 
     private void revokeCaseCredentials(AiTask task, AiTaskExecution execution,
-                                       RunnerInstanceService.DispatchResult dispatch, UUID nodeId,
+                                       RunnerSessionRef dispatch, UUID nodeId,
                                        Set<String> grantedAliases) {
         if (grantedAliases.isEmpty() || nodeId == null) {
             return;
         }
         try {
-            sessions.grantCaseCredentials(dispatch, task.getId(), nodeId.toString(),
+            sessions.grantCaseCredentials(dispatch, nodeId.toString(),
                     Instant.now().plusSeconds(60), Map.of());
             credentialEvent(execution.getId(), nodeId, "closed", grantedAliases.size());
         } catch (IOException | RuntimeException ignored) {
@@ -855,10 +860,10 @@ public class UiExecutionLoop {
      * 直接拿它决策会让模型照着旧界面原样重试（实测点「确定」后回执仍带弹窗，模型又点一次必 not_found）。
      * 重观察失败不换掉已有回执：宁可基于稍旧观察决策，也不中断用例。
      */
-    private Map<String, Object> reobserve(AiTask task, RunnerInstanceService.DispatchResult dispatch, UUID nodeId,
+    private Map<String, Object> reobserve(AiTask task, RunnerSessionRef dispatch, UUID nodeId,
                                           int caseSort, long budgetSeq, Map<String, Object> fallback) {
         try {
-            RunnerObserveResult observed = sessions.observe(dispatch, task.getId(), UUID.randomUUID(), "stale",
+            RunnerObserveResult observed = sessions.observe(dispatch, UUID.randomUUID(), "stale",
                     OBSERVE_WAIT);
             Map<String, Object> observation = observed.observation();
             return observation == null || observation.isEmpty() ? fallback : observation;

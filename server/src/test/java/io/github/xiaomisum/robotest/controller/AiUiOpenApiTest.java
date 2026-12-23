@@ -1,6 +1,6 @@
 package io.github.xiaomisum.robotest.controller;
 
-import io.github.xiaomisum.robotest.controller.ai.AiRunnerController;
+import io.github.xiaomisum.robotest.controller.ai.AiRunnerConfigController;
 import io.github.xiaomisum.robotest.controller.ai.AiTaskController;
 import io.github.xiaomisum.robotest.controller.plan.AiExecPrecheckController;
 import io.github.xiaomisum.robotest.controller.project.FtPresetActionsController;
@@ -8,7 +8,7 @@ import io.github.xiaomisum.robotest.framework.config.OpenApiConfig;
 import io.github.xiaomisum.robotest.service.ai.task.AiTaskService;
 import io.github.xiaomisum.robotest.service.ai.ui.AiExecPrecheckService;
 import io.github.xiaomisum.robotest.service.project.FtPresetActionsService;
-import io.github.xiaomisum.robotest.service.websocket.runner.RunnerInstanceService;
+import io.github.xiaomisum.robotest.service.runner.AiRunnerConfigAdminService;
 import org.junit.jupiter.api.Test;
 import org.springdoc.core.configuration.SpringDocConfiguration;
 import org.springdoc.core.properties.SpringDocConfigProperties;
@@ -37,7 +37,7 @@ class AiUiOpenApiTest {
     @EnableWebMvc
     @EnableConfigurationProperties(SpringDocConfigProperties.class)
     @Import({OpenApiConfig.class, SpringDocConfiguration.class, SpringDocWebMvcConfiguration.class,
-            AiExecPrecheckController.class, AiRunnerController.class,
+            AiExecPrecheckController.class, AiRunnerConfigController.class,
             FtPresetActionsController.class, AiTaskController.class})
     static class MvcOnly {}
 
@@ -46,7 +46,7 @@ class AiUiOpenApiTest {
     @MockitoBean
     AiExecPrecheckService precheck;
     @MockitoBean
-    RunnerInstanceService runners;
+    AiRunnerConfigAdminService runnerConfigAdminService;
     @MockitoBean
     FtPresetActionsService presets;
 
@@ -64,8 +64,9 @@ class AiUiOpenApiTest {
                 .andExpect(jsonPath("$.components.schemas.FileAccessUrlRespDTO.properties.url").exists())
                 .andExpect(jsonPath("$.components.schemas.AiActionLogRespDTO.properties.observationDigest").exists())
                 .andExpect(jsonPath("$.components.schemas.AiExecPrecheckRespDTO.properties.blockReason.enum",
-                        hasItems("no_runner", "duplicate_running")))
-                .andExpect(jsonPath("$.paths['/api/ai/runner-instances/mine'].get.responses['200']").exists())
+                        hasItems("no_runner", "runner_busy")))
+                .andExpect(jsonPath("$.paths['/api/ai/runner-config'].get.responses['200']").exists())
+                .andExpect(jsonPath("$.paths['/api/ai/runner-instances/mine']").doesNotExist())
                 .andExpect(jsonPath("$.paths['/api/ai/runner/screenshots']").doesNotExist())
                 .andReturn().getResponse();
 

@@ -6,12 +6,12 @@ import io.github.xiaomisum.robotest.framework.security.LoginUser;
 import io.github.xiaomisum.robotest.framework.security.ProjectAccessGuard;
 import io.github.xiaomisum.robotest.model.dto.request.ai.AiTaskSubmitReqDTO;
 import io.github.xiaomisum.robotest.model.entity.ai.AiModelConfig;
-import io.github.xiaomisum.robotest.model.entity.ai.AiRunnerInstance;
+import io.github.xiaomisum.robotest.model.entity.ai.AiRunnerJob;
 import io.github.xiaomisum.robotest.model.entity.ai.AiTask;
 import io.github.xiaomisum.robotest.model.entity.ai.AiTaskExecution;
 import io.github.xiaomisum.robotest.model.entity.ai.AiTaskTraceEvent;
 import io.github.xiaomisum.robotest.model.entity.plan.TestPlan;
-import io.github.xiaomisum.robotest.repository.ai.AiRunnerInstanceMapper;
+import io.github.xiaomisum.robotest.repository.ai.AiRunnerJobMapper;
 import io.github.xiaomisum.robotest.repository.ai.AiTaskExecutionMapper;
 import io.github.xiaomisum.robotest.repository.ai.AiTaskMapper;
 import io.github.xiaomisum.robotest.repository.ai.AiTaskTraceEventMapper;
@@ -25,8 +25,7 @@ import io.github.xiaomisum.robotest.service.ai.ui.PlanSnapshotLock;
 import io.github.xiaomisum.robotest.service.ai.ui.UiExecutionInput;
 import io.github.xiaomisum.robotest.service.ai.ui.UiExecutionSupport;
 import io.github.xiaomisum.robotest.service.domain.plan.TestPlanService;
-import io.github.xiaomisum.robotest.service.websocket.runner.RunnerInstanceService;
-import io.github.xiaomisum.robotest.service.websocket.runner.RunnerBatchSessions;
+import io.github.xiaomisum.robotest.service.runner.RunnerOrchestrationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -34,7 +33,6 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -55,7 +53,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-/** ui_execution 专用提交链与取消落存（详设 3.8、4.2）。 */
+/** ui_execution 专用提交链与取消落存（详设 3.8、4.1）。 */
 @ExtendWith(MockitoExtension.class)
 class AiTaskServiceImplUiExecutionTest {
 
@@ -80,9 +78,8 @@ class AiTaskServiceImplUiExecutionTest {
     @Mock private PlanSnapshotLock planSnapshotLock;
     @Mock private TestPlanService testPlanService;
     @Mock private PlatformTransactionManager transactionManager;
-    @Mock private RunnerInstanceService runnerInstanceService;
-    @Mock private RunnerBatchSessions runnerBatchSessions;
-    @Mock private AiRunnerInstanceMapper runnerInstanceMapper;
+    @Mock private RunnerOrchestrationService runnerOrchestrationService;
+    @Mock private AiRunnerJobMapper runnerJobMapper;
     @Mock private AiTaskTraceEventMapper traceEventMapper;
 
     @InjectMocks private AiTaskServiceImpl service;
@@ -102,17 +99,16 @@ class AiTaskServiceImplUiExecutionTest {
 
     @Test
     void submitInternal_rejectsUiExecution_noOrphanBatch() {
-        // UI 批次只能走专用 submitUiExecution；内部通用入口不得创建孤儿批次
         ServiceException error = assertThrows(ServiceException.class,
                 () -> service.submitInternal(Constants.AiTaskType.UI_EXECUTION,
                         request().getInput(), USER_ID, PROJECT_ID, WORKSPACE_ID));
 
         assertEquals(ErrorCodeConstants.AI_TASK_TYPE_UNSUPPORTED.code(), error.getCode());
-        verifyNoInteractions(taskMapper, runnerInstanceService, executionDispatcher);
+        verifyNoInteractions(taskMapper, runnerOrchestrationService, executionDispatcher);
     }
 
     @Test
-    void submitUiExecution_startsPendingPlanInCreationTransaction() {
+    void submitUiExecution_startsPlanAndWritesRunnerJobInCreationTransaction() {
         UiExecutionInput input = UiExecutionInput.parse(request().getInput());
         TestPlan plan = new TestPlan();
         plan.setId(PLAN_ID);
@@ -126,8 +122,8 @@ class AiTaskServiceImplUiExecutionTest {
         when(uiExecutionSupport.freeze(any(), any()))
                 .thenReturn(new LinkedHashMap<>(Map.of("planId", PLAN_ID.toString())));
         when(budgetGuard.sign(any(), any())).thenReturn(Map.of("maxSteps", 1));
-        when(runnerInstanceService.dispatch(any())).thenReturn(
-                new RunnerInstanceService.DispatchResult("runner-1", "cli", null, null, "conn-1"));
+        when(runnerOrchestrationService.ensureCapacityForJob()).thenReturn("docker");
+        when(runnerJobMapper.insert(any(AiRunnerJob.class))).thenReturn(1);
         when(transactionManager.getTransaction(any())).thenReturn(mock(TransactionStatus.class));
 
         TransactionSynchronizationManager.initSynchronization();
@@ -137,7 +133,12 @@ class AiTaskServiceImplUiExecutionTest {
             TransactionSynchronizationManager.clearSynchronization();
         }
 
+        verify(runnerOrchestrationService).ensureSubmittable();
         verify(testPlanService).startPlanForAiExecution(PROJECT_ID, PLAN_ID, USER_ID);
+        ArgumentCaptor<AiRunnerJob> job = ArgumentCaptor.forClass(AiRunnerJob.class);
+        verify(runnerJobMapper).insert(job.capture());
+        assertEquals("docker", job.getValue().getOrchestrator());
+        assertEquals("pending", job.getValue().getStatus());
         verify(transactionManager).commit(any());
     }
 
@@ -157,11 +158,11 @@ class AiTaskServiceImplUiExecutionTest {
                 () -> service.reExecute(TASK_ID, null, loginUser));
 
         assertEquals(ErrorCodeConstants.AI_TASK_TYPE_UNSUPPORTED.code(), error.getCode());
-        verifyNoInteractions(runnerInstanceService, executionDispatcher, planSnapshotLock);
+        verifyNoInteractions(runnerOrchestrationService, executionDispatcher, planSnapshotLock);
     }
 
     @Test
-    void uiAbort_writesCancelledMeta_andReleasesOwnedLease() {
+    void uiAbort_writesCancelledMeta_andCancelsOrchestrationJob() {
         AiTask task = new AiTask();
         task.setId(TASK_ID);
         task.setProjectId(PROJECT_ID);
@@ -174,10 +175,6 @@ class AiTaskServiceImplUiExecutionTest {
         when(executionMapper.selectById(EXEC_ID)).thenReturn(execution);
         when(executionLifecycle.terminateWithAbortMeta(eq(TASK_ID), eq(EXEC_ID),
                 eq(ErrorCodeConstants.AI_TASK_ABORTED_BY_USER.code()), any(), any())).thenReturn(true);
-        AiRunnerInstance instance = new AiRunnerInstance();
-        instance.setRunnerId("runner-1");
-        when(runnerInstanceMapper.selectByCurrentTaskId(TASK_ID)).thenReturn(instance);
-        when(runnerInstanceService.release("runner-1", TASK_ID)).thenReturn(true);
         when(executionMapper.selectListByTaskId(TASK_ID)).thenReturn(List.of());
         when(executionMapper.selectLatestByTaskId(TASK_ID)).thenReturn(execution);
 
@@ -189,8 +186,7 @@ class AiTaskServiceImplUiExecutionTest {
                 eq(ErrorCodeConstants.AI_TASK_ABORTED_BY_USER.code()), any(), meta.capture());
         assertEquals("cancelled", meta.getValue().get("reason"));
         assertEquals(List.of(), meta.getValue().get("unknownCaseIds"));
-        verify(runnerBatchSessions).end(TASK_ID, "cancelled");
-        verify(runnerInstanceService).release("runner-1", TASK_ID);
+        verify(runnerOrchestrationService).cancel(EXEC_ID);
     }
 
     @Test
@@ -207,7 +203,6 @@ class AiTaskServiceImplUiExecutionTest {
         when(executionMapper.selectById(EXEC_ID)).thenReturn(execution);
         when(executionLifecycle.terminateWithAbortMeta(eq(TASK_ID), eq(EXEC_ID),
                 eq(ErrorCodeConstants.AI_TASK_ABORTED_BY_USER.code()), any(), any())).thenReturn(true);
-        when(runnerInstanceMapper.selectByCurrentTaskId(TASK_ID)).thenReturn(null);
         when(executionMapper.selectListByTaskId(TASK_ID)).thenReturn(List.of());
         when(executionMapper.selectLatestByTaskId(TASK_ID)).thenReturn(execution);
         UUID snapshotNodeId = UUID.randomUUID();
@@ -224,10 +219,7 @@ class AiTaskServiceImplUiExecutionTest {
                 eq(ErrorCodeConstants.AI_TASK_ABORTED_BY_USER.code()), any(), meta.capture());
         Object raw = meta.getValue().get("unknownCaseIds");
         assertEquals(List.of(Map.of("snapshotNodeId", snapshotNodeId.toString(), "caseSort", 3, "phase", "action")), raw);
-    }
-
-    private void submit() {
-        service.submit(request(), PROJECT_ID, WORKSPACE_ID, USER_ID, loginUser);
+        verify(runnerOrchestrationService).cancel(EXEC_ID);
     }
 
     private AiTaskSubmitReqDTO request() {

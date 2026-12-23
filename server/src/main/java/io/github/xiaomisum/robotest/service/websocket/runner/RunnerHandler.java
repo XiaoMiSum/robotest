@@ -1,5 +1,8 @@
 package io.github.xiaomisum.robotest.service.websocket.runner;
 
+import io.github.xiaomisum.robotest.service.runner.AiRunnerConfigService;
+import io.github.xiaomisum.robotest.service.runner.RunnerOrchestrationService;
+import io.github.xiaomisum.robotest.service.runner.RunnerRuntimeConfig;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
@@ -8,168 +11,81 @@ import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 
 import java.io.IOException;
-import java.util.List;
-import java.util.Objects;
-import java.util.Optional;
-import java.util.Set;
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
 /**
- * Runner 注册控制面帧处理（WP-3.1）。
- * <p>批次回执只能交给对应的单次等待，不在通道线程修改任务状态。
- * 首帧模式错配在落库前终止，不注册、不回 ack。连接关闭按 sessionId 条件摘除，
- * 旧连接回调不会把新连接置下线。
+ * 一次性 Runner 通道帧处理（AI UI 详设 4.1）。握手成功后立即生成 sessionId 并下发 session.start；
+ * 无 register / register.ack 首帧声明、无心跳池、无分派。业务层单帧上限按数据库 max_frame_bytes 校验，
+ * 超限以 1009 关闭并判定批次失败、销毁资源。
  */
 @Slf4j
 @Component
 public class RunnerHandler extends TextWebSocketHandler {
 
-    static final String RUNNER_ID_ATTRIBUTE = "runnerId";
-    private static final String REGISTERED_ATTRIBUTE = "runnerRegistered";
-    private static final String NO_CREDENTIAL_MESSAGE = "invalid registration frame";
-    private static final String MODE_MISMATCH_MESSAGE = "credential mode mismatch";
-    private static final Set<String> BATCH_REPLIES = Set.of("session.ready", "initial_actions.result",
-            "action.result", "observe.result", "session.closed");
+    static final String IDENTITY_ATTRIBUTE = RunnerHandshakeInterceptor.IDENTITY_ATTRIBUTE;
 
-    private final RunnerInstanceService service;
-    private final RunnerConnectionRegistry registry;
-    private final RunnerPendingReplies pendingReplies;
-    private final RunnerBatchSessions batchSessions;
+    private final RunnerBatchSessions sessions;
+    private final RunnerOrchestrationService orchestration;
+    private final AiRunnerConfigService configService;
     private final RunnerShutdownGuard shutdownGuard;
 
-    public RunnerHandler(RunnerInstanceService service, RunnerConnectionRegistry registry,
-                         RunnerPendingReplies pendingReplies, RunnerBatchSessions batchSessions,
-                         RunnerShutdownGuard shutdownGuard) {
-        this.service = service;
-        this.registry = registry;
-        this.pendingReplies = pendingReplies;
-        this.batchSessions = batchSessions;
+    public RunnerHandler(RunnerBatchSessions sessions, RunnerOrchestrationService orchestration,
+                         AiRunnerConfigService configService, RunnerShutdownGuard shutdownGuard) {
+        this.sessions = sessions;
+        this.orchestration = orchestration;
+        this.configService = configService;
         this.shutdownGuard = shutdownGuard;
     }
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
-        Object attribute = session.getAttributes().get(RunnerHandshakeInterceptor.IDENTITY_ATTRIBUTE);
-        if (!(attribute instanceof RunnerIdentity)) {
+        RunnerHandshakeInterceptor.HandshakeIdentity identity = identity(session);
+        if (identity == null || !sessions.onConnected(identity.jobId(), session.getId(), session)) {
             close(session, CloseStatus.POLICY_VIOLATION);
-            return;
         }
-        session.getAttributes().put(REGISTERED_ATTRIBUTE, Boolean.FALSE);
     }
 
     @Override
     protected void handleTextMessage(WebSocketSession session, TextMessage message) {
-        Object attribute = session.getAttributes().get(RunnerHandshakeInterceptor.IDENTITY_ATTRIBUTE);
-        if (!(attribute instanceof RunnerIdentity identity)) {
+        RunnerHandshakeInterceptor.HandshakeIdentity identity = identity(session);
+        if (identity == null) {
             close(session, CloseStatus.POLICY_VIOLATION);
+            return;
+        }
+        int maxFrameBytes = maxFrameBytes();
+        if (message.getPayloadLength() > maxFrameBytes) {
+            // 超业务上限：以 1009 关闭通道并判定批次失败，销毁编排资源
+            log.warn("[RunnerHandler][单帧超限，关闭会话][jobId={}, bytes={}, limit={}]",
+                    identity.jobId(), message.getPayloadLength(), maxFrameBytes);
+            close(session, CloseStatus.TOO_BIG_TO_PROCESS);
+            orchestration.onFrameTooLarge(identity.jobId());
             return;
         }
         RunnerProtocol.Envelope envelope = RunnerProtocol.parse(message.getPayload());
         if (envelope == null) {
-            sendError(session, RunnerConstants.ERROR_WS_PROTOCOL_INVALID, NO_CREDENTIAL_MESSAGE);
-            return;
-        }
-        if (!Boolean.TRUE.equals(session.getAttributes().get(REGISTERED_ATTRIBUTE))) {
-            if (!RunnerConstants.FRAME_REGISTER.equals(envelope.type())) {
-                sendError(session, RunnerConstants.ERROR_WS_PROTOCOL_INVALID, "first frame must be register");
-                close(session, CloseStatus.POLICY_VIOLATION);
-                return;
-            }
-            handleRegister(session, identity, envelope.payload());
-            return;
-        }
-        if (RunnerConstants.FRAME_REGISTER.equals(envelope.type())) {
-            sendError(session, RunnerConstants.ERROR_WS_PROTOCOL_INVALID, "duplicate register");
-            return;
-        }
-        if (RunnerConstants.FRAME_HEARTBEAT.equals(envelope.type())) {
-            handleHeartbeat(session, identity, envelope.payload());
-            return;
-        }
-        String runnerId = (String) session.getAttributes().get(RUNNER_ID_ATTRIBUTE);
-        if (RunnerConstants.FRAME_ERROR.equals(envelope.type()) && runnerId != null
-                && registry.isCurrentBatchConnection(runnerId, session.getId())) {
-            pendingReplies.rejectStart(runnerId, session.getId(), envelope);
-            return;
-        }
-        if (BATCH_REPLIES.contains(envelope.type()) && runnerId != null
-                && registry.isCurrentBatchConnection(runnerId, session.getId())) {
-            pendingReplies.accept(runnerId, session.getId(), envelope);
-            return;
-        }
-        sendError(session, RunnerConstants.ERROR_WS_PROTOCOL_INVALID, "unsupported frame");
-    }
-
-    private void handleRegister(WebSocketSession session, RunnerIdentity identity,
-                                tools.jackson.databind.JsonNode payload) {
-        RunnerProtocol.RegisterFrame frame = RunnerProtocol.register(payload);
-        if (frame == null || !frame.mode().equals(identity.expectedMode())) {
-            // 凭据允许模式与首帧声明不一致：立即终止，不注册、不回 ack
-            log.warn("[RunnerHandler][首帧模式不匹配，拒绝注册][expected={}]", identity.expectedMode());
+            send(session, RunnerProtocol.error(RunnerConstants.ERROR_WS_PROTOCOL_INVALID, "invalid frame"));
             close(session, CloseStatus.POLICY_VIOLATION);
             return;
         }
-        if (!RunnerConstants.CONTROL_PROTOCOL_VERSION.equals(frame.protocolVersion())
-                && !RunnerConstants.BATCH_PROTOCOL_VERSION.equals(frame.protocolVersion())) {
-            sendError(session, RunnerConstants.ERROR_PROTOCOL_VERSION, "unsupported protocol version");
-            close(session, CloseStatus.POLICY_VIOLATION);
-            return;
-        }
-        String runnerId = frame.runnerId() == null ? UUID.randomUUID().toString() : frame.runnerId();
-        Optional<RunnerInstanceService.RegisteredRunner> registered =
-                service.register(runnerId, identity, frame.protocolVersion());
-        if (registered.isEmpty()) {
-            // 跨 owner / mode 复用 runnerId 等身份冲突：不接管连接
-            close(session, CloseStatus.POLICY_VIOLATION);
-            return;
-        }
-        UUID nonce = registry.register(runnerId, identity, frame.protocolVersion(), session);
-        session.getAttributes().put(RUNNER_ID_ATTRIBUTE, runnerId);
-        session.getAttributes().put(REGISTERED_ATTRIBUTE, Boolean.TRUE);
-        RunnerInstanceService.RegisteredRunner value = registered.get();
-        String owner = value.ownerId() == null ? null : value.ownerId().toString();
-        send(session, RunnerProtocol.registerAck(value.runnerId(), owner, value.protocolVersion(), nonce));
-    }
-
-    private void handleHeartbeat(WebSocketSession session, RunnerIdentity identity,
-                                 tools.jackson.databind.JsonNode payload) {
-        String runnerId = (String) session.getAttributes().get(RUNNER_ID_ATTRIBUTE);
-        RunnerProtocol.HeartbeatFrame frame = RunnerProtocol.heartbeat(payload);
-        if (runnerId == null || frame == null || !Objects.equals(runnerId, frame.runnerId())
-                || !registry.isCurrent(runnerId, session.getId())
-                || !service.heartbeat(runnerId, identity, frame.status())) {
-            close(session, CloseStatus.POLICY_VIOLATION);
-            return;
-        }
-        if (RunnerConstants.HEARTBEAT_BUSY.equals(frame.status())) {
-            batchSessions.heartbeat(runnerId, session.getId(), payload.get("sessionId"));
+        if (!sessions.handleFrame(session.getId(), envelope)) {
+            send(session, RunnerProtocol.error(RunnerConstants.ERROR_WS_PROTOCOL_INVALID, "unsupported frame"));
         }
     }
 
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
-        String runnerId = (String) session.getAttributes().get(RUNNER_ID_ATTRIBUTE);
-        boolean removed = runnerId != null && registry.removeIfCurrent(runnerId, session.getId());
-        batchSessions.disconnected(session.getId());
-        pendingReplies.connectionClosed(session.getId());
-        if (!removed) {
+        UUID jobId = sessions.disconnected(session.getId());
+        if (jobId == null || shutdownGuard.isShuttingDown()) {
             return;
         }
-        if (shutdownGuard.isShuttingDown()) {
-            // 上下文关闭时连接池先于 Web 容器销毁，此时落库必然失败；重启后由心跳清扫置 offline
-            return;
-        }
-        List<UUID> released = service.offline(runnerId);
-        if (!released.isEmpty()) {
-            // 仅记录元数据；taskId 的终态落存属于 WP-5，本包不改写任务表
-            log.warn("[RunnerHandler][断线释放租约][runnerId={}, tasks={}]", runnerId, released.size());
-        }
+        // 运行中断连即失败；终态批次由编排任务状态条件写幂等忽略
+        orchestration.onConnectionLost(jobId);
     }
 
     @Override
     public void handleTransportError(WebSocketSession session, Throwable exception) {
         if (shutdownGuard.isShuttingDown()) {
-            // 停机期间连接器已停，关闭帧写入失败属正常现象，不按业务异常告警
             log.debug("[RunnerHandler][停机关闭连接][session={}]", session.getId());
             return;
         }
@@ -178,8 +94,15 @@ public class RunnerHandler extends TextWebSocketHandler {
         close(session, CloseStatus.SERVER_ERROR);
     }
 
-    private void sendError(WebSocketSession session, String code, String message) {
-        send(session, RunnerProtocol.error(code, message));
+    private int maxFrameBytes() {
+        RunnerRuntimeConfig config = configService.currentOrNull();
+        int configured = config == null ? RunnerConstants.CONTAINER_MAX_FRAME_BYTES : config.maxFrameBytes();
+        return Math.min(configured, RunnerConstants.CONTAINER_MAX_FRAME_BYTES);
+    }
+
+    private static RunnerHandshakeInterceptor.HandshakeIdentity identity(WebSocketSession session) {
+        Object attribute = session.getAttributes().get(IDENTITY_ATTRIBUTE);
+        return attribute instanceof RunnerHandshakeInterceptor.HandshakeIdentity value ? value : null;
     }
 
     private void send(WebSocketSession session, String text) {
@@ -191,7 +114,7 @@ public class RunnerHandler extends TextWebSocketHandler {
                 session.sendMessage(new TextMessage(text));
             }
         } catch (IOException ignored) {
-            // 发送失败由连接关闭回调统一摘除，避免重复下线
+            // 发送失败由连接关闭回调统一摘除
         }
     }
 
@@ -200,8 +123,13 @@ public class RunnerHandler extends TextWebSocketHandler {
             try {
                 session.close(status);
             } catch (IOException ignored) {
-                // 关闭失败不改变注册表状态
+                // 关闭失败不改变状态
             }
         }
+    }
+
+    @SuppressWarnings("unused")
+    private static int utf8Length(String value) {
+        return value.getBytes(StandardCharsets.UTF_8).length;
     }
 }

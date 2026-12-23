@@ -5,13 +5,12 @@ import io.github.xiaomisum.robotest.framework.common.Constants;
 import io.github.xiaomisum.robotest.model.entity.ai.AiTask;
 import io.github.xiaomisum.robotest.service.ai.task.core.ExecutionLifecycle;
 import io.github.xiaomisum.robotest.service.ai.task.core.TraceRecorder;
+import io.github.xiaomisum.robotest.service.runner.RunnerJobLifecycle;
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerBatchSessions;
-import io.github.xiaomisum.robotest.service.websocket.runner.RunnerInstanceService;
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerPresetResult;
+import io.github.xiaomisum.robotest.service.websocket.runner.RunnerSessionRef;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.io.IOException;
 import java.time.Duration;
@@ -24,35 +23,35 @@ import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+/**
+ * 会话就绪后的批次执行入口（AI UI 详设 4.2）：先执行批次预置动作，再进入步进式用例主循环。
+ * <p>会话的建立与 {@code session.start} 下发由编排服务/通道完成，本组件只消费已就绪会话。
+ */
 @Component
 public class UiExecutionSessionStarter {
     private final RunnerBatchSessions sessions;
     private final ExecutionLifecycle lifecycle;
-    private final RunnerInstanceService instances;
+    private final RunnerJobLifecycle jobLifecycle;
     private final TraceRecorder traces;
     private final UiPresetCredentials credentials;
     private final UiExecutionLoop loop;
 
     public UiExecutionSessionStarter(RunnerBatchSessions sessions, ExecutionLifecycle lifecycle,
-                                     RunnerInstanceService instances, TraceRecorder traces,
+                                     RunnerJobLifecycle jobLifecycle, TraceRecorder traces,
                                      UiPresetCredentials credentials, UiExecutionLoop loop) {
         this.sessions = sessions;
         this.lifecycle = lifecycle;
-        this.instances = instances;
+        this.jobLifecycle = jobLifecycle;
         this.traces = traces;
         this.credentials = credentials;
         this.loop = loop;
     }
 
-    @Async
-    public void start(AiTask task, UUID executionId, RunnerInstanceService.DispatchResult dispatch) {
-        if (!sessions.start(dispatch, task.getId(), task.getSubmittedBy(), task.getInput())) {
-            fail(task.getId(), executionId, dispatch.runnerId());
-            return;
-        }
+    /** 在编排线程内运行：会话已 ready 且租约已建立。 */
+    public void run(AiTask task, UUID executionId, RunnerSessionRef ref) {
         PresetFailure failure;
         try {
-            failure = runPresets(task, executionId, dispatch);
+            failure = runPresets(task, executionId, ref);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             failure = new PresetFailure("preset_failed", "预置动作等待中断");
@@ -62,13 +61,13 @@ public class UiExecutionSessionStarter {
             failure = new PresetFailure("preset_failed", "预置动作执行或记录失败");
         }
         if (failure != null) {
-            abortPreset(task.getId(), executionId, dispatch.runnerId(), failure.reason(), failure.message());
+            abortPreset(task.getId(), executionId, ref.jobId(), failure.reason(), failure.message());
             return;
         }
-        loop.run(task, executionId, dispatch);
+        loop.run(task, executionId, ref);
     }
 
-    private PresetFailure runPresets(AiTask task, UUID executionId, RunnerInstanceService.DispatchResult dispatch)
+    private PresetFailure runPresets(AiTask task, UUID executionId, RunnerSessionRef ref)
             throws IOException, ExecutionException, InterruptedException {
         if (!(task.getInput().get("frozen") instanceof Map<?, ?> snapshot)
                 || !(snapshot.get("presets") instanceof Map<?, ?> presets) || presets.isEmpty()) {
@@ -99,7 +98,7 @@ public class UiExecutionSessionStarter {
         var source = (String) presets.get("source");
         RunnerPresetResult result;
         if (aliases.isEmpty()) {
-            result = sessions.executePresets(dispatch, task.getId(), source, steps, timeout);
+            result = sessions.executePresets(ref, source, steps, timeout);
         } else {
             if (!(snapshot.get("environment") instanceof Map<?, ?> environment)
                     || !(environment.get("id") instanceof String environmentId)) {
@@ -107,7 +106,7 @@ public class UiExecutionSessionStarter {
             }
             var authorized = new AtomicBoolean();
             try {
-                result = sessions.executePresets(dispatch, task.getId(), source, steps, timeout,
+                result = sessions.executePresets(ref, source, steps, timeout,
                         () -> {
                             var grant = credentials.grant(task.getProjectId(), UUID.fromString(environmentId),
                                     aliases);
@@ -163,20 +162,14 @@ public class UiExecutionSessionStarter {
 
     private record PresetFailure(String reason, String message) {}
 
-    private void abortPreset(UUID taskId, UUID executionId, String runnerId, String reason, String message) {
-        sessions.end(taskId, "done");
+    private void abortPreset(UUID taskId, UUID executionId, UUID jobId, String reason, String message) {
+        sessions.endByJob(jobId, "done");
         try {
             lifecycle.terminateWithAbortMeta(taskId, executionId, ErrorCodeConstants.FT_PRESET_ACTION_INVALID.code(),
                     message, Map.of("reason", reason, "unknownCaseIds", List.of()));
         } finally {
-            instances.release(runnerId, taskId);
+            jobLifecycle.fail(jobId, "预置动作失败");
+            sessions.forget(jobId);
         }
-    }
-
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void fail(UUID taskId, UUID executionId, String runnerId) {
-        lifecycle.terminateWithAbortMeta(taskId, executionId, ErrorCodeConstants.RUNNER_NOT_AVAILABLE.code(),
-                "执行端会话启动失败", Map.of("reason", "session_start_failed", "unknownCaseIds", List.of()));
-        instances.release(runnerId, taskId);
     }
 }

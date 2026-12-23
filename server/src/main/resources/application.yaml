@@ -91,21 +91,7 @@ robotest:
       execution-timeout-minutes: ${TASK_EXECUTION_TIMEOUT_MINUTES:30}
       # 执行状态轮询间隔（毫秒）
       poll-interval-ms: ${TASK_POLL_INTERVAL_MS:5000}
-  runner:
-    # Runner 注册控制面（AI UI 详设 4.1）：公共实例免凭据，桌面实例复用登录态业务 access token
-    # WSS 握手层精确 Origin 白名单（逗号分隔）；留空不额外校验（非浏览器客户端）
-    allowed-origins: ${RUNNER_ALLOWED_ORIGINS:}
-    # 批次租约时长（秒）
-    lease-ttl-seconds: ${RUNNER_LEASE_TTL_SECONDS:120}
-    # 心跳失活阈值（秒）
-    heartbeat-timeout-seconds: ${RUNNER_HEARTBEAT_TIMEOUT_SECONDS:60}
-    # 租约 / 心跳清扫周期（毫秒）
-    sweep-interval-ms: ${RUNNER_SWEEP_INTERVAL_MS:15000}
-    # V1 单节点保护；显式声明多节点时启动失败
-    multi-node: ${RUNNER_MULTI_NODE:false}
-    # 通道单帧上限（字节）：须容纳 observe.result 的元素快照（Runner 侧 128KB），否则容器以 1009 断连
-    max-frame-bytes: ${RUNNER_MAX_FRAME_BYTES:524288}
-    # 当前支持的协议版本
+
 #################### 框架相关配置 ####################
 
 springdoc:
@@ -164,6 +150,11 @@ migoo:
       - /api/public/api-reports/**
       # CI 侧批次接口（GitLab 集成详设 4.6）：认证由 CiTokenAuthFilter 按 ROBOTEST-CI-TOKEN 头执行
       - /api/ci/**
+      # Runner 截图上传凭据端点（文件管理详设 4.12、5.1）：认证由 RunnerUploadAuthFilter 收口，
+      # 同时兼容用户登录态；仅放开这三个端点
+      - /api/files/upload-intents
+      - /api/files/*/complete
+      - /api/files/*/abort
       - /ws/**
       - /debug/**
       - /v3/api-docs/**

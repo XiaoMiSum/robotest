@@ -10,7 +10,7 @@ public record RunnerObserveResult(UUID requestId, Map<String, Object> observatio
 
     static RunnerObserveResult parse(JsonNode payload, UUID expectedRequestId) {
         JsonNode id = payload.path("requestId");
-        if (!RunnerReplyKey.matchesUuid(id, expectedRequestId)) {
+        if (!RunnerProtocol.uuidMatches(id, expectedRequestId)) {
             throw RunnerActionResult.invalid();
         }
         JsonNode ref = payload.get("screenshotRef");

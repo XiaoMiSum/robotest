@@ -27,9 +27,6 @@ class AiExecPrecheckSpringDocTest {
         assertNotNull(schema);
         assertTrue(schemas.values().stream()
                 .anyMatch(item -> item.getProperties() != null
-                        && item.getProperties().containsKey("actionOutcomeUnknown")));
-        assertTrue(schemas.values().stream()
-                .anyMatch(item -> item.getProperties() != null
                         && item.getProperties().containsKey("imageInput")));
         // 默认模型 / 默认环境的线上字段名必须是 isDefault（详设 3.7 响应样例）
         assertTrue(schemas.values().stream()
@@ -42,13 +39,13 @@ class AiExecPrecheckSpringDocTest {
         assertTrue(properties.containsAll(List.of("runnable", "blockReason", "blockType",
                 "correctableActions", "snapshotRevision", "scopes", "models", "environments",
                 "boundEnvironmentId", "boundEnvironmentName",
-                "totalAssociated", "candidateCount", "cases", "params", "runner", "progress")));
+                "totalAssociated", "cases", "params", "runner")));
         assertEquals("UI 执行发起预检结果", schema.getDescription());
 
         Schema<?> reason = (Schema<?>) schema.getProperties().get("blockReason");
         assertNotNull(reason);
         assertTrue(reason.getEnum().containsAll(List.of("ai_disabled", "plan_not_allowed",
-                "duplicate_running", "no_runner", "runner_busy",
+                "no_runner", "runner_busy",
                 "environment_required", "no_plan_cases")));
         assertFalse(reason.getEnum().contains("image_capability_required"));
         assertTrue(reason.getDescription().contains("no_runner"));

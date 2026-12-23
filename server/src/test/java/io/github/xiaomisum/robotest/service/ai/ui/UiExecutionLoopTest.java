@@ -11,10 +11,11 @@ import io.github.xiaomisum.robotest.service.ai.task.core.BudgetGuard;
 import io.github.xiaomisum.robotest.service.ai.task.core.ExecutionControl;
 import io.github.xiaomisum.robotest.service.ai.task.core.ExecutionLifecycle;
 import io.github.xiaomisum.robotest.service.ai.task.core.TraceRecorder;
+import io.github.xiaomisum.robotest.service.runner.RunnerJobLifecycle;
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerActionResult;
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerBatchSessions;
-import io.github.xiaomisum.robotest.service.websocket.runner.RunnerInstanceService;
 import io.github.xiaomisum.robotest.service.websocket.runner.RunnerObserveResult;
+import io.github.xiaomisum.robotest.service.websocket.runner.RunnerSessionRef;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -26,7 +27,6 @@ import org.mockito.quality.Strictness;
 
 import java.math.BigDecimal;
 import java.time.Instant;
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -45,7 +45,7 @@ class UiExecutionLoopTest {
 
     @Mock private RunnerBatchSessions sessions;
     @Mock private ExecutionLifecycle lifecycle;
-    @Mock private RunnerInstanceService instances;
+    @Mock private RunnerJobLifecycle jobLifecycle;
     @Mock private TraceRecorder traces;
     @Mock private AiTaskExecutionMapper executionMapper;
     @Mock private AiModelConfigMapper modelMapper;
@@ -60,7 +60,7 @@ class UiExecutionLoopTest {
     private AiTask task;
     private AiTaskExecution execution;
     private AiModelConfig model;
-    private RunnerInstanceService.DispatchResult dispatch;
+    private RunnerSessionRef dispatch;
     private UUID nodeId;
 
     @BeforeEach
@@ -87,8 +87,7 @@ class UiExecutionLoopTest {
         execution.setCost(BigDecimal.ZERO);
 
         model = new AiModelConfig();
-        dispatch = new RunnerInstanceService.DispatchResult("runner", "desktop-hosted", task.getSubmittedBy(),
-                LocalDateTime.now().plusMinutes(30), "connection");
+        dispatch = new RunnerSessionRef(UUID.randomUUID(), task.getId(), execution.getId());
 
         when(executionMapper.selectById(execution.getId())).thenReturn(execution);
         when(modelMapper.selectById(execution.getModelId())).thenReturn(model);
@@ -118,8 +117,8 @@ class UiExecutionLoopTest {
                         {"verdict":"pass","items":[{"expectation":"提示已发送","met":true,
                         "evidence":{"observationSeq":1,"screenshotRef":"b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3"}}]}
                         """));
-        when(sessions.observe(eq(dispatch), eq(task.getId()), any(UUID.class), eq("verify"), any()))
-                .thenAnswer(invocation -> new RunnerObserveResult(invocation.getArgument(2),
+        when(sessions.observe(eq(dispatch), any(UUID.class), eq("verify"), any()))
+                .thenAnswer(invocation -> new RunnerObserveResult(invocation.getArgument(1),
                         Map.of("title", "验证页"), "b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3"));
 
         loop.run(task, execution.getId(), dispatch);
@@ -132,7 +131,7 @@ class UiExecutionLoopTest {
                 argThat(meta -> meta.containsKey("counts") && meta.containsKey("caseResults")),
                 any(), eq(false));
         verify(sessions).end(task.getId(), "done");
-        verify(instances).release("runner", task.getId());
+        verify(jobLifecycle).finish(dispatch.jobId());
         verify(screenshotCleanup).scheduleForExecution(task.getProjectId(), execution.getId());
     }
 
@@ -154,8 +153,8 @@ class UiExecutionLoopTest {
                         {"verdict":"pass","items":[{"expectation":"提示已发送","met":true,
                         "evidence":{"observationSeq":1,"screenshotRef":"b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3"}}]}
                         """));
-        when(sessions.observe(eq(dispatch), eq(task.getId()), any(UUID.class), eq("verify"), any()))
-                .thenAnswer(invocation -> new RunnerObserveResult(invocation.getArgument(2),
+        when(sessions.observe(eq(dispatch), any(UUID.class), eq("verify"), any()))
+                .thenAnswer(invocation -> new RunnerObserveResult(invocation.getArgument(1),
                         Map.of("title", "验证页"), "b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3"));
 
         loop.run(task, execution.getId(), dispatch);
@@ -178,11 +177,11 @@ class UiExecutionLoopTest {
                 .thenReturn(call("{\"action\":\"click\",\"params\":{\"refHint\":{\"text\":\"确定\"}}}"),
                         call("{\"stepDone\":true}"));
         // 回执里的快照仍带弹窗（界面还没稳定），stale=true 表示 ref 映射已重建
-        when(sessions.executeAction(eq(dispatch), eq(task.getId()), anyLong(), eq("click"), anyMap(), any()))
+        when(sessions.executeAction(eq(dispatch), anyLong(), eq("click"), anyMap(), any()))
                 .thenReturn(new RunnerActionResult(1L, true, null, true,
                         Map.of("title", "动作后旧快照", "semantic", Map.of("dialogs", List.of("新建工作空间"))), null));
-        when(sessions.observe(eq(dispatch), eq(task.getId()), any(UUID.class), eq("stale"), any()))
-                .thenAnswer(invocation -> new RunnerObserveResult(invocation.getArgument(2),
+        when(sessions.observe(eq(dispatch), any(UUID.class), eq("stale"), any()))
+                .thenAnswer(invocation -> new RunnerObserveResult(invocation.getArgument(1),
                         Map.of("title", "重观察后稳定快照", "semantic", Map.of("dialogs", List.of())), null));
         when(decisions.verdictVariables(anyString(), anyString(), anyString()))
                 .thenAnswer(invocation -> Map.of("caseContext", invocation.getArgument(0),
@@ -193,14 +192,14 @@ class UiExecutionLoopTest {
                         {"verdict":"pass","items":[{"expectation":"提示已发送","met":true,
                         "evidence":{"observationSeq":1,"screenshotRef":"b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3"}}]}
                         """));
-        when(sessions.observe(eq(dispatch), eq(task.getId()), any(UUID.class), eq("verify"), any()))
-                .thenAnswer(invocation -> new RunnerObserveResult(invocation.getArgument(2),
+        when(sessions.observe(eq(dispatch), any(UUID.class), eq("verify"), any()))
+                .thenAnswer(invocation -> new RunnerObserveResult(invocation.getArgument(1),
                         Map.of("title", "验证页"), "b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3"));
 
         loop.run(task, execution.getId(), dispatch);
 
         // 模型第二次决策必须看到重观察后的界面，否则会照着「弹窗还开着」的旧快照再点一次确定
-        verify(sessions).observe(eq(dispatch), eq(task.getId()), any(UUID.class), eq("stale"), any());
+        verify(sessions).observe(eq(dispatch), any(UUID.class), eq("stale"), any());
         verify(decisions).decisionVariables(anyString(), anyString(), argThat(observation ->
                 observation.contains("重观察后稳定快照")), anyString(), anyString());
     }
@@ -224,7 +223,7 @@ class UiExecutionLoopTest {
                 anyMap(), anyString(), isNull(), isNull(), anyMap(), any(ExecutionControl.class)))
                 .thenReturn(call("{\"action\":\"fill\",\"params\":{\"refHint\":\"placeholder=密码\",\"value\":\"{{admin}}\"}}"),
                         call("{\"stepDone\":true}"));
-        when(sessions.executeAction(eq(dispatch), eq(task.getId()), anyLong(), eq("fill"), anyMap(), any()))
+        when(sessions.executeAction(eq(dispatch), anyLong(), eq("fill"), anyMap(), any()))
                 .thenReturn(new RunnerActionResult(1L, true, null, false, Map.of("title", "首页"), null));
         when(decisions.verdictVariables(anyString(), anyString(), anyString()))
                 .thenAnswer(invocation -> Map.of("caseContext", invocation.getArgument(0),
@@ -235,15 +234,15 @@ class UiExecutionLoopTest {
                         {"verdict":"pass","items":[{"expectation":"首页可见","met":true,
                         "evidence":{"observationSeq":1,"screenshotRef":"b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3"}}]}
                         """));
-        when(sessions.observe(eq(dispatch), eq(task.getId()), any(UUID.class), eq("verify"), any()))
-                .thenAnswer(invocation -> new RunnerObserveResult(invocation.getArgument(2),
+        when(sessions.observe(eq(dispatch), any(UUID.class), eq("verify"), any()))
+                .thenAnswer(invocation -> new RunnerObserveResult(invocation.getArgument(1),
                         Map.of("title", "首页"), "b6e0f7e5-56b4-4fd0-9635-6a0a785b72a3"));
 
         loop.run(task, execution.getId(), dispatch);
 
-        verify(sessions).grantCaseCredentials(eq(dispatch), eq(task.getId()), eq(nodeId.toString()),
+        verify(sessions).grantCaseCredentials(eq(dispatch), eq(nodeId.toString()),
                 any(), eq(Map.of("admin", "secret")));
-        verify(sessions).grantCaseCredentials(eq(dispatch), eq(task.getId()), eq(nodeId.toString()),
+        verify(sessions).grantCaseCredentials(eq(dispatch), eq(nodeId.toString()),
                 any(), eq(Map.of()));
         verify(decisions, atLeastOnce()).decisionVariables(
                 argThat(context -> context.contains("https://example.test/login")
@@ -263,7 +262,7 @@ class UiExecutionLoopTest {
 
         loop.run(task, execution.getId(), dispatch);
 
-        verify(sessions, never()).executeAction(any(), any(), anyLong(), anyString(), anyMap(), any());
+        verify(sessions, never()).executeAction(any(), anyLong(), anyString(), anyMap(), any());
         verify(traces).record(eq(execution.getId()), eq(Constants.AiTraceEventType.STATUS_CHANGE),
                 contains("阻塞：model_blocked"), argThat(detail -> Integer.valueOf(1).equals(detail.get("caseSort"))));
         verify(writeback).appendBlocked(eq(task.getId()), eq(execution.getId()), eq(nodeId),
@@ -285,7 +284,7 @@ class UiExecutionLoopTest {
 
         loop.run(task, execution.getId(), dispatch);
 
-        verify(sessions, never()).executeAction(any(), any(), anyLong(), anyString(), anyMap(), any());
+        verify(sessions, never()).executeAction(any(), anyLong(), anyString(), anyMap(), any());
         verify(traces).record(eq(execution.getId()), eq(Constants.AiTraceEventType.STATUS_CHANGE),
                 contains("阻塞：evaluate_forbidden"), anyMap());
         verify(writeback).appendBlocked(eq(task.getId()), eq(execution.getId()), eq(nodeId),
@@ -337,7 +336,7 @@ class UiExecutionLoopTest {
         when(decisions.call(eq(task), eq(execution), eq(model), eq(UiStepDecisionClient.DECISION_SCENE),
                 anyMap(), anyString(), isNull(), isNull(), anyMap(), any(ExecutionControl.class)))
                 .thenReturn(call("{\"action\":\"click\",\"params\":{\"ref\":\"e1\"}}"));
-        when(sessions.executeAction(eq(dispatch), eq(task.getId()), anyLong(), eq("click"), anyMap(), any()))
+        when(sessions.executeAction(eq(dispatch), anyLong(), eq("click"), anyMap(), any()))
                 .thenThrow(new IllegalStateException("runner lost"));
 
         loop.run(task, execution.getId(), dispatch);

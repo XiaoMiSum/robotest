@@ -244,6 +244,24 @@ public class RunnerCredentialIssuer {
         }
     }
 
+    /** 读取 JWS 头部 typ（不验签，仅用于把上传凭据与用户 access token 分流）；非法返回 null。 */
+    public String tokenType(String token) {
+        if (token == null || token.isBlank()) {
+            return null;
+        }
+        String[] parts = token.split("\\.");
+        if (parts.length != 3) {
+            return null;
+        }
+        try {
+            byte[] headerBytes = Base64.getUrlDecoder().decode(parts[0]);
+            JsonNode header = JsonUtils.toJSON(new String(headerBytes, StandardCharsets.UTF_8));
+            return text(header, "typ");
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
     private void pruneConsumed(long now) {
         if (consumedJtis.size() > 4096) {
             consumedJtis.entrySet().removeIf(entry -> entry.getValue() <= now);
