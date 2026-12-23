@@ -136,6 +136,8 @@ public class UiExecutionLoop {
         counts.put(Constants.ExecutionResult.UNTESTED, 0);
         List<Map<String, Object>> caseResults = new ArrayList<>();
         int[] actions = {0};
+        // 用例级循环里也要写阻塞判定轨迹行，故在此提前解析批次 planId（与 runCaseInner 同源）。
+        UUID planId = parseUuid(frozen.get("planId"));
 
         int caseOrder = 0;
         for (Map<String, Object> caseNode : cases) {
@@ -154,6 +156,10 @@ public class UiExecutionLoop {
                     recordStatus(execution.getId(), caseSummary(caseSort, caseNode, "阻塞：" + e.getMessage()),
                             detail("block", nodeId, caseSort, caseTitle(caseNode)));
                     writeback.appendBlocked(task.getId(), execution.getId(), parseUuid(nodeId), blockNote(e));
+                    // 阻塞原因必须落到轨迹：执行轨迹卡片徽标只认 verdict 行，否则表现为「未判定」而看不到原因（详设 4.2/4.3）。
+                    appendAction(task, execution, planId, parseUuid(nodeId), caseSort, "verify", "verdict",
+                            "verdict", Map.<String, Object>of("verdict", "BLOCK", "reason", e.getMessage()),
+                            "阻断判定", null, null, null, control);
                 }
                 counts.put(result, (Integer) counts.get(result) + 1);
                 Map<String, Object> item = new LinkedHashMap<>();
@@ -1090,7 +1096,8 @@ public class UiExecutionLoop {
         }
 
         CaseBlockSignal(String message, String detail) {
-            super(detail == null || detail.isBlank() ? message : message + " · " + clip(detail, 80));
+            // 原因截断上限与 ai_decision 的 reason 口径对齐（详设 4.2 定为 200 字符），阻塞轨迹读得到更完整原因。
+            super(detail == null || detail.isBlank() ? message : message + " · " + clip(detail, 200));
         }
     }
 

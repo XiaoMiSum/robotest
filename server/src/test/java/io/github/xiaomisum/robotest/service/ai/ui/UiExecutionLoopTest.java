@@ -19,6 +19,7 @@ import io.github.xiaomisum.robotest.service.websocket.runner.RunnerSessionRef;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -269,6 +270,15 @@ class UiExecutionLoopTest {
                 contains("model_blocked"));
         verify(traces).record(eq(execution.getId()), eq(Constants.AiTraceEventType.AI_DECISION),
                 contains("主动阻塞"), anyMap());
+
+        // 阻塞原因必须作为判定轨迹行落库，执行轨迹卡片才显示「阻塞」而非「未判定」并能看到原因。
+        ArgumentCaptor<UiActionLogRecorder.Command> logCaptor =
+                ArgumentCaptor.forClass(UiActionLogRecorder.Command.class);
+        verify(actionLogs, atLeastOnce()).append(logCaptor.capture());
+        assertTrue(logCaptor.getAllValues().stream().anyMatch(command -> "verdict".equals(command.kind())
+                        && "BLOCK".equals(command.params().get("verdict"))
+                        && String.valueOf(command.params().get("reason")).contains("model_blocked")),
+                "阻塞应写一条含 model_blocked 原因的 verdict 轨迹行");
     }
 
     @Test
