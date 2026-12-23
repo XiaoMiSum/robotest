@@ -179,6 +179,22 @@ const routes: RouteRecordRaw[] = [
           },
         },
       },
+      {
+        path: 'storage',
+        name: 'AdminStorage',
+        component: () => import('@/pages/admin/StorageConfigPage.vue'),
+        meta: {
+          title: '存储配置',
+          mode: 'admin',
+          menu: {
+            label: '存储配置',
+            icon: 'Coin',
+            order: 51,
+            section: '系统维护',
+            permission: 'file:view',
+          },
+        },
+      },
     ],
   },
   // === Business routes ===

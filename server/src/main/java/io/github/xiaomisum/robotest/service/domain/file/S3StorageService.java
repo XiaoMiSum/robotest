@@ -1,9 +1,10 @@
 package io.github.xiaomisum.robotest.service.domain.file;
 
 import io.github.xiaomisum.robotest.framework.common.ErrorCodeConstants;
+import io.github.xiaomisum.robotest.service.domain.file.StorageConfigService.StorageRuntimeConfig;
+import jakarta.annotation.Resource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
@@ -22,6 +23,7 @@ import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.model.UploadPartRequest;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
 import software.amazon.awssdk.services.s3.presigner.model.PresignedGetObjectRequest;
@@ -29,7 +31,6 @@ import software.amazon.awssdk.services.s3.presigner.model.PresignedPutObjectRequ
 import software.amazon.awssdk.services.s3.presigner.model.PresignedUploadPartRequest;
 import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest;
 import software.amazon.awssdk.services.s3.presigner.model.UploadPartPresignRequest;
-import software.amazon.awssdk.services.s3.model.UploadPartRequest;
 import xyz.migoo.framework.common.exception.ServiceExceptionUtil;
 
 import java.io.InputStream;
@@ -40,42 +41,33 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * S3 对象存储封装（文件管理详设 3，AWS SDK v2）。
+ * S3 对象存储封装（文件管理详设 3、AWS SDK v2）。
+ * <p>连接参数来自数据库单例 {@link StorageConfigService}（运行时快照），
+ * client / presigner 按配置指纹懒重建，保存配置后即时生效。</p>
  */
 @Component
 public class S3StorageService {
 
     private static final Logger log = LoggerFactory.getLogger(S3StorageService.class);
 
-    @Value("${robotest.s3.endpoint:http://localhost:9000}")
-    private String endpoint;
-
-    @Value("${robotest.s3.public-endpoint:}")
-    private String publicEndpoint;
-
-    @Value("${robotest.s3.access-key:robotest}")
-    private String accessKey;
-
-    @Value("${robotest.s3.secret-key:robotest-dev-secret}")
-    private String secretKey;
-
-    @Value("${robotest.s3.bucket:robotest}")
-    private String bucket;
-
-    @Value("${robotest.s3.presign-ttl-seconds:900}")
-    private int presignTtlSeconds;
+    @Resource
+    private StorageConfigService configService;
 
     private volatile S3Client client;
-    private volatile S3Presigner presigner;
+    private volatile String clientFingerprint;
+
     private volatile S3Presigner publicPresigner;
-    private volatile boolean bucketEnsured;
+    private volatile String publicPresignerFingerprint;
+
+    private volatile String bucketEnsuredFingerprint;
 
     public void put(String objectKey, InputStream in, long size, String contentType) {
+        StorageRuntimeConfig cfg = configService.current();
         try {
-            ensureBucket();
+            ensureBucket(cfg);
             String ct = StringUtils.hasText(contentType) ? contentType : "application/octet-stream";
-            client().putObject(PutObjectRequest.builder()
-                            .bucket(bucket)
+            client(cfg).putObject(PutObjectRequest.builder()
+                            .bucket(cfg.bucket())
                             .key(objectKey)
                             .contentType(ct)
                             .build(),
@@ -87,10 +79,11 @@ public class S3StorageService {
     }
 
     public InputStream get(String objectKey) {
+        StorageRuntimeConfig cfg = configService.current();
         try {
-            ensureBucket();
-            return client().getObject(GetObjectRequest.builder()
-                    .bucket(bucket)
+            ensureBucket(cfg);
+            return client(cfg).getObject(GetObjectRequest.builder()
+                    .bucket(cfg.bucket())
                     .key(objectKey)
                     .build());
         } catch (Exception e) {
@@ -100,10 +93,11 @@ public class S3StorageService {
     }
 
     public void remove(String objectKey) {
+        StorageRuntimeConfig cfg = configService.current();
         try {
-            ensureBucket();
-            client().deleteObject(DeleteObjectRequest.builder()
-                    .bucket(bucket)
+            ensureBucket(cfg);
+            client(cfg).deleteObject(DeleteObjectRequest.builder()
+                    .bucket(cfg.bucket())
                     .key(objectKey)
                     .build());
         } catch (Exception e) {
@@ -113,18 +107,19 @@ public class S3StorageService {
     }
 
     public List<StoredObject> list(String prefix) {
+        StorageRuntimeConfig cfg = configService.current();
         try {
-            ensureBucket();
+            ensureBucket(cfg);
             List<StoredObject> objects = new ArrayList<>();
             String token = null;
             do {
                 var reqBuilder = ListObjectsV2Request.builder()
-                        .bucket(bucket)
+                        .bucket(cfg.bucket())
                         .prefix(prefix);
                 if (token != null) {
                     reqBuilder.continuationToken(token);
                 }
-                var resp = client().listObjectsV2(reqBuilder.build());
+                var resp = client(cfg).listObjectsV2(reqBuilder.build());
                 if (resp.contents() != null) {
                     for (var obj : resp.contents()) {
                         objects.add(new StoredObject(obj.key(), obj.lastModified() != null ? obj.lastModified() : Instant.EPOCH));
@@ -148,22 +143,23 @@ public class S3StorageService {
 
     /** 预览 / 下载换签：响应覆盖 Content-Disposition 与服务端归一化后的安全 Content-Type（详设 4.6） */
     public String presignGet(String objectKey, String fileName, boolean inline, String contentType) {
+        StorageRuntimeConfig cfg = configService.current();
         try {
-            ensureBucket();
+            ensureBucket(cfg);
             String disp = (inline ? "inline" : "attachment")
                     + "; filename=\"" + (fileName == null ? "file" : fileName).replace("\"", "") + "\"";
             GetObjectRequest.Builder builder = GetObjectRequest.builder()
-                    .bucket(bucket)
+                    .bucket(cfg.bucket())
                     .key(objectKey)
                     .responseContentDisposition(disp);
             if (StringUtils.hasText(contentType)) {
                 builder.responseContentType(contentType);
             }
             GetObjectPresignRequest presignRequest = GetObjectPresignRequest.builder()
-                    .signatureDuration(Duration.ofSeconds(presignTtlSeconds))
+                    .signatureDuration(Duration.ofSeconds(cfg.presignTtlSeconds()))
                     .getObjectRequest(builder.build())
                     .build();
-            PresignedGetObjectRequest presigned = publicPresigner().presignGetObject(presignRequest);
+            PresignedGetObjectRequest presigned = publicPresigner(cfg).presignGetObject(presignRequest);
             return presigned.url().toString();
         } catch (Exception e) {
             log.warn("对象存储签发访问地址失败 key={}", objectKey, e);
@@ -176,19 +172,20 @@ public class S3StorageService {
     }
 
     public String presignPut(String objectKey, String contentType) {
+        StorageRuntimeConfig cfg = configService.current();
         try {
-            ensureBucket();
+            ensureBucket(cfg);
             String ct = StringUtils.hasText(contentType) ? contentType : "application/octet-stream";
             PutObjectRequest por = PutObjectRequest.builder()
-                    .bucket(bucket)
+                    .bucket(cfg.bucket())
                     .key(objectKey)
                     .contentType(ct)
                     .build();
             PutObjectPresignRequest presignRequest = PutObjectPresignRequest.builder()
-                    .signatureDuration(Duration.ofSeconds(presignTtlSeconds))
+                    .signatureDuration(Duration.ofSeconds(cfg.presignTtlSeconds()))
                     .putObjectRequest(por)
                     .build();
-            PresignedPutObjectRequest presigned = publicPresigner().presignPutObject(presignRequest);
+            PresignedPutObjectRequest presigned = publicPresigner(cfg).presignPutObject(presignRequest);
             return presigned.url().toString();
         } catch (Exception e) {
             log.warn("对象存储签发PUT地址失败 key={}", objectKey, e);
@@ -197,11 +194,12 @@ public class S3StorageService {
     }
 
     public String createMultipartUpload(String objectKey, String contentType) {
+        StorageRuntimeConfig cfg = configService.current();
         try {
-            ensureBucket();
+            ensureBucket(cfg);
             String ct = StringUtils.hasText(contentType) ? contentType : "application/octet-stream";
-            CreateMultipartUploadResponse resp = client().createMultipartUpload(CreateMultipartUploadRequest.builder()
-                    .bucket(bucket)
+            CreateMultipartUploadResponse resp = client(cfg).createMultipartUpload(CreateMultipartUploadRequest.builder()
+                    .bucket(cfg.bucket())
                     .key(objectKey)
                     .contentType(ct)
                     .build());
@@ -213,19 +211,20 @@ public class S3StorageService {
     }
 
     public String presignUploadPart(String objectKey, String uploadId, int partNumber) {
+        StorageRuntimeConfig cfg = configService.current();
         try {
-            ensureBucket();
+            ensureBucket(cfg);
             UploadPartRequest upr = UploadPartRequest.builder()
-                    .bucket(bucket)
+                    .bucket(cfg.bucket())
                     .key(objectKey)
                     .uploadId(uploadId)
                     .partNumber(partNumber)
                     .build();
             UploadPartPresignRequest presignRequest = UploadPartPresignRequest.builder()
-                    .signatureDuration(Duration.ofSeconds(presignTtlSeconds))
+                    .signatureDuration(Duration.ofSeconds(cfg.presignTtlSeconds()))
                     .uploadPartRequest(upr)
                     .build();
-            PresignedUploadPartRequest presigned = publicPresigner().presignUploadPart(presignRequest);
+            PresignedUploadPartRequest presigned = publicPresigner(cfg).presignUploadPart(presignRequest);
             return presigned.url().toString();
         } catch (Exception e) {
             log.warn("签发分片URL失败 key={} part={}", objectKey, partNumber, e);
@@ -234,8 +233,9 @@ public class S3StorageService {
     }
 
     public void completeMultipartUpload(String objectKey, String uploadId, List<CompletedPartInfo> parts) {
+        StorageRuntimeConfig cfg = configService.current();
         try {
-            ensureBucket();
+            ensureBucket(cfg);
             List<CompletedPart> completed = new ArrayList<>();
             for (CompletedPartInfo p : parts) {
                 completed.add(CompletedPart.builder()
@@ -243,7 +243,7 @@ public class S3StorageService {
                         .eTag(p.etag())
                         .build());
             }
-            client().completeMultipartUpload(b -> b.bucket(bucket).key(objectKey).uploadId(uploadId)
+            client(cfg).completeMultipartUpload(b -> b.bucket(cfg.bucket()).key(objectKey).uploadId(uploadId)
                     .multipartUpload(CompletedMultipartUpload.builder().parts(completed).build()));
         } catch (Exception e) {
             log.warn("完成分片上传失败 key={}", objectKey, e);
@@ -258,19 +258,21 @@ public class S3StorageService {
         if (!StringUtils.hasText(uploadId)) {
             return;
         }
+        StorageRuntimeConfig cfg = configService.current();
         try {
-            ensureBucket();
-            client().abortMultipartUpload(b -> b.bucket(bucket).key(objectKey).uploadId(uploadId));
+            ensureBucket(cfg);
+            client(cfg).abortMultipartUpload(b -> b.bucket(cfg.bucket()).key(objectKey).uploadId(uploadId));
         } catch (Exception e) {
             log.warn("中止分片上传失败 key={} uploadId={}", objectKey, uploadId, e);
         }
     }
 
     public long statObjectSize(String objectKey) {
+        StorageRuntimeConfig cfg = configService.current();
         try {
-            ensureBucket();
-            var resp = client().headObject(HeadObjectRequest.builder()
-                    .bucket(bucket)
+            ensureBucket(cfg);
+            var resp = client(cfg).headObject(HeadObjectRequest.builder()
+                    .bucket(cfg.bucket())
                     .key(objectKey)
                     .build());
             return resp.contentLength() != null ? resp.contentLength() : 0L;
@@ -280,80 +282,92 @@ public class S3StorageService {
         }
     }
 
+    /** 只读探活：校验连接与 bucket 可达（管理端连接测试用）。 */
+    public void testConnection() {
+        StorageRuntimeConfig cfg = configService.current();
+        ensureBucket(cfg);
+    }
+
     public int getPresignTtlSeconds() {
-        return presignTtlSeconds;
+        return configService.current().presignTtlSeconds();
     }
 
-    private S3Client client() {
-        if (client == null) {
+    private S3Client client(StorageRuntimeConfig cfg) {
+        String fingerprint = fingerprint(cfg);
+        S3Client local = client;
+        if (local == null || !fingerprint.equals(clientFingerprint)) {
             synchronized (this) {
-                if (client == null) {
-                    client = buildClient();
+                if (client == null || !fingerprint.equals(clientFingerprint)) {
+                    client = buildClient(cfg, cfg.endpoint());
+                    clientFingerprint = fingerprint;
+                    // 端点 / 凭据 / bucket 变化后需重新校验 bucket
+                    bucketEnsuredFingerprint = null;
                 }
+                local = client;
             }
         }
-        return client;
+        return local;
     }
 
-    private S3Presigner presigner() {
-        if (presigner == null) {
+    private S3Presigner publicPresigner(StorageRuntimeConfig cfg) {
+        String endpoint = StringUtils.hasText(cfg.publicEndpoint()) ? cfg.publicEndpoint() : cfg.endpoint();
+        String fingerprint = endpoint + "|" + cfg.accessKey() + "|" + cfg.secretKey();
+        S3Presigner local = publicPresigner;
+        if (local == null || !fingerprint.equals(publicPresignerFingerprint)) {
             synchronized (this) {
-                if (presigner == null) {
-                    presigner = buildPresigner(endpoint);
+                if (publicPresigner == null || !fingerprint.equals(publicPresignerFingerprint)) {
+                    publicPresigner = buildPresigner(cfg, endpoint);
+                    publicPresignerFingerprint = fingerprint;
                 }
+                local = publicPresigner;
             }
         }
-        return presigner;
+        return local;
     }
 
-    private S3Presigner publicPresigner() {
-        if (publicPresigner == null) {
-            synchronized (this) {
-                if (publicPresigner == null) {
-                    String ep = StringUtils.hasText(publicEndpoint) ? publicEndpoint : endpoint;
-                    publicPresigner = buildPresigner(ep);
-                }
-            }
-        }
-        return publicPresigner;
+    private static String fingerprint(StorageRuntimeConfig cfg) {
+        return cfg.endpoint() + "|" + cfg.accessKey() + "|" + cfg.secretKey() + "|" + cfg.bucket();
     }
 
-    private S3Client buildClient() {
+    private S3Client buildClient(StorageRuntimeConfig cfg, String endpoint) {
         return S3Client.builder()
                 .region(Region.US_EAST_1)
                 .endpointOverride(URI.create(endpoint))
-                .credentialsProvider(StaticCredentialsProvider.create(AwsBasicCredentials.create(accessKey, secretKey)))
+                .credentialsProvider(StaticCredentialsProvider.create(
+                        AwsBasicCredentials.create(cfg.accessKey(), cfg.secretKey())))
                 .serviceConfiguration(S3Configuration.builder().pathStyleAccessEnabled(true).build())
                 .build();
     }
 
-    private S3Presigner buildPresigner(String ep) {
+    private S3Presigner buildPresigner(StorageRuntimeConfig cfg, String endpoint) {
         return S3Presigner.builder()
                 .region(Region.US_EAST_1)
-                .endpointOverride(URI.create(ep))
-                .credentialsProvider(StaticCredentialsProvider.create(AwsBasicCredentials.create(accessKey, secretKey)))
+                .endpointOverride(URI.create(endpoint))
+                .credentialsProvider(StaticCredentialsProvider.create(
+                        AwsBasicCredentials.create(cfg.accessKey(), cfg.secretKey())))
                 .serviceConfiguration(S3Configuration.builder().pathStyleAccessEnabled(true).build())
                 .build();
     }
 
-    private void ensureBucket() {
-        if (bucketEnsured) {
+    private void ensureBucket(StorageRuntimeConfig cfg) {
+        String fingerprint = fingerprint(cfg);
+        if (fingerprint.equals(bucketEnsuredFingerprint)) {
             return;
         }
         synchronized (this) {
-            if (bucketEnsured) {
+            if (fingerprint.equals(bucketEnsuredFingerprint)) {
                 return;
             }
             try {
-                client().headBucket(b -> b.bucket(bucket));
-                bucketEnsured = true;
+                client(cfg).headBucket(b -> b.bucket(cfg.bucket()));
+                bucketEnsuredFingerprint = fingerprint;
             } catch (Exception e) {
                 try {
-                    client().createBucket(b -> b.bucket(bucket));
-                    log.info("对象存储 bucket 不存在，已创建 bucket={}", bucket);
-                    bucketEnsured = true;
+                    client(cfg).createBucket(b -> b.bucket(cfg.bucket()));
+                    log.info("对象存储 bucket 不存在，已创建 bucket={}", cfg.bucket());
+                    bucketEnsuredFingerprint = fingerprint;
                 } catch (Exception ex) {
-                    throw new IllegalStateException("对象存储 bucket 初始化失败 bucket=" + bucket, ex);
+                    throw new IllegalStateException("对象存储 bucket 初始化失败 bucket=" + cfg.bucket(), ex);
                 }
             }
         }

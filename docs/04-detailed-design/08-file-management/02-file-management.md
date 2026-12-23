@@ -128,10 +128,10 @@ pending ──(单文件确认通过)──────────────�
 
 | 载体 | 内容 |
 | ---- | ---- |
-| `server/src/main/resources/db/schema.sql` | 全量基线同步（新建库初始化，含 §2.1–2.3 全部 DDL 与种子，唯一事实源） |
-| 存量库增量 SQL | 取本文 §2.1–2.3 的 DDL 与 §7.1 的存量行补列 SQL，按 runbook §10 手工执行：备份 → 执行 → 回滚方案核对 → 发应用（仓库不保留迁移脚本文件） |
+| `server/src/main/resources/db/schema.sql` | 全量基线同步（新建库初始化，含 §2.1–2.3 全部 DDL、`storage_config`（§3.1）与种子，唯一事实源） |
+| 存量库增量 SQL | 取本文 §2.1–2.3 的 DDL、§7.1 的存量行补列 SQL 与 `storage_config` 建表 SQL，按 runbook §10 手工执行：备份 → 执行 → 回滚方案核对 → 发应用（仓库不保留迁移脚本文件） |
 
-部署顺序：**先执行 DDL，后发应用**（新列可空，反序会导致新代码读列失败）。存量 `file_resource` 行统一补为 `status = 'ready'`、`declared_size = file_size`。
+部署顺序：**先执行 DDL，后发应用**（新列可空，反序会导致新代码读列失败）。存量 `file_resource` 行统一补为 `status = 'ready'`、`declared_size = file_size`。存量库升级时 `storage_config` 为空由 `StorageConfigBootstrapRunner` 用既有 `S3_*` 环境变量一次性初始化（§3.1），之后以数据库为准。
 
 ---
 
@@ -144,25 +144,19 @@ pending ──(单文件确认通过)──────────────�
   `chrislusf/seaweedfs` 的版本标签（§8.1）。
 - 客户端：**`io.minio:minio` SDK**（经讨论引入的外部依赖，登记于实施计划 §2.5）作为 **S3 协议客户端**使用；
   服务端对象操作（stat / 读取文件头 / 删除 / 分片合并 / abort / presigned 签名）全部经 SDK 标准 S3 操作，不自实现对象存储 HTTP 调用，引擎可在任意 S3 兼容服务间切换。
-- 配置项（`application.yaml` `robotest.s3` 段，环境变量可覆盖）：
+- 配置项（数据库单例表 `storage_config`，由管理端「存储配置」页维护，运行时不读配置文件或环境变量；Secret Key 仅存 AES-256-GCM 密文，只写不回显）：
 
-| 配置 | 环境变量 | 默认值 | 说明 |
-| ---- | ---- | ---- | ---- |
-| `endpoint` | `S3_ENDPOINT` | `http://localhost:9000` | S3 API 地址（服务端访问，compose 内为 `http://seaweed:9000`） |
-| `public-endpoint` | `S3_PUBLIC_ENDPOINT` | 空 = 同 `endpoint` | presigned 签名地址（浏览器 / 执行端可达；compose 内配 `http://localhost:9000`——内部网地址签名后浏览器无法直连） |
-| `access-key` | `S3_ACCESS_KEY` | `robotest` | dev 默认值；prod 必须显式配置 |
-| `secret-key` | `S3_SECRET_KEY` | `robotest-dev-secret` | 同上，禁止真实凭据入库 |
-| `bucket` | `S3_BUCKET` | `robotest` | 对象桶 |
-| `presign-ttl-seconds` | `S3_PRESIGN_TTL` | `900`（15 分钟） | presigned 上传 / 预览 / 下载地址时效 |
-| `max-file-size-bytes` | `S3_MAX_FILE_SIZE` | `2147483648`（2GB） | 模块级上限；业务用途再按 §5.2 收窄 |
-| `multipart-threshold-bytes` | `S3_MULTIPART_THRESHOLD` | `20971520`（20MB） | 超过该值自动走分片上传 |
-| `multipart-part-size-bytes` | `S3_MULTIPART_PART_SIZE` | `8388608`（8MB） | 分片大小（S3 最小 5MB，最后一片可小于该值） |
-| `pending-ttl-hours` | `S3_PENDING_TTL_HOURS` | `24` | `pending` / `uploading` 超时回收时长 |
-| `orphan-grace-hours` | `S3_ORPHAN_GRACE_HOURS` | `24` | 无资源行对象的孤儿判定宽限期 |
-| `cleanup-batch-size` | `S3_CLEANUP_BATCH_SIZE` | `500` | 单次清理批量上限 |
-| `allowed-origins` | `S3_ALLOWED_ORIGINS` | `http://localhost:5173,http://localhost:8081` | 直连浏览器 Origin 白名单（SeaweedFS CORS） |
+| 配置 | 默认值 | 说明 |
+| ---- | ---- | ---- |
+| `endpoint` | `http://localhost:9000` | S3 API 地址（服务端访问，compose 内为 `http://seaweed:9000`） |
+| `public_endpoint` | 空 = 同 `endpoint` | presigned 签名地址（浏览器 / 执行端 Runner 可达；容器内 Runner 须能访问，如 `http://host.docker.internal:9000`） |
+| `access_key` | `robotest` | dev 默认值；prod 显式配置 |
+| `secret_key_encrypted` | —（首次必填） | Secret Key 密文；禁止真实凭据入库 |
+| `bucket` | `robotest` | 对象桶 |
+| `presign_ttl_seconds` | `900`（15 分钟） | presigned 上传 / 预览 / 下载地址时效 |
 
-- 凭据经根 `.env` 同源注入两侧：应用读 `S3_*`，SeaweedFS 进程读 `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`（compose 映射，§8.1）。
+- 模块级大小与分片阈值（2GB / 20MB / 8MB）为代码常量，见 §5.2；`pending` / `uploading` 超时回收时长走 `robotest.file.pending-ttl-hours`（§5.3）；浏览器直连 CORS 白名单由 SeaweedFS 启动参数 `S3_ALLOWED_ORIGINS` 控制（§8.1）。
+- 首次部署：`storage_config` 为空时由 `StorageConfigBootstrapRunner` 用既有 `S3_*` 环境变量一次性初始化（幂等），之后以数据库为准；SeaweedFS 进程凭据仍经根 `.env` 的 `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` 注入（compose 映射，§8.1）。
 
 ### 3.2 对象键与桶保证
 
@@ -537,6 +531,27 @@ CREATE UNIQUE INDEX uk_file_resource_object_key ON file_resource (object_key);
 CREATE INDEX idx_file_resource_status_created ON file_resource (status, created_at);
 ```
 
+存量库升级另需建对象存储配置单例表（§3.1）：
+
+```sql
+CREATE TABLE storage_config (
+    id                   UUID         PRIMARY KEY,
+    endpoint             VARCHAR(500) NOT NULL DEFAULT 'http://localhost:9000',
+    public_endpoint      VARCHAR(500) NULL,
+    access_key           VARCHAR(255) NOT NULL DEFAULT 'robotest',
+    secret_key_encrypted TEXT         NULL,
+    bucket               VARCHAR(255) NOT NULL DEFAULT 'robotest',
+    presign_ttl_seconds  INT          NOT NULL DEFAULT 900,
+    updated_by           UUID         NULL,
+    created_at           TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at           TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    is_deleted           BOOLEAN      NOT NULL DEFAULT FALSE
+);
+CREATE UNIQUE INDEX uk_storage_config_singleton ON storage_config ((TRUE)) WHERE is_deleted = FALSE;
+```
+
+`storage_config` 为空时由 `StorageConfigBootstrapRunner` 用既有 `S3_*` 环境变量一次性落库（幂等，§3.1），无需手工插入；亦可在管理端「存储配置」页显式维护。
+
 ### 7.2 本地存量文件回填（应用启动，幂等）
 
 ```text
@@ -645,3 +660,4 @@ docker compose up -d --build
 | V1.0 | 2026-10-18 | 迁移基线口径收敛：§2.4 移除 `db/migration/V20261004180000__file_management.sql` 引用，改为 schema.sql 唯一事实源 + 存量库人工增量 SQL | AI |
 | V1.0 | 2026-12-08 | 服务端中转改 presigned 直连：上传退化为「上传意向 + 确认」、预览/下载统一换签并删除代理接口；`file_resource` 增加 `status`（pending/uploading/ready/failed）、声明大小与分片字段；大文件走 S3 Multipart；新增 pending 超时与无行对象孤儿清理闭环；缺陷附件、需求导入、Markdown 正文贴图、Runner 截图全部改为直传 + 稳定内容引用（§2–§9） | AI |
 | V1.0 | 2026-12-22 | Runner 截图接入改为会话内下发的批次级短时上传凭据（`aud=robotest-file-upload`、仅限 `runner-screenshot`），文件归 `uploader_id` 任务提交人；文件接口对上传意向、确认、取消接受上传凭据鉴权，不授予其他用途或业务接口权限（§4.12、§5.1） | AI |
+| V1.0 | 2026-12-23 | 对象存储连接配置改由数据库单例表 `storage_config` 维护、运行时不再读配置文件或环境变量（Secret Key 仅存 AES-256-GCM 密文、只写不回显）：新增管理端「存储配置」页与 `/api/admin/storage-config` 查询 / 保存 / 连接测试接口；删除 `application.yaml` `robotest.s3` 段，新增 `StorageConfigBootstrapRunner` 在表空时用 `S3_*` 一次性初始化；`S3StorageService` 按配置指纹重建 client/presigner（§2.4、§3.1、§7.1） | AI |

@@ -2091,6 +2091,30 @@ COMMENT ON COLUMN file_resource.upload_id IS 'S3 Multipart Upload 标识；仅�
 COMMENT ON COLUMN file_resource.error_msg IS 'failed 状态的失败原因摘要，供管理页排查';
 COMMENT ON COLUMN file_resource.uploader_id IS '上传者（sys_user.id，逻辑外键）';
 
+-- 对象存储连接配置（单例，文件管理详设 3.1）：数据库为唯一来源，Secret Key 仅存密文
+CREATE TABLE storage_config (
+    id                   UUID         PRIMARY KEY,
+    endpoint             VARCHAR(500) NOT NULL DEFAULT 'http://localhost:9000',
+    public_endpoint      VARCHAR(500) NULL,
+    access_key           VARCHAR(255) NOT NULL DEFAULT 'robotest',
+    secret_key_encrypted TEXT         NULL,
+    bucket               VARCHAR(255) NOT NULL DEFAULT 'robotest',
+    presign_ttl_seconds  INT          NOT NULL DEFAULT 900,
+    updated_by           UUID         NULL,
+    created_at           TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at           TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    is_deleted           BOOLEAN      NOT NULL DEFAULT FALSE
+);
+
+CREATE UNIQUE INDEX uk_storage_config_singleton ON storage_config ((TRUE)) WHERE is_deleted = FALSE;
+
+COMMENT ON TABLE storage_config IS '对象存储连接配置（单例，管理端「存储配置」维护；Secret Key 加密存储、只写不回显）';
+COMMENT ON COLUMN storage_config.endpoint IS '服务端访问对象存储的地址（读取 / 删除 / 分片合并 / 签名）';
+COMMENT ON COLUMN storage_config.public_endpoint IS 'presigned 签名地址（浏览器 / 执行端可达）；为空回退 endpoint';
+COMMENT ON COLUMN storage_config.secret_key_encrypted IS 'Secret Key 密文（AES-256-GCM），明文不落库、不回显';
+COMMENT ON COLUMN storage_config.presign_ttl_seconds IS 'presigned 上传 / 预览 / 下载地址时效（秒）';
+COMMENT ON COLUMN storage_config.updated_by IS '最后维护人（sys_user.id，逻辑外键）';
+
 -- ============================================================
 -- 21. 接口测试 — GitLab 代码仓库集成（GitLab 集成详设 2.1.1）
 -- ============================================================

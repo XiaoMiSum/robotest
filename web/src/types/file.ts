@@ -67,3 +67,33 @@ export interface MultipartCompletePart {
   partNumber: number
   etag: string
 }
+
+// ==================== 对象存储配置（文件管理详设 3.1，管理端维护） ====================
+
+export interface StorageConfig {
+  configured: boolean
+  available: boolean
+  endpoint: string
+  publicEndpoint: string | null
+  accessKey: string
+  bucket: string
+  presignTtlSeconds: number
+  secretConfigured: boolean
+  updatedAt: string | null
+}
+
+/** 部分更新：未提供字段保持原值；secretKey 缺省或空串表示保持已存密文 */
+export interface StorageConfigUpdatePayload {
+  endpoint?: string
+  publicEndpoint?: string
+  accessKey?: string
+  secretKey?: string
+  bucket?: string
+  presignTtlSeconds?: number
+}
+
+export interface StorageConfigTestResult {
+  success: boolean
+  latencyMs: number
+  msg: string
+}

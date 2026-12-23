@@ -1,4 +1,4 @@
-import { del, get, post } from '@/services'
+import { del, get, post, put } from '@/services'
 import { resolveReturnedUrl } from '@/utils/runtimeConfig'
 import type {
   FileAccessUrl,
@@ -9,6 +9,9 @@ import type {
   MultipartCompletePart,
   MultipartPartUrlsResp,
   PageResult,
+  StorageConfig,
+  StorageConfigTestResult,
+  StorageConfigUpdatePayload,
 } from '@/types'
 
 export function createFileUploadIntent(payload: FileUploadIntentReq): Promise<FileUploadIntentResp> {
@@ -64,4 +67,20 @@ export async function downloadFile(id: string, fileName: string): Promise<void> 
 
 export function deleteFile(id: string): Promise<void> {
   return del(`/files/${id}`)
+}
+
+// ==================== 对象存储配置（文件管理详设 3.1） ====================
+
+export function fetchStorageConfig(): Promise<StorageConfig> {
+  return get('/admin/storage-config')
+}
+
+/** 部分更新：未提供字段保持原值；secretKey 缺省或空串表示保持已存密文 */
+export function updateStorageConfig(payload: StorageConfigUpdatePayload): Promise<StorageConfig> {
+  return put('/admin/storage-config', payload)
+}
+
+/** 只读连接测试：使用已保存配置探活，不修改配置 */
+export function testStorageConfig(): Promise<StorageConfigTestResult> {
+  return post('/admin/storage-config/test')
 }

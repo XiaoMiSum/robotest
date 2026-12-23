@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>存储配置 · 系统管理 · RoboTest</title>
+<link rel="stylesheet" href="../assets/tokens.css">
+<link rel="stylesheet" href="../assets/base.css">
+<link rel="stylesheet" href="../assets/ux.css">
+<style>
+  [hidden] { display: none !important; }
+
+  /* 页级样式：对齐 AI 执行端编排表单的字段/分区视觉（静态 faithful 表示） */
+  .storage-wrap { display: flex; flex-direction: column; gap: var(--space-md); max-width: 960px; padding-bottom: 24px; }
+
+  .storage-status {
+    display: flex; align-items: center; justify-content: space-between; gap: var(--space-md);
+    flex-wrap: wrap; padding: var(--space-sm) var(--space-md);
+    border: 1px solid var(--n-200); border-radius: var(--radius-md); background: var(--n-0);
+  }
+  .storage-status__left { display: flex; align-items: center; gap: var(--space-sm); flex-wrap: wrap; }
+  .storage-status__label { font-size: var(--font-size-sm); color: var(--n-600); }
+  .storage-status__state { font-size: var(--font-size-sm); color: var(--n-700); }
+
+  .storage-section { padding: var(--space-md); border: 1px solid var(--n-200); border-radius: var(--radius-md); background: var(--n-0); }
+  .storage-section__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-md); margin-bottom: var(--space-md); flex-wrap: wrap; }
+  .storage-section__title { margin: 0; font-size: var(--font-size-base); font-weight: 600; color: var(--n-900); }
+  .storage-section__desc { font-size: var(--font-size-xs); color: var(--n-500); }
+
+  .storage-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px var(--space-lg); }
+  .storage-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 12px 0; }
+  .storage-field--full { grid-column: 1 / -1; }
+  .storage-field__label { font-size: var(--font-size-sm); color: var(--n-700); }
+  .storage-field__label .req { color: var(--st-danger); margin-left: 2px; }
+  .storage-field__control { display: flex; align-items: center; gap: var(--space-sm); min-width: 0; }
+  .storage-field__control .input { flex: 1; min-width: 0; }
+  .storage-field__unit { font-size: var(--font-size-sm); color: var(--n-500); flex-shrink: 0; }
+  .storage-field__hint { font-size: var(--font-size-xs); color: var(--n-500); line-height: 1.5; }
+  .storage-field__badge { font-size: var(--font-size-xs); color: var(--st-success); flex-shrink: 0; }
+
+  .storage-conn-actions { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); margin-top: var(--space-md); padding-top: var(--space-sm); border-top: 1px solid var(--n-100); flex-wrap: wrap; }
+  .storage-test-result { font-size: var(--font-size-xs); }
+  .storage-test-result--ok { color: var(--st-success); }
+  .storage-test-result--fail { color: var(--st-danger); }
+
+  .storage-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-md); flex-wrap: wrap; }
+  .storage-saved-hint { font-size: var(--font-size-xs); color: var(--n-500); margin-right: auto; }
+</style>
+</head>
+<body data-shell="admin" data-active="storage-config" data-mode="admin">
+
+<main class="content content--admin">
+
+  <div class="page-head">
+    <div>
+      <h1 class="page-head__title">存储配置</h1>
+      <p class="page-head__desc">对象存储（SeaweedFS / S3 兼容）连接参数；影响预览、下载与直传签名地址</p>
+    </div>
+  </div>
+
+  <div class="storage-wrap">
+
+    <!-- 配置 / 连接状态条 -->
+    <div class="storage-status">
+      <div class="storage-status__left">
+        <span class="storage-status__label">配置状态</span>
+        <span class="tag tag--success">已配置</span>
+        <span class="storage-status__label">连接</span>
+        <span class="tag tag--success">正常</span>
+        <span class="storage-status__state">bucket 就绪 · 最近校验 2026-12-23 09:12</span>
+      </div>
+    </div>
+
+    <!-- 连接参数 -->
+    <section class="storage-section">
+      <div class="storage-section__head">
+        <h2 class="storage-section__title">连接参数</h2>
+        <span class="storage-section__desc">保存后立即生效，并用于签发新的预览 / 下载 / 直传地址</span>
+      </div>
+
+      <div class="storage-form">
+        <div class="storage-field storage-field--full">
+          <label class="storage-field__label" for="sc-endpoint">服务端访问地址<span class="req">*</span></label>
+          <div class="storage-field__control">
+            <input class="input" id="sc-endpoint" value="http://localhost:9000" placeholder="http://localhost:9000">
+          </div>
+          <p class="storage-field__hint">后端进程访问对象存储的地址（服务端读取、删除、分片合并，以及签发签名）</p>
+        </div>
+
+        <div class="storage-field storage-field--full">
+          <label class="storage-field__label" for="sc-public-endpoint">签名地址（前端 / 执行端可达）</label>
+          <div class="storage-field__control">
+            <input class="input" id="sc-public-endpoint" value="http://host.docker.internal:9000" placeholder="留空则同服务端访问地址">
+          </div>
+          <p class="storage-field__hint">浏览器与执行端 Runner 必须能访问该地址；留空时回退为服务端访问地址</p>
+        </div>
+
+        <div class="storage-field">
+          <label class="storage-field__label" for="sc-access-key">访问密钥（Access Key）<span class="req">*</span></label>
+          <div class="storage-field__control">
+            <input class="input" id="sc-access-key" value="robotest" placeholder="访问密钥">
+          </div>
+        </div>
+
+        <div class="storage-field">
+          <label class="storage-field__label" for="sc-secret-key">密钥（Secret Key）</label>
+          <div class="storage-field__control">
+            <input class="input" id="sc-secret-key" type="password" value="" placeholder="已配置，留空则保持不变">
+            <span class="storage-field__badge">已配置</span>
+          </div>
+          <p class="storage-field__hint">敏感值加密存储、不回显；留空表示沿用已保存值</p>
+        </div>
+
+        <div class="storage-field">
+          <label class="storage-field__label" for="sc-bucket">存储桶（Bucket）<span class="req">*</span></label>
+          <div class="storage-field__control">
+            <input class="input" id="sc-bucket" value="robotest" placeholder="存储桶">
+          </div>
+        </div>
+
+        <div class="storage-field">
+          <label class="storage-field__label" for="sc-ttl">签名有效期<span class="req">*</span></label>
+          <div class="storage-field__control">
+            <input class="input" id="sc-ttl" value="900" placeholder="900">
+            <span class="storage-field__unit">秒</span>
+          </div>
+          <p class="storage-field__hint">预览 / 下载 / 上传直传地址的有效时长</p>
+        </div>
+      </div>
+
+      <div class="storage-conn-actions">
+        <button class="btn btn--default" type="button" id="sc-test"><span data-icon="connection"></span>测试连接</button>
+        <span class="storage-test-result" id="sc-test-result"></span>
+      </div>
+    </section>
+
+    <div class="storage-actions">
+      <span class="storage-saved-hint">修改连接参数后需保存再生效</span>
+      <button class="btn btn--default" type="button" id="sc-reset">重置</button>
+      <button class="btn btn--primary" type="button" id="sc-save">保存</button>
+    </div>
+
+  </div>
+</main>
+
+<script src="../assets/icons.js"></script>
+<script src="../assets/shell.js"></script>
+<script src="../assets/ux.js"></script>
+<script>
+  (function () {
+    function byId(id) { return document.getElementById(id); }
+    function toast(msg, type) {
+      if (window.RTUX && window.RTUX.toast) window.RTUX.toast(msg, { type: type });
+    }
+    var result = byId('sc-test-result');
+    var demoOk = true;
+
+    byId('sc-test').addEventListener('click', function () {
+      var btn = byId('sc-test');
+      var label = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = '测试中…';
+      result.textContent = '';
+      result.className = 'storage-test-result';
+      setTimeout(function () {
+        btn.disabled = false;
+        btn.innerHTML = '<span data-icon="connection"></span>测试连接';
+        if (window.RTIcons && window.RTIcons.hydrate) window.RTIcons.hydrate(btn);
+        if (demoOk) {
+          result.className = 'storage-test-result storage-test-result--ok';
+          result.textContent = '✔ 连接正常 · bucket 可访问';
+          toast('连接测试通过', 'success');
+        } else {
+          result.className = 'storage-test-result storage-test-result--fail';
+          result.textContent = '✘ 无法连接对象存储：Connection refused';
+          toast('连接测试失败', 'warning');
+        }
+      }, 600);
+    });
+
+    byId('sc-save').addEventListener('click', function () {
+      toast('存储配置已保存', 'success');
+    });
+
+    byId('sc-reset').addEventListener('click', function () {
+      byId('sc-endpoint').value = 'http://localhost:9000';
+      byId('sc-public-endpoint').value = 'http://host.docker.internal:9000';
+      byId('sc-access-key').value = 'robotest';
+      byId('sc-secret-key').value = '';
+      byId('sc-bucket').value = 'robotest';
+      byId('sc-ttl').value = '900';
+      toast('已恢复为当前已保存配置', 'info');
+    });
+  })();
+</script>
+</body>
+</html>

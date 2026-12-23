@@ -1,6 +1,9 @@
 package io.github.xiaomisum.robotest.service.domain.file;
 
 import io.github.xiaomisum.robotest.framework.common.ErrorCodeConstants;
+import io.github.xiaomisum.robotest.framework.util.SecretCryptoUtil;
+import io.github.xiaomisum.robotest.model.entity.file.StorageConfig;
+import io.github.xiaomisum.robotest.repository.file.StorageConfigMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -19,6 +22,7 @@ import xyz.migoo.framework.common.exception.ServiceException;
 import java.io.ByteArrayInputStream;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -30,9 +34,15 @@ import static org.mockito.Mockito.when;
 
 /**
  * S3 存储封装单测（文件管理详设 3）：bucket 懒确保、SDK 异常到 10 位错误码的映射。
+ * client / presigner 由注入的 StorageConfigService 快照驱动，测试按配置指纹预置 mock 以复用客户端。
  */
 @ExtendWith(MockitoExtension.class)
 class S3StorageServiceTest {
+
+    private static final byte[] KEY = Base64.getDecoder().decode(
+            Base64.getEncoder().encodeToString("0123456789abcdef0123456789abcdef".getBytes()));
+    private static final String CLIENT_FINGERPRINT = "http://localhost:9000|robotest|robotest-dev-secret|robotest";
+    private static final String PRESIGNER_FINGERPRINT = "http://localhost:9000|robotest|robotest-dev-secret";
 
     @Mock
     private S3Client client;
@@ -40,20 +50,32 @@ class S3StorageServiceTest {
     @Mock
     private S3Presigner presigner;
 
+    @Mock
+    private StorageConfigMapper configMapper;
+
+    private StorageConfigService configService;
     private S3StorageService service;
 
     @BeforeEach
     void setUp() throws Exception {
+        StorageConfig row = new StorageConfig();
+        row.setEndpoint("http://localhost:9000");
+        row.setPublicEndpoint(null);
+        row.setAccessKey("robotest");
+        row.setSecretKeyEncrypted(SecretCryptoUtil.encrypt(KEY, "robotest-dev-secret"));
+        row.setBucket("robotest");
+        row.setPresignTtlSeconds(900);
+
+        configService = new StorageConfigService(KEY, 30_000L);
+        ReflectionTestUtils.setField(configService, "configMapper", configMapper);
+        when(configMapper.selectSingleton()).thenReturn(row);
+
         service = new S3StorageService();
-        ReflectionTestUtils.setField(service, "endpoint", "http://localhost:9000");
-        ReflectionTestUtils.setField(service, "publicEndpoint", "");
-        ReflectionTestUtils.setField(service, "accessKey", "robotest");
-        ReflectionTestUtils.setField(service, "secretKey", "robotest-dev-secret");
-        ReflectionTestUtils.setField(service, "bucket", "robotest");
-        ReflectionTestUtils.setField(service, "presignTtlSeconds", 900);
+        ReflectionTestUtils.setField(service, "configService", configService);
         ReflectionTestUtils.setField(service, "client", client);
-        ReflectionTestUtils.setField(service, "presigner", presigner);
+        ReflectionTestUtils.setField(service, "clientFingerprint", CLIENT_FINGERPRINT);
         ReflectionTestUtils.setField(service, "publicPresigner", presigner);
+        ReflectionTestUtils.setField(service, "publicPresignerFingerprint", PRESIGNER_FINGERPRINT);
         lenient().when(client.headBucket(any(HeadBucketRequest.class))).thenReturn(null);
     }
 

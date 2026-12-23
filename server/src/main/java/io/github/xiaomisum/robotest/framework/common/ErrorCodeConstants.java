@@ -258,6 +258,8 @@ public class ErrorCodeConstants {
     public static final ErrorCode FILE_STATUS_NOT_ALLOWED = ErrorCode.of(1000018030, "当前状态不允许该操作");
     public static final ErrorCode FILE_MULTIPART_INVALID = ErrorCode.of(1000018031, "分片号 / ETag / 分片数量无效");
     public static final ErrorCode FILE_UPLOAD_ABORT_FAILED = ErrorCode.of(1000018032, "取消分片上传失败");
+    public static final ErrorCode STORAGE_CONFIG_INVALID = ErrorCode.of(1000018033, "对象存储配置缺失或无效");
+    public static final ErrorCode STORAGE_CONNECTION_TEST_FAILED = ErrorCode.of(1000018034, "对象存储连接测试失败");
 
     // ========== AI 配置与任务引擎 1,000,018,101-1,000,018,124（AI 底座详设 6） ==========
     public static final ErrorCode AI_DISABLED = ErrorCode.of(1000018101, "AI 能力未启用（总开关关闭）");

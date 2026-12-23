@@ -37,6 +37,7 @@
     roles: 'admin/roles.html',
     workspaces: 'admin/workspaces.html',
     files: 'admin/files.html',
+    'storage-config': 'admin/storage-config.html',
     'ai-config': 'admin/ai-config.html',
     'ft-cases': 'project/functional-testing.html',
     'ft-reviews': 'project/reviews.html',
@@ -344,7 +345,13 @@
         { key: 'workspaces', label: '空间管理', icon: 'building' },
       ],
     },
-    { title: '资源管理', items: [{ key: 'files', label: '文件管理', icon: 'folder-open' }] },
+    {
+      title: '资源管理',
+      items: [
+        { key: 'files', label: '文件管理', icon: 'folder-open' },
+        { key: 'storage-config', label: '存储配置', icon: 'box' },
+      ],
+    },
     { title: 'AI 能力', items: [{ key: 'ai-config', label: 'AI 配置', icon: 'sparkle' }] },
   ];
 
