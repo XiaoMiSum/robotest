@@ -52,8 +52,8 @@ import java.util.function.Consumer;
  * 平台仅保留门面——按行配置解析、密钥解密、逐次用量记账与 1000018117 错误码映射。
  * 重试承接：客户端 maxRetries 取 task_max_retries（尝试总数 1 + N，与原自实现循环一致），
  * 429 / 5xx 指数退避、4xx 不重试；每次逻辑调用（成功与失败）记一条 ai_usage_log，延迟为端到端耗时。
- * 框架重试只覆盖 HTTP 状态层，声明通道的流式订阅被护栏掐断 / 连接中断时由门面在逻辑调用层再重试一次，
- * 用量仍按一次逻辑调用记账。
+ * 框架重试只覆盖 HTTP 状态层，声明通道的流式订阅被护栏掐断 / 连接中断时由门面在逻辑调用层重试
+ * （最多 4 次尝试、递增退避 1s / 3s / 8s），用量仍按一次逻辑调用记账。
  * 模型服务不可用 / 超时 / 限流耗尽后抛 1000018117。
  */
 @Component
@@ -71,9 +71,12 @@ public class AiModelClient {
     /**
      * 声明通道流式中断重试：框架重试只在 HTTP 状态层生效，订阅被护栏掐断或连接中断时不会重试，
      * 单次抖动就会让整个批次按 1000018117 终止。delta 通道不重试——重放增量会污染助手正文。
+     * 多次尝试 + 递增退避用于扛过持续数秒的本机网络瞬断（连接重置 / ENETUNREACH）。
      */
-    private static final int DECLARATION_STREAM_ATTEMPTS = 2;
-    private static final Duration DECLARATION_STREAM_RETRY_BACKOFF = Duration.ofSeconds(1);
+    private static final int DECLARATION_STREAM_ATTEMPTS = 4;
+    /** 递增退避：第 1/2/3 次失败后的等待（1s / 3s / 8s）；实例字段便于单测注入零退避 */
+    private List<Duration> declarationStreamRetryBackoffs = List.of(
+            Duration.ofSeconds(1), Duration.ofSeconds(3), Duration.ofSeconds(8));
     /** 流式底层读取超时上限：远大于首 token 护栏，避免框架默认 60s 掐断长流；实际终止由 Reactor 护栏负责 */
     private static final Duration STREAM_UNDERLYING_TIMEOUT = Duration.ofHours(24);
     private static final int ERROR_MSG_MAX_LENGTH = 500;
@@ -174,7 +177,8 @@ public class AiModelClient {
 
     /**
      * 中性任务工具通道；仅 assistant=true 时将纯文本末跳归因 assistant_answer。
-     * 流式中断（护栏超时 / 上游 5xx / 连接中断）重试一次：单次抖动不应让整批按 1000018117 终止。
+     * 流式中断（护栏超时 / 上游 5xx / 连接中断）重试至多 4 次尝试、递增退避 1s / 3s / 8s：
+     * 单次抖动不应让整批按 1000018117 终止。
      */
     public AiChatReply chatWithToolDeclarations(AiChatRequest request, List<ToolDeclaration> declarations,
             List<Message> priorTurns, boolean assistant) {
@@ -197,9 +201,10 @@ public class AiModelClient {
                 if (attempt >= DECLARATION_STREAM_ATTEMPTS || !isRetryableStreamFailure(e)) {
                     break;
                 }
-                log.warn("[AI] 流式中断，重试一次 scene={} attempt={} type={} reason={}", request.promptScene(),
+                log.warn("[AI] 流式中断，准备第 {} 次重试（共 {} 次尝试）scene={} attempt={} type={} reason={}",
+                        attempt + 1, DECLARATION_STREAM_ATTEMPTS, request.promptScene(),
                         attempt, e.getClass().getSimpleName(), AiFailureReason.of(e));
-                if (!awaitStreamRetryBackoff()) {
+                if (!awaitStreamRetryBackoff(attempt)) {
                     break;
                 }
             }
@@ -584,10 +589,12 @@ public class AiModelClient {
         return false;
     }
 
-    /** 重试前短暂退避；线程被中断（任务取消 / 终止）时返回 false，不再发起第二次订阅 */
-    private static boolean awaitStreamRetryBackoff() {
+    /** 重试前递增退避（按第 attempt 次失败取档，越界取末档）；线程被中断（任务取消 / 终止）时返回 false，不再发起下一次订阅 */
+    private boolean awaitStreamRetryBackoff(int attempt) {
+        Duration backoff = declarationStreamRetryBackoffs.get(
+                Math.min(attempt - 1, declarationStreamRetryBackoffs.size() - 1));
         try {
-            Thread.sleep(DECLARATION_STREAM_RETRY_BACKOFF.toMillis());
+            Thread.sleep(backoff.toMillis());
             return true;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

@@ -517,8 +517,10 @@ class AiModelClientTest {
     }
 
     @Test
-    void chatWithToolDeclarations_streamTimeout_retriesOnceAndWritesSingleSuccessUsage() {
+    void chatWithToolDeclarations_streamTimeout_retriesThenSucceedsAndWritesSingleSuccessUsage() {
         AiModelClient spy = Mockito.spy(client);
+        ReflectionTestUtils.setField(spy, "declarationStreamRetryBackoffs",
+                List.of(Duration.ZERO, Duration.ZERO, Duration.ZERO));
         doReturn(chatModel).when(spy).buildStreamChatModelWithDeclarations(any(), any(), any());
         when(chatModel.stream(any(Prompt.class)))
                 .thenReturn(Flux.error(new TimeoutException("Did not observe any item")))
@@ -537,18 +539,23 @@ class AiModelClientTest {
     }
 
     @Test
-    void chatWithToolDeclarations_streamRetryExhausted_maps18117AfterTwoAttempts() {
+    void chatWithToolDeclarations_streamRetryExhausted_maps18117AfterFourAttempts() {
         AiModelClient spy = Mockito.spy(client);
+        ReflectionTestUtils.setField(spy, "declarationStreamRetryBackoffs",
+                List.of(Duration.ZERO, Duration.ZERO, Duration.ZERO));
         doReturn(chatModel).when(spy).buildStreamChatModelWithDeclarations(any(), any(), any());
         when(chatModel.stream(any(Prompt.class)))
                 .thenReturn(Flux.error(new TimeoutException("first")))
-                .thenReturn(Flux.error(new TimeoutException("second")));
+                .thenReturn(Flux.error(new TimeoutException("second")))
+                .thenReturn(Flux.error(new TimeoutException("third")))
+                .thenReturn(Flux.error(new TimeoutException("fourth")));
 
         ServiceException e = assertThrows(ServiceException.class,
                 () -> spy.chatWithToolDeclarations(request(), List.of(), List.of(), false));
 
         assertEquals(ErrorCodeConstants.AI_MODEL_CALL_FAILED.code(), e.getCode());
-        verify(chatModel, times(2)).stream(any(Prompt.class));
+        // 可重试异常耗尽全部 4 次尝试后按 1000018117 终止
+        verify(chatModel, times(4)).stream(any(Prompt.class));
         ArgumentCaptor<AiUsageLog> captor = ArgumentCaptor.forClass(AiUsageLog.class);
         verify(usageLogMapper).insert(captor.capture());
         assertEquals("failed", captor.getValue().getStatus());
