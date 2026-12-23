@@ -10,7 +10,7 @@ import com.github.dockerjava.core.DefaultDockerClientConfig;
 import com.github.dockerjava.core.DockerClientConfig;
 import com.github.dockerjava.core.DockerClientBuilder;
 import com.github.dockerjava.core.util.CertificateUtils;
-import com.github.dockerjava.jaxrs.JerseyDockerHttpClient;
+import com.github.dockerjava.netty.NettyDockerCmdExecFactory;
 import com.github.dockerjava.core.SSLConfig;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.springframework.stereotype.Component;
@@ -184,13 +184,12 @@ public class DockerRunnerOrchestrator implements RunnerOrchestrator {
             }
         }
         DockerClientConfig clientConfig = builder.build();
-        JerseyDockerHttpClient httpClient = new JerseyDockerHttpClient.Builder()
-                .dockerHost(clientConfig.getDockerHost())
-                .sslConfig(clientConfig.getSSLConfig())
-                .connectTimeout(10)
-                .readTimeout(30)
+        // 采用 docker-java 自带 netty 传输：jersey 传输依赖 javax.ws.rs，与本工程 jakarta 依赖集不兼容（运行期 NoClassDefFoundError）
+        NettyDockerCmdExecFactory cmdExecFactory = new NettyDockerCmdExecFactory();
+        cmdExecFactory.withConnectTimeout(10_000).withReadTimeout(30_000);
+        return DockerClientBuilder.getInstance(clientConfig)
+                .withDockerCmdExecFactory(cmdExecFactory)
                 .build();
-        return DockerClientBuilder.getInstance(clientConfig).withDockerHttpClient(httpClient).build();
     }
 
     private static String describe(Throwable e) {

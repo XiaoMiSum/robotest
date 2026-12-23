@@ -320,9 +320,12 @@ public class RunnerCredentialIssuer {
         org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters parameters =
                 new org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters(seed, 0);
         try {
+            // BC 的 getEncoded() 是 32 字节裸公钥，需转成 X.509 SubjectPublicKeyInfo DER 才能被 KeyFactory 解析
+            byte[] publicEncoded = org.bouncycastle.crypto.util.SubjectPublicKeyInfoFactory
+                    .createSubjectPublicKeyInfo(parameters.generatePublicKey()).getEncoded();
             return KeyFactory.getInstance("Ed25519")
-                    .generatePublic(new X509EncodedKeySpec(parameters.generatePublicKey().getEncoded()));
-        } catch (GeneralSecurityException e) {
+                    .generatePublic(new X509EncodedKeySpec(publicEncoded));
+        } catch (GeneralSecurityException | java.io.IOException e) {
             return null;
         }
     }

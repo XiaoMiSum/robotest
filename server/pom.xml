@@ -179,10 +179,17 @@
             <groupId>com.github.docker-java</groupId>
             <artifactId>docker-java</artifactId>
             <version>${docker-java.version}</version>
+            <exclusions>
+                <!-- 排除 jersey 传输：其依赖 javax.ws.rs，与工程 jakarta 依赖集冲突，改用 netty 传输 -->
+                <exclusion>
+                    <groupId>com.github.docker-java</groupId>
+                    <artifactId>docker-java-transport-jersey</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
         <dependency>
             <groupId>com.github.docker-java</groupId>
-            <artifactId>docker-java-transport-jersey</artifactId>
+            <artifactId>docker-java-transport-netty</artifactId>
             <version>${docker-java.version}</version>
         </dependency>
 
