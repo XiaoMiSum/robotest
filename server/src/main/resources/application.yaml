@@ -49,6 +49,9 @@ spring:
 robotest:
   upload:
     dir: ${UPLOAD_DIR:./uploads/bug}
+  file:
+    # 文件管理：pending / uploading 超时回收阈值（小时），见文件管理详设 5.3
+    pending-ttl-hours: ${FILE_PENDING_TTL_HOURS:24}
   s3:
     # 对象存储（文件管理详设 3.1）：dev 默认直连本机 compose 发布的 SeaweedFS；prod 必须显式配置凭据
     endpoint: ${S3_ENDPOINT:http://localhost:9000}
