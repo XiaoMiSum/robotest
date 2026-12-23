@@ -64,6 +64,10 @@
     {
       "name": "AI 用量统计",
       "description": "用量聚合与任务下钻"
+    },
+    {
+      "name": "AI 执行端编排配置",
+      "description": "执行端编排配置查询、保存与连接测试"
     }
   ],
   "paths": {
@@ -1439,6 +1443,16 @@
           "ft-preset-actions-controller"
         ],
         "operationId": "get",
+        "parameters": [
+          {
+            "name": "loginUser",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LoginUser"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -1457,6 +1471,16 @@
           "ft-preset-actions-controller"
         ],
         "operationId": "save",
+        "parameters": [
+          {
+            "name": "loginUser",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LoginUser"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -6575,8 +6599,16 @@
         "tags": [
           "AI 任务"
         ],
-        "operationId": "page_3",
+        "operationId": "page",
         "parameters": [
+          {
+            "name": "loginUser",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LoginUser"
+            }
+          },
           {
             "name": "pageReq",
             "in": "query",
@@ -6604,6 +6636,16 @@
           "AI 任务"
         ],
         "operationId": "submit",
+        "parameters": [
+          {
+            "name": "loginUser",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LoginUser"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -6635,6 +6677,14 @@
         ],
         "operationId": "confirm",
         "parameters": [
+          {
+            "name": "loginUser",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LoginUser"
+            }
+          },
           {
             "name": "taskId",
             "in": "path",
@@ -6677,6 +6727,14 @@
         "operationId": "reExecute",
         "parameters": [
           {
+            "name": "loginUser",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LoginUser"
+            }
+          },
+          {
             "name": "taskId",
             "in": "path",
             "required": true,
@@ -6714,8 +6772,16 @@
         "tags": [
           "AI 任务"
         ],
-        "operationId": "abort_1",
+        "operationId": "abort",
         "parameters": [
+          {
+            "name": "loginUser",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LoginUser"
+            }
+          },
           {
             "name": "taskId",
             "in": "path",
@@ -8740,6 +8806,14 @@
         "operationId": "precheck",
         "parameters": [
           {
+            "name": "loginUser",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LoginUser"
+            }
+          },
+          {
             "name": "id",
             "in": "path",
             "required": true,
@@ -9457,6 +9531,14 @@
         "operationId": "getLatestByNode",
         "parameters": [
           {
+            "name": "loginUser",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LoginUser"
+            }
+          },
+          {
             "name": "type",
             "in": "path",
             "required": true,
@@ -9516,8 +9598,16 @@
         "tags": [
           "AI 任务"
         ],
-        "operationId": "getDetail_2",
+        "operationId": "getDetail",
         "parameters": [
+          {
+            "name": "loginUser",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LoginUser"
+            }
+          },
           {
             "name": "taskId",
             "in": "path",
@@ -9561,6 +9651,14 @@
         "operationId": "screenshotAccessUrl",
         "parameters": [
           {
+            "name": "loginUser",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LoginUser"
+            }
+          },
+          {
             "name": "taskId",
             "in": "path",
             "required": true,
@@ -9599,6 +9697,14 @@
         ],
         "operationId": "getProposal",
         "parameters": [
+          {
+            "name": "loginUser",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LoginUser"
+            }
+          },
           {
             "name": "taskId",
             "in": "path",
@@ -9647,6 +9753,14 @@
         ],
         "operationId": "getEvents",
         "parameters": [
+          {
+            "name": "loginUser",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LoginUser"
+            }
+          },
           {
             "name": "taskId",
             "in": "path",
@@ -9706,6 +9820,14 @@
         "operationId": "getActionLogs",
         "parameters": [
           {
+            "name": "loginUser",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LoginUser"
+            }
+          },
+          {
             "name": "taskId",
             "in": "path",
             "required": true,
@@ -9753,6 +9875,16 @@
           "AI 任务"
         ],
         "operationId": "runningCount",
+        "parameters": [
+          {
+            "name": "loginUser",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LoginUser"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -9780,26 +9912,6 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ResultAiStatusRespDTO"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/ai/runner-instances/mine": {
-      "get": {
-        "tags": [
-          "AI 执行端"
-        ],
-        "operationId": "mine",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "*/*": {
-                "schema": {
-                  "$ref": "#/components/schemas/ResultRunnerInstanceMineRespDTO"
                 }
               }
             }
@@ -10264,6 +10376,104 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ResultVoid"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/runner-config": {
+      "get": {
+        "tags": [
+          "AI 执行端编排配置"
+        ],
+        "operationId": "get_1",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultAiRunnerConfigRespDTO"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "AI 执行端编排配置"
+        ],
+        "operationId": "update",
+        "parameters": [
+          {
+            "name": "loginUser",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LoginUser"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiRunnerConfigUpdateReqDTO"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultAiRunnerConfigRespDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/runner-config/test": {
+      "post": {
+        "tags": [
+          "AI 执行端编排配置"
+        ],
+        "operationId": "test",
+        "parameters": [
+          {
+            "name": "loginUser",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LoginUser"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiRunnerConfigTestReqDTO"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultAiRunnerConfigTestRespDTO"
                 }
               }
             }
@@ -15372,10 +15582,10 @@
               "type": "string"
             }
           },
-          "accountNonExpired": {
+          "accountNonLocked": {
             "type": "boolean"
           },
-          "accountNonLocked": {
+          "accountNonExpired": {
             "type": "boolean"
           },
           "credentialsNonExpired": {
@@ -17971,11 +18181,10 @@
           },
           "blockReason": {
             "type": "string",
-            "description": "阻断原因码：ai_disabled / plan_not_allowed / duplicate_running / no_runner / runner_busy / environment_required / no_plan_cases",
+            "description": "阻断原因码：ai_disabled / plan_not_allowed / no_runner / runner_busy / environment_required / no_plan_cases",
             "enum": [
               "ai_disabled",
               "plan_not_allowed",
-              "duplicate_running",
               "no_runner",
               "runner_busy",
               "environment_required",
@@ -18031,10 +18240,6 @@
             "type": "integer",
             "format": "int32"
           },
-          "candidateCount": {
-            "type": "integer",
-            "format": "int32"
-          },
           "cases": {
             "type": "array",
             "items": {
@@ -18046,15 +18251,12 @@
           },
           "runner": {
             "$ref": "#/components/schemas/RunnerPrecheckSnapshotDTO"
-          },
-          "progress": {
-            "$ref": "#/components/schemas/Progress"
           }
         }
       },
       "CaseItem": {
         "type": "object",
-        "description": "计划关联用例及默认重发候选判定",
+        "description": "计划关联用例（全部返回，不按执行状态过滤）",
         "properties": {
           "id": {
             "type": "string",
@@ -18072,9 +18274,6 @@
           },
           "lastResult": {
             "type": "string"
-          },
-          "actionOutcomeUnknown": {
-            "type": "boolean"
           }
         }
       },
@@ -18154,27 +18353,29 @@
       },
       "RunnerPrecheckSnapshotDTO": {
         "type": "object",
+        "description": "执行端编排可用性与并发容量快照",
         "properties": {
           "available": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "编排器可用且 running < maxConcurrent"
           },
           "busy": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "编排器可用但并发已满"
           },
-          "preferred": {
-            "type": "string"
+          "orchestrator": {
+            "type": "string",
+            "description": "当前生效编排器：docker / kubernetes；未配置为空串"
           },
-          "count": {
+          "running": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "description": "非终态 ai_runner_job 数量"
           },
-          "capacity": {
+          "maxConcurrent": {
             "type": "integer",
-            "format": "int32"
-          },
-          "busyCount": {
-            "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "description": "配置的并发上限"
           }
         }
       },
@@ -21016,46 +21217,6 @@
           }
         }
       },
-      "ResultRunnerInstanceMineRespDTO": {
-        "type": "object",
-        "properties": {
-          "code": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "data": {
-            "$ref": "#/components/schemas/RunnerInstanceMineRespDTO"
-          },
-          "msg": {
-            "type": "string"
-          }
-        }
-      },
-      "RunnerInstanceMineRespDTO": {
-        "type": "object",
-        "properties": {
-          "runnerId": {
-            "type": "string"
-          },
-          "mode": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string"
-          },
-          "protocolVersion": {
-            "type": "string"
-          },
-          "lastHeartbeatAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "currentTaskId": {
-            "type": "string",
-            "format": "uuid"
-          }
-        }
-      },
       "AiPromptListItemRespDTO": {
         "type": "object",
         "properties": {
@@ -21704,6 +21865,332 @@
         "required": [
           "ids"
         ]
+      },
+      "AiRunnerConfigUpdateReqDTO": {
+        "type": "object",
+        "properties": {
+          "orchestrator": {
+            "type": "string"
+          },
+          "maxConcurrent": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "readyTimeoutSeconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "sessionStartTimeoutSeconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "heartbeatIntervalSeconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "heartbeatTimeoutSeconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "leaseSeconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "sweepIntervalSeconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "orphanGraceSeconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "maxFrameBytes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "taskTokenTtlSeconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "uploadCredentialTtlSeconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "tokenIssuer": {
+            "type": "string"
+          },
+          "allowedOrigins": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "runnerWsUrl": {
+            "type": "string"
+          },
+          "runnerApiBaseUrl": {
+            "type": "string"
+          },
+          "runnerImage": {
+            "type": "string"
+          },
+          "cpuLimit": {
+            "type": "number"
+          },
+          "memoryLimitMb": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pidsLimit": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "docker": {
+            "$ref": "#/components/schemas/Docker"
+          },
+          "kubernetes": {
+            "$ref": "#/components/schemas/Kubernetes"
+          },
+          "clearSecrets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "Docker": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string"
+          },
+          "tlsEnabled": {
+            "type": "boolean"
+          },
+          "tlsCa": {
+            "type": "string",
+            "writeOnly": true
+          },
+          "tlsCert": {
+            "type": "string",
+            "writeOnly": true
+          },
+          "tlsKey": {
+            "type": "string",
+            "writeOnly": true
+          },
+          "registryUrl": {
+            "type": "string"
+          },
+          "registryUsername": {
+            "type": "string"
+          },
+          "registryPassword": {
+            "type": "string",
+            "writeOnly": true
+          }
+        }
+      },
+      "Kubernetes": {
+        "type": "object",
+        "properties": {
+          "namespace": {
+            "type": "string"
+          },
+          "useInClusterSa": {
+            "type": "boolean"
+          },
+          "kubeconfig": {
+            "type": "string",
+            "writeOnly": true
+          },
+          "jobTtlSeconds": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "AiRunnerConfigRespDTO": {
+        "type": "object",
+        "description": "执行端编排配置与运行状态",
+        "properties": {
+          "configured": {
+            "type": "boolean"
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "orchestrator": {
+            "type": "string"
+          },
+          "maxConcurrent": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "readyTimeoutSeconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "sessionStartTimeoutSeconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "heartbeatIntervalSeconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "heartbeatTimeoutSeconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "leaseSeconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "sweepIntervalSeconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "orphanGraceSeconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "maxFrameBytes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "taskTokenTtlSeconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "uploadCredentialTtlSeconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "tokenIssuer": {
+            "type": "string"
+          },
+          "allowedOrigins": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "runnerWsUrl": {
+            "type": "string"
+          },
+          "runnerApiBaseUrl": {
+            "type": "string"
+          },
+          "runnerImage": {
+            "type": "string"
+          },
+          "cpuLimit": {
+            "type": "number"
+          },
+          "memoryLimitMb": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pidsLimit": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "docker": {
+            "$ref": "#/components/schemas/Docker"
+          },
+          "kubernetes": {
+            "$ref": "#/components/schemas/Kubernetes"
+          },
+          "signingKeys": {
+            "$ref": "#/components/schemas/SigningKeys"
+          },
+          "runtime": {
+            "$ref": "#/components/schemas/Runtime"
+          }
+        }
+      },
+      "ResultAiRunnerConfigRespDTO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "data": {
+            "$ref": "#/components/schemas/AiRunnerConfigRespDTO"
+          },
+          "msg": {
+            "type": "string"
+          }
+        }
+      },
+      "Runtime": {
+        "type": "object",
+        "properties": {
+          "running": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "maxConcurrent": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "SigningKeys": {
+        "type": "object",
+        "properties": {
+          "taskTokenGenerated": {
+            "type": "boolean"
+          },
+          "uploadCredentialGenerated": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AiRunnerConfigTestReqDTO": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "target"
+        ]
+      },
+      "AiRunnerConfigTestRespDTO": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "latencyMs": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "msg": {
+            "type": "string"
+          }
+        }
+      },
+      "ResultAiRunnerConfigTestRespDTO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "data": {
+            "$ref": "#/components/schemas/AiRunnerConfigTestRespDTO"
+          },
+          "msg": {
+            "type": "string"
+          }
+        }
       }
     },
     "securitySchemes": {

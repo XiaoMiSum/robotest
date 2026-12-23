@@ -12,7 +12,6 @@ import type {
   AiTaskPageQuery,
   AiTaskProposalPayload,
   AiTaskType,
-  RunnerInstanceMine,
   UiActionLogsQuery,
   UiActionLogsResult,
   UiScreenshotAccess,
@@ -86,11 +85,6 @@ export function fetchAiActionLogs(
 /** 截图对象 key 换签（详设 09 §3.10）：URL 只用于即时渲染，不持久化 */
 export function fetchUiScreenshotAccess(taskId: string, ref: string): Promise<UiScreenshotAccess> {
   return get(`/ai/tasks/${encodeURIComponent(taskId)}/screenshots/access-url`, { ref })
-}
-
-/** 本机执行端状态（详设 09 §3.12）：无实例返回 null，按 none 作用域不携带上下文头 */
-export function fetchRunnerInstanceMine(): Promise<RunnerInstanceMine | null> {
-  return get('/ai/runner-instances/mine')
 }
 
 /** 终止执行（详设 3.6.4）：仅 running / waiting_confirmation 可终止，否则 1000018127 */

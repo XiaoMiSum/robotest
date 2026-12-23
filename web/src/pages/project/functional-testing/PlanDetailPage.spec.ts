@@ -34,7 +34,6 @@ describe('PlanDetailPage 操作按钮状态显隐', () => {
     expect(pageSource).toContain('AiExecutionBatchBar')
     expect(pageSource).toContain('@relaunch="openAiExecution(true)"')
     expect(pageSource).toContain('@launched="onAiLaunched"')
-    expect(pageSource).toContain('@view-running="onViewRunning"')
     expect(pageSource).toContain('AI 执行已开始')
     expect(pageSource).toContain('batchBarRef.value?.adoptTask(taskId)')
   })

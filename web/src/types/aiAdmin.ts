@@ -244,3 +244,135 @@ export interface AiUsageTask {
   latencyMs: number
   createdAt: string
 }
+
+// ==================== 执行端编排配置（AI UI 详设 09 §3.11 / 交互 07 §2.6） ====================
+
+/** 当前生效编排器类型（详设 09 §2.1.6 默认 docker） */
+export type AiRunnerOrchestrator = 'docker' | 'kubernetes'
+
+/** Docker 连接配置视图：密文永不回显，仅回 *Configured 标记 */
+export interface AiRunnerDockerConfig {
+  host: string | null
+  tlsEnabled: boolean | null
+  tlsCaConfigured: boolean
+  tlsCertConfigured: boolean
+  tlsKeyConfigured: boolean
+  registryUrl: string | null
+  registryUsername: string | null
+  registryPasswordConfigured: boolean
+}
+
+/** Kubernetes 连接配置视图 */
+export interface AiRunnerKubernetesConfig {
+  namespace: string | null
+  useInClusterSa: boolean | null
+  kubeconfigConfigured: boolean
+  jobTtlSeconds: number | null
+}
+
+/** 签名私钥只读状态：仅「已生成 / 保存后自动生成」，无输入/导出入口 */
+export interface AiRunnerSigningKeys {
+  taskTokenGenerated: boolean
+  uploadCredentialGenerated: boolean
+}
+
+/** 并发占用快照 */
+export interface AiRunnerRuntime {
+  running: number
+  maxConcurrent: number
+}
+
+/** 执行端编排配置与运行状态（GET /api/ai/runner-config） */
+export interface AiRunnerConfig {
+  configured: boolean
+  available: boolean
+  orchestrator: AiRunnerOrchestrator
+  maxConcurrent: number
+  readyTimeoutSeconds: number
+  sessionStartTimeoutSeconds: number
+  heartbeatIntervalSeconds: number
+  heartbeatTimeoutSeconds: number
+  leaseSeconds: number
+  sweepIntervalSeconds: number
+  orphanGraceSeconds: number
+  maxFrameBytes: number
+  taskTokenTtlSeconds: number
+  uploadCredentialTtlSeconds: number
+  tokenIssuer: string
+  allowedOrigins: string[]
+  runnerWsUrl: string
+  runnerApiBaseUrl: string
+  runnerImage: string
+  cpuLimit: number
+  memoryLimitMb: number
+  pidsLimit: number
+  docker: AiRunnerDockerConfig
+  kubernetes: AiRunnerKubernetesConfig
+  signingKeys: AiRunnerSigningKeys
+  runtime: AiRunnerRuntime
+}
+
+/** Docker 连接可写字段：敏感值仅提交新值，缺省/空串保持已存密文 */
+export interface AiRunnerDockerUpdate {
+  host?: string
+  tlsEnabled?: boolean
+  tlsCa?: string
+  tlsCert?: string
+  tlsKey?: string
+  registryUrl?: string
+  registryUsername?: string
+  registryPassword?: string
+}
+
+/** Kubernetes 连接可写字段 */
+export interface AiRunnerKubernetesUpdate {
+  namespace?: string
+  useInClusterSa?: boolean
+  kubeconfig?: string
+  jobTtlSeconds?: number
+}
+
+/** 显式清除敏感密文的键 */
+export type AiRunnerClearSecret =
+  | 'dockerTlsCa'
+  | 'dockerTlsCert'
+  | 'dockerTlsKey'
+  | 'dockerRegistryPassword'
+  | 'kubeconfig'
+
+/** 保存执行端编排配置载荷（PUT /api/ai/runner-config，C11 部分更新） */
+export interface AiRunnerConfigUpdatePayload {
+  orchestrator?: AiRunnerOrchestrator
+  maxConcurrent?: number
+  readyTimeoutSeconds?: number
+  sessionStartTimeoutSeconds?: number
+  heartbeatIntervalSeconds?: number
+  heartbeatTimeoutSeconds?: number
+  leaseSeconds?: number
+  sweepIntervalSeconds?: number
+  orphanGraceSeconds?: number
+  maxFrameBytes?: number
+  taskTokenTtlSeconds?: number
+  uploadCredentialTtlSeconds?: number
+  tokenIssuer?: string
+  allowedOrigins?: string[]
+  runnerWsUrl?: string
+  runnerApiBaseUrl?: string
+  runnerImage?: string
+  cpuLimit?: number
+  memoryLimitMb?: number
+  pidsLimit?: number
+  docker?: AiRunnerDockerUpdate
+  kubernetes?: AiRunnerKubernetesUpdate
+  clearSecrets?: AiRunnerClearSecret[]
+}
+
+/** 连接测试目标 */
+export type AiRunnerConfigTestTarget = 'docker' | 'kubernetes'
+
+/** 连接测试结果（POST /api/ai/runner-config/test）：失败为脱敏原因 */
+export interface AiRunnerConfigTestResult {
+  success: boolean
+  latencyMs: number | null
+  msg: string | null
+}

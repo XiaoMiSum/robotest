@@ -5,6 +5,7 @@ import type {
   AiModel,
   AiPromptDetail,
   AiPromptListItem,
+  AiRunnerConfig,
   AiSettings,
   AiUsageStatistics,
 } from '@/types'
@@ -24,6 +25,9 @@ const mocks = vi.hoisted(() => ({
   resetAiPrompt: vi.fn(),
   fetchAiUsageStatistics: vi.fn(),
   submitAiTask: vi.fn(),
+  fetchAiRunnerConfig: vi.fn(),
+  updateAiRunnerConfig: vi.fn(),
+  testAiRunnerConfig: vi.fn(),
 }))
 
 vi.mock('@/services/aiAdmin', () => mocks)
@@ -116,6 +120,52 @@ function makeUsage(): AiUsageStatistics {
       totalCost: 0.42,
     },
     series: [{ key: '2026-10-01', keyName: null, calls: 10, failed: 1, tokens: 1000, avgLatencyMs: 800, cost: 0.42 }],
+  }
+}
+
+function makeRunnerConfig(overrides: Partial<AiRunnerConfig> = {}): AiRunnerConfig {
+  return {
+    configured: true,
+    available: true,
+    orchestrator: 'docker',
+    maxConcurrent: 4,
+    readyTimeoutSeconds: 60,
+    sessionStartTimeoutSeconds: 10,
+    heartbeatIntervalSeconds: 15,
+    heartbeatTimeoutSeconds: 60,
+    leaseSeconds: 120,
+    sweepIntervalSeconds: 15,
+    orphanGraceSeconds: 600,
+    maxFrameBytes: 524288,
+    taskTokenTtlSeconds: 300,
+    uploadCredentialTtlSeconds: 600,
+    tokenIssuer: 'robotest',
+    allowedOrigins: [],
+    runnerWsUrl: 'wss://server/ws/runner',
+    runnerApiBaseUrl: 'https://server',
+    runnerImage: 'robotest/runner:1.0.0',
+    cpuLimit: 1,
+    memoryLimitMb: 1024,
+    pidsLimit: 256,
+    docker: {
+      host: 'unix:///var/run/docker.sock',
+      tlsEnabled: false,
+      tlsCaConfigured: false,
+      tlsCertConfigured: false,
+      tlsKeyConfigured: false,
+      registryUrl: null,
+      registryUsername: null,
+      registryPasswordConfigured: false,
+    },
+    kubernetes: {
+      namespace: null,
+      useInClusterSa: true,
+      kubeconfigConfigured: false,
+      jobTtlSeconds: 3600,
+    },
+    signingKeys: { taskTokenGenerated: true, uploadCredentialGenerated: true },
+    runtime: { running: 0, maxConcurrent: 4 },
+    ...overrides,
   }
 }
 
@@ -344,5 +394,35 @@ describe('stores/aiAdmin', () => {
     const store = useAiAdminStore()
     await store.loadModels()
     expect(store.enabledModels.map((model) => model.id)).toEqual(['m1'])
+  })
+
+  it('执行端编排配置读取写入 state，失败落 runnerConfigError', async () => {
+    mocks.fetchAiRunnerConfig.mockResolvedValue(makeRunnerConfig({ orchestrator: 'kubernetes' }))
+    const store = useAiAdminStore()
+    await store.loadRunnerConfig()
+    expect(store.runnerConfig?.orchestrator).toBe('kubernetes')
+    expect(store.runnerConfigError).toBe('')
+    expect(store.runnerConfigLoading).toBe(false)
+
+    mocks.fetchAiRunnerConfig.mockRejectedValue(new Error('无权限'))
+    await store.loadRunnerConfig()
+    expect(store.runnerConfigError).toBe('无权限')
+  })
+
+  it('保存执行端编排配置以服务端视图回写 state', async () => {
+    mocks.updateAiRunnerConfig.mockResolvedValue(makeRunnerConfig({ maxConcurrent: 8 }))
+    const store = useAiAdminStore()
+    const result = await store.saveRunnerConfig({ maxConcurrent: 8 })
+    expect(result.maxConcurrent).toBe(8)
+    expect(store.runnerConfig?.maxConcurrent).toBe(8)
+    expect(mocks.updateAiRunnerConfig).toHaveBeenCalledWith({ maxConcurrent: 8 })
+  })
+
+  it('连接测试透传给服务并返回结果', async () => {
+    mocks.testAiRunnerConfig.mockResolvedValue({ success: true, latencyMs: 12, msg: null })
+    const store = useAiAdminStore()
+    const result = await store.testRunnerConnection('docker')
+    expect(result).toEqual({ success: true, latencyMs: 12, msg: null })
+    expect(mocks.testAiRunnerConfig).toHaveBeenCalledWith('docker')
   })
 })

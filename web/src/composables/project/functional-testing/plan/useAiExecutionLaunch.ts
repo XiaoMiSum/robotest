@@ -8,14 +8,12 @@ import { UI_EXEC_ACTION_FIELDS } from './uiExecutionPresentation'
 /** 发起失败码（详设 09 §3.7 / ErrorCodeConstants）：前端只做引导，服务端仍独立复核 */
 const SNAPSHOT_MISMATCH = 1000011048
 const MODEL_UNAVAILABLE = 1000011044
-const DUPLICATE_RUNNING = 1000011043
 const RUNNER_BUSY = 1000011045
 const NO_CASE = 1000011050
 
 export interface UseAiExecutionLaunchOptions {
   planId: string
   onLaunched?: (taskId: string) => void
-  onViewRunning?: (taskId: string) => void
 }
 
 type CorrectableField = 'runner' | 'environment' | 'cases'
@@ -61,16 +59,16 @@ export function useAiExecutionLaunch(options: UseAiExecutionLaunchOptions) {
 
   const blockType = computed<UiExecBlockType | null>(() => precheck.value?.blockType ?? null)
   const blockReason = computed(() => precheck.value?.blockReason ?? null)
-  const runningTaskId = computed(() => precheck.value?.progress?.runningTaskId ?? null)
 
   const runnerHint = computed(() => {
-    // 执行端自身的阻断优先于模式文案，否则无在线实例时整行提示为空（交互 07 §2.3）
-    if (precheck.value?.blockReason === 'no_runner') return '公共与本机执行端均未在线'
-    if (precheck.value?.blockReason === 'runner_busy') return '执行端忙，请稍后重试'
-    const preferred = precheck.value?.runner?.preferred
-    if (preferred === 'cli') return '将由公共执行端执行'
-    if (preferred === 'desktop-hosted') return '将在本机执行（桌面版）'
-    return ''
+    // 单形态按需编排：默认提示提交后由服务端拉起一次性执行器，阻断按快照分级（交互 07 §2.3）
+    if (precheck.value?.blockReason === 'no_runner') {
+      return '执行端编排服务不可用，请稍后重试或联系管理员'
+    }
+    if (precheck.value?.blockReason === 'runner_busy') {
+      return '执行端并发已满，请稍后重试'
+    }
+    return '提交后由服务端按需启动一次性执行器'
   })
 
   /** 只有执行端阻断把提示行转红；环境等其它阻断就地提示在各自行 */
@@ -123,12 +121,9 @@ export function useAiExecutionLaunch(options: UseAiExecutionLaunchOptions) {
     const bound = environments.value.find((item) => item.id === data.boundEnvironmentId)
     const environment = bound ?? environments.value.find((item) => item.isDefault) ?? environments.value[0]
     environmentId.value = environment?.id ?? ''
-    scope.value = relaunch.value ? 'selected' : 'all'
-    selectedCaseIds.value = relaunch.value
-      ? (data.cases ?? [])
-          .filter((item) => !item.actionOutcomeUnknown && ['untested', 'block'].includes(item.lastResult))
-          .map((item) => item.id)
-      : []
+    // 默认 scope=all 下发全部关联用例，不按结果状态过滤或预勾选（详设 09 §3.8 / 交互 07 §2.3）
+    scope.value = 'all'
+    selectedCaseIds.value = []
     const params = data.params
     stepActionLimit.value = params ? String(params.stepActionLimit) : ''
   }
@@ -190,10 +185,6 @@ export function useAiExecutionLaunch(options: UseAiExecutionLaunchOptions) {
       } else if (code === MODEL_UNAVAILABLE) {
         submitError.value = message
         await loadPrecheck(true, true)
-      } else if (code === DUPLICATE_RUNNING) {
-        submitError.value = message
-        const taskId = runningTaskId.value
-        if (taskId) options.onViewRunning?.(taskId)
       } else if (code === RUNNER_BUSY) {
         submitError.value = message
         await loadPrecheck(true, true)
@@ -221,7 +212,6 @@ export function useAiExecutionLaunch(options: UseAiExecutionLaunchOptions) {
     blockType,
     blockReason,
     formDisabled,
-    runningTaskId,
     runnerHint,
     runnerBlocked,
     environmentHint,

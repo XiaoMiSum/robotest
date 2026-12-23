@@ -12,6 +12,10 @@ import type {
   AiModelUpdatePayload,
   AiPromptDetail,
   AiPromptListItem,
+  AiRunnerConfig,
+  AiRunnerConfigTestResult,
+  AiRunnerConfigTestTarget,
+  AiRunnerConfigUpdatePayload,
   AiSettings,
   AiSettingsUpdatePayload,
   AiUsageQuery,
@@ -98,4 +102,20 @@ export function fetchAiUsageStatistics(query: AiUsageQuery): Promise<AiUsageStat
 
 export function fetchAiUsageTasks(query: AiUsageTaskQuery): Promise<PageResult<AiUsageTask>> {
   return get('/ai/usage/tasks', { ...query })
+}
+
+// ==================== 执行端编排配置（详设 09 §3.11） ====================
+
+export function fetchAiRunnerConfig(): Promise<AiRunnerConfig> {
+  return get('/ai/runner-config')
+}
+
+/** 部分更新：未提供字段保持原值，敏感字段缺省/空串保持已存密文（C11） */
+export function updateAiRunnerConfig(payload: AiRunnerConfigUpdatePayload): Promise<AiRunnerConfig> {
+  return put('/ai/runner-config', payload)
+}
+
+/** 连接测试：使用已保存配置只读探测，不修改配置；失败为脱敏原因（1000011057） */
+export function testAiRunnerConfig(target: AiRunnerConfigTestTarget): Promise<AiRunnerConfigTestResult> {
+  return post('/ai/runner-config/test', { target })
 }

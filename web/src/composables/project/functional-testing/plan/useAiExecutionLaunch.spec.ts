@@ -41,18 +41,16 @@ function makePrecheck(overrides: Partial<UiExecPrecheck> = {}): UiExecPrecheck {
     boundEnvironmentId: 'env-1',
     boundEnvironmentName: 'staging',
     totalAssociated: 3,
-    candidateCount: 2,
     cases: [
-      { id: 'c1', title: '用例一', priority: 'P0', documentId: 'd1', lastResult: 'untested', actionOutcomeUnknown: false },
-      { id: 'c2', title: '用例二', priority: 'P1', documentId: 'd1', lastResult: 'block', actionOutcomeUnknown: false },
-      { id: 'c3', title: '用例三', priority: 'P2', documentId: 'd2', lastResult: 'pass', actionOutcomeUnknown: true },
+      { id: 'c1', title: '用例一', priority: 'P0', documentId: 'd1', lastResult: 'untested' },
+      { id: 'c2', title: '用例二', priority: 'P1', documentId: 'd1', lastResult: 'block' },
+      { id: 'c3', title: '用例三', priority: 'P2', documentId: 'd2', lastResult: 'pass' },
     ],
     params: {
       stepActionLimit: 50,
       stepActionLimitMax: 200,
     },
-    runner: { available: true, busy: false, preferred: 'cli', count: 1, capacity: 1, busyCount: 0 },
-    progress: { runningTaskId: null },
+    runner: { available: true, busy: false, orchestrator: 'docker', running: 0, maxConcurrent: 4 },
     ...overrides,
   }
 }
@@ -81,7 +79,7 @@ describe('useAiExecutionLaunch', () => {
     expect(launch.environmentId.value).toBe('env-1')
     expect(launch.scope.value).toBe('all')
     expect(launch.stepActionLimit.value).toBe('50')
-    expect(launch.runnerHint.value).toBe('将由公共执行端执行')
+    expect(launch.runnerHint.value).toBe('提交后由服务端按需启动一次性执行器')
     expect(launch.runnerBlocked.value).toBe(false)
     expect(launch.environmentHint.value).toBe('')
     expect(launch.canSubmit.value).toBe(true)
@@ -116,14 +114,14 @@ describe('useAiExecutionLaunch', () => {
     expect(launch.correctableFields.value.has('cases')).toBe(false)
   })
 
-  // 无在线执行端时 preferred 为空，提示行不能因此整行消失（交互 07 §2.3）
+  // 编排器不可用 / 并发已满时提示行转红给出原因，环境为空时就地提示（交互 07 §2.3）
   it('执行端阻断给出红字原因，环境为空时就地提示', async () => {
     mocks.fetchAiExecPrecheck.mockResolvedValueOnce(makePrecheck({
       runnable: false,
       blockReason: 'no_runner',
       blockType: 'correctable',
       correctableActions: ['start_runner'],
-      runner: { available: false, busy: false, preferred: null, count: 0, capacity: 0, busyCount: 0 },
+      runner: { available: false, busy: false, orchestrator: '', running: 0, maxConcurrent: 4 },
       // 服务端装载顺序修正前的兼容场景：列表为空也要提示，而不是静默空下拉
       environments: [],
       boundEnvironmentId: null,
@@ -131,7 +129,7 @@ describe('useAiExecutionLaunch', () => {
     }))
     const noRunner = create()
     await noRunner.open()
-    expect(noRunner.runnerHint.value).toBe('公共与本机执行端均未在线')
+    expect(noRunner.runnerHint.value).toBe('执行端编排服务不可用，请稍后重试或联系管理员')
     expect(noRunner.runnerBlocked.value).toBe(true)
     expect(noRunner.environmentHint.value).toBe('请先创建执行环境并配置入口 URL')
 
@@ -140,11 +138,11 @@ describe('useAiExecutionLaunch', () => {
       blockReason: 'runner_busy',
       blockType: 'correctable',
       correctableActions: ['wait_runner'],
-      runner: { available: false, busy: true, preferred: null, count: 0, capacity: 0, busyCount: 1 },
+      runner: { available: false, busy: true, orchestrator: 'docker', running: 4, maxConcurrent: 4 },
     }))
     const busy = create()
     await busy.open()
-    expect(busy.runnerHint.value).toBe('执行端忙，请稍后重试')
+    expect(busy.runnerHint.value).toBe('执行端并发已满，请稍后重试')
     expect(busy.runnerBlocked.value).toBe(true)
     expect(busy.environmentHint.value).toBe('')
   })
@@ -156,7 +154,7 @@ describe('useAiExecutionLaunch', () => {
       blockReason: 'no_runner',
       blockType: 'correctable',
       correctableActions: ['start_runner'],
-      runner: { available: false, busy: false, preferred: null, count: 0, capacity: 0, busyCount: 0 },
+      runner: { available: false, busy: false, orchestrator: '', running: 0, maxConcurrent: 4 },
     }))
     const launch = create()
 
@@ -200,27 +198,15 @@ describe('useAiExecutionLaunch', () => {
     expect(mocks.fetchAiExecPrecheck).toHaveBeenCalledTimes(2)
   })
 
-  it('重发默认仅勾选未执行与阻塞且状态已知用例', async () => {
+  // 重新发起默认 scope=all，不按结果状态过滤或预勾选（详设 09 §3.8）
+  it('重发默认回到全部范围且不预勾选用例', async () => {
     mocks.fetchAiExecPrecheck.mockResolvedValue(makePrecheck())
     const launch = create()
 
     await launch.open(true)
 
-    expect(launch.scope.value).toBe('selected')
-    expect(launch.selectedCaseIds.value).toEqual(['c1', 'c2'])
-  })
-
-  it('零候选不阻断发起，按当前范围直接可提交', async () => {
-    mocks.fetchAiExecPrecheck.mockResolvedValue(makePrecheck({ candidateCount: 0 }))
-    mocks.submitAiTask.mockResolvedValue({ taskId: 'task-all' })
-    const launch = create()
-
-    await launch.open()
-
-    expect(launch.blockReason.value).toBeNull()
     expect(launch.scope.value).toBe('all')
-    expect(launch.formDisabled.value).toBe(false)
-    expect(launch.canSubmit.value).toBe(true)
+    expect(launch.selectedCaseIds.value).toEqual([])
   })
 
   it('步级上限为普通文本：留空或非数字回落默认值后提交数字', async () => {
@@ -283,7 +269,9 @@ describe('useAiExecutionLaunch', () => {
       .mockResolvedValueOnce(makePrecheck({ snapshotRevision: 'r2' }))
     const launch = create()
 
-    await launch.open(true)
+    await launch.open()
+    launch.scope.value = 'selected'
+    launch.selectedCaseIds.value = ['c1', 'c2']
     expect(launch.canSubmit.value).toBe(false)
 
     await launch.retry()
@@ -305,7 +293,9 @@ describe('useAiExecutionLaunch', () => {
     expect(onLaunched).toHaveBeenCalledWith('task-1')
     expect(launch.visible.value).toBe(false)
 
-    await launch.open(true)
+    await launch.open()
+    launch.scope.value = 'selected'
+    launch.selectedCaseIds.value = ['c1', 'c2']
     await launch.submit()
     const input = mocks.submitAiTask.mock.calls[1][1] as { caseIds: string[] }
     expect(input.caseIds).toEqual(['c1', 'c2'])

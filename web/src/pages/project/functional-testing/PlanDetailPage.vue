@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { usePlanDetail } from '@/composables/project/functional-testing/plan/usePlanDetail'
 import { usePlanOrderAssist } from '@/composables/project/ai/usePlanOrderAssist'
@@ -11,7 +11,6 @@ import { planStatusMeta, planStatusLabel } from '@/components/project/functional
 import aiIcon from '@/assets/icon/ai.svg'
 
 const route = useRoute()
-const router = useRouter()
 const planId = route.params.planId as string
 
 const {
@@ -96,11 +95,6 @@ function openAiExecution(relaunch = false): void {
 async function onAiLaunched(taskId: string): Promise<void> {
   ElMessage.success('AI 执行已开始')
   await batchBarRef.value?.adoptTask(taskId)
-}
-
-/** 提交撞上重复批次时直接跳到进行中批次，不用用户自己找入口 */
-function onViewRunning(taskId: string): void {
-  void router.push(`/workspace/projects/ai/tasks/${taskId}`)
 }
 </script>
 
@@ -341,7 +335,6 @@ function onViewRunning(taskId: string): void {
       ref="launchDialogRef"
       :plan-id="planId"
       @launched="onAiLaunched"
-      @view-running="onViewRunning"
     />
   </div>
 </template>

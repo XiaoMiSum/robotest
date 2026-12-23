@@ -371,7 +371,6 @@ export type UiExecBlockType = 'hard' | 'correctable'
 export type UiExecBlockReason =
   | 'ai_disabled'
   | 'plan_not_allowed'
-  | 'duplicate_running'
   | 'no_runner'
   | 'runner_busy'
   | 'environment_required'
@@ -397,8 +396,6 @@ export interface UiExecCaseItem {
   priority: string
   documentId: string
   lastResult: string
-  /** 目标状态未知时不得默认勾选，须先人工核实 */
-  actionOutcomeUnknown: boolean
 }
 
 export interface UiExecParams {
@@ -406,14 +403,18 @@ export interface UiExecParams {
   stepActionLimitMax: number
 }
 
+/** 执行端编排可用性与并发容量快照（详设 09 §3.7）：只提示，不替代提交事务校验 */
 export interface UiExecRunnerSnapshot {
+  /** 编排器可用且 running < maxConcurrent */
   available: boolean
+  /** 编排器可用但并发已满 */
   busy: boolean
-  /** cli / desktop-hosted / null */
-  preferred: string | null
-  count: number
-  capacity: number
-  busyCount: number
+  /** 当前生效编排器：docker / kubernetes；未配置为空串 */
+  orchestrator: string
+  /** 非终态编排任务数量 */
+  running: number
+  /** 配置的并发上限 */
+  maxConcurrent: number
 }
 
 export interface UiExecPrecheck {
@@ -428,13 +429,11 @@ export interface UiExecPrecheck {
   environments: UiExecEnvironmentOption[] | null
   boundEnvironmentId: string | null
   boundEnvironmentName: string | null
-  /** 历史自由文本只读回显，不参与环境实体匹配 */
+  /** 计划关联用例总数（默认 scope=all 全部下发，不按结果过滤） */
   totalAssociated: number
-  candidateCount: number
   cases: UiExecCaseItem[] | null
   params: UiExecParams | null
   runner: UiExecRunnerSnapshot | null
-  progress: { runningTaskId: string | null } | null
 }
 
 /** ui_execution 提交输入：all 不附 caseIds，selected 必须非空（详设 09 §3.8）；批次不设总量上限 */
@@ -515,16 +514,4 @@ export interface UiActionLogsResult {
 export interface UiScreenshotAccess {
   url: string
   expiresIn: number
-}
-
-/** 本机执行端状态（详设 09 §3.12）：仅当前用户的 desktop-hosted 实例 */
-export interface RunnerInstanceMine {
-  runnerId: string
-  mode: string
-  /** online / offline */
-  status: string
-  protocolVersion: string | null
-  lastHeartbeatAt: string | null
-  /** 非空表示当前批次占用 */
-  currentTaskId: string | null
 }

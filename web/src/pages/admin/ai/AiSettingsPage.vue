@@ -14,6 +14,7 @@ const GROUPS = [
   { label: '模型配置', path: '/admin/ai/models' },
   { label: '向量 API', path: '/admin/ai/embedding' },
   { label: '场景提示词', path: '/admin/ai/prompts' },
+  { label: '执行端编排', path: '/admin/ai/runner' },
   { label: '用量分析', path: '/admin/ai/usage' },
 ]
 

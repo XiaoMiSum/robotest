@@ -6,7 +6,6 @@ import type { UiExecCaseItem } from '@/types'
 const props = defineProps<{ planId: string }>()
 const emit = defineEmits<{
   launched: [taskId: string]
-  'view-running': [taskId: string]
 }>()
 
 const {
@@ -37,7 +36,6 @@ const {
 } = useAiExecutionLaunch({
   planId: props.planId,
   onLaunched: (taskId) => emit('launched', taskId),
-  onViewRunning: (taskId) => emit('view-running', taskId),
 })
 
 /** precheck 仅回 documentId，按文档分组便于树形勾选 */
@@ -123,9 +121,6 @@ defineExpose({ open })
                 <el-checkbox-group v-model="selectedCaseIds">
                   <el-checkbox v-for="item in group.items" :key="item.id" :value="item.id">
                     {{ item.title }}
-                    <span v-if="item.actionOutcomeUnknown" class="ai-exec-dialog__unknown">
-                      状态未知，请先核实
-                    </span>
                   </el-checkbox>
                 </el-checkbox-group>
               </div>
@@ -210,12 +205,6 @@ defineExpose({ open })
 .ai-exec-dialog__case-title {
   margin-bottom: var(--space-xs);
   color: var(--color-neutral-500);
-  font-size: var(--font-size-xs);
-}
-
-.ai-exec-dialog__unknown {
-  margin-left: var(--space-xs);
-  color: var(--color-warning-strong);
   font-size: var(--font-size-xs);
 }
 

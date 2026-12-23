@@ -6,12 +6,15 @@ import {
   fetchAiModels,
   fetchAiPromptDetail,
   fetchAiPrompts,
+  fetchAiRunnerConfig,
   fetchAiSettings,
   fetchAiUsageStatistics,
   resetAiPrompt,
   saveAiEmbedding,
   saveAiPrompt,
+  testAiRunnerConfig,
   updateAiModel,
+  updateAiRunnerConfig,
   updateAiSettings,
 } from '@/services/aiAdmin'
 import { submitAiTask } from '@/services/ai'
@@ -24,6 +27,10 @@ import type {
   AiPromptDetail,
   AiPromptListItem,
   AiPromptSource,
+  AiRunnerConfig,
+  AiRunnerConfigTestResult,
+  AiRunnerConfigTestTarget,
+  AiRunnerConfigUpdatePayload,
   AiSettings,
   AiSettingsUpdatePayload,
   AiUsageQuery,
@@ -54,6 +61,10 @@ export const useAiAdminStore = defineStore('aiAdmin', {
     modelsError: '',
     embedding: null as AiEmbeddingConfig | null,
     embeddingError: '',
+    /** 执行端编排配置：仅存 *Configured / *Generated 标记，密文不入缓存 */
+    runnerConfig: null as AiRunnerConfig | null,
+    runnerConfigError: '',
+    runnerConfigLoading: false,
     prompts: [] as AiPromptListItem[],
     promptsError: '',
     /** 提示词详情按场景缓存：编辑弹窗重复打开不重复请求 */
@@ -102,6 +113,18 @@ export const useAiAdminStore = defineStore('aiAdmin', {
         this.embedding = await fetchAiEmbedding()
       } catch (error) {
         this.embeddingError = errorMessage(error, '加载向量 API 配置失败')
+      }
+    },
+
+    async loadRunnerConfig() {
+      this.runnerConfigError = ''
+      this.runnerConfigLoading = true
+      try {
+        this.runnerConfig = await fetchAiRunnerConfig()
+      } catch (error) {
+        this.runnerConfigError = errorMessage(error, '加载执行端编排配置失败')
+      } finally {
+        this.runnerConfigLoading = false
       }
     },
 
@@ -166,6 +189,18 @@ export const useAiAdminStore = defineStore('aiAdmin', {
       const embedding = await saveAiEmbedding(payload)
       this.embedding = embedding
       return embedding
+    },
+
+    /** 保存执行端编排配置：成功后以视图刷新状态条与密钥状态行；保存不终止进行中批次 */
+    async saveRunnerConfig(payload: AiRunnerConfigUpdatePayload): Promise<AiRunnerConfig> {
+      const config = await updateAiRunnerConfig(payload)
+      this.runnerConfig = config
+      return config
+    },
+
+    /** 连接测试使用已保存配置只读探测：失败抛给调用方展示脱敏原因，不修改配置 */
+    async testRunnerConnection(target: AiRunnerConfigTestTarget): Promise<AiRunnerConfigTestResult> {
+      return testAiRunnerConfig(target)
     },
 
     async savePrompt(scene: string, content: string): Promise<void> {

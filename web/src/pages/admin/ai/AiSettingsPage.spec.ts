@@ -4,6 +4,7 @@ import routerSource from '@/router/index.ts?raw'
 import embeddingSource from './AiEmbeddingGroup.vue?raw'
 import modelsSource from './AiModelsGroup.vue?raw'
 import promptsSource from './AiPromptsGroup.vue?raw'
+import runnerSource from './AiRunnerGroup.vue?raw'
 import shellSource from './AiSettingsPage.vue?raw'
 import usageSource from './AiUsageGroup.vue?raw'
 
@@ -46,8 +47,8 @@ describe('AI 配置中心 · 壳层（交互 2.1）', () => {
     expect(shellSource).toContain('v-if="shellReady"')
   })
 
-  it('四分组导航与子路由渲染路由出口', () => {
-    for (const label of ['模型配置', '向量 API', '场景提示词', '用量分析']) {
+  it('五分组导航与子路由渲染路由出口', () => {
+    for (const label of ['模型配置', '向量 API', '场景提示词', '执行端编排', '用量分析']) {
       expect(shellSource).toContain(label)
     }
     expect(shellSource).toContain('<router-view v-if="shellReady" />')
@@ -194,5 +195,51 @@ describe('AI 配置中心 · 路由与侧栏高亮', () => {
   it('侧栏高亮取最长菜单路径前缀，子路由归属父菜单', () => {
     expect(layoutSource).toContain('current.startsWith(`${item.path}/`)')
     expect(layoutSource).toContain('item.path.length > matched.length')
+  })
+})
+
+describe('AI 配置中心 · 执行端编排（交互 2.6）', () => {
+  it('顶部状态条展示编排器 / 配置状态 / 编排服务 / 并发占用', () => {
+    for (const text of ['当前编排器', '配置状态', '编排服务', '并发占用']) {
+      expect(runnerSource).toContain(text)
+    }
+  })
+
+  it('编排器切换、资源限制、时序清理、Docker / K8s 分节齐备', () => {
+    expect(runnerSource).toContain('编排基础')
+    expect(runnerSource).toContain('资源限制')
+    expect(runnerSource).toContain('时序与清理')
+    expect(runnerSource).toContain("form.orchestrator === 'docker'")
+    expect(runnerSource).toContain('value="kubernetes"')
+    expect(runnerSource).toContain('最大并发批次')
+  })
+
+  it('敏感字段只写不回显：占位提示、清除与必填校验', () => {
+    expect(runnerSource).toContain('已配置（输入新值以替换）')
+    expect(runnerSource).toContain('未配置（输入后加密保存）')
+    expect(runnerSource).toContain('保存后清除')
+    expect(runnerSource).toContain('clearSecrets')
+    expect(runnerSource).toContain('启用 Docker TLS 后须配置 CA 证书、客户端证书与客户端私钥')
+  })
+
+  it('连接测试使用已保存配置只读探测，存在未保存修改时禁用', () => {
+    expect(runnerSource).toContain('测试 Docker 连接')
+    expect(runnerSource).toContain('测试 Kubernetes 连接')
+    expect(runnerSource).toContain('存在未保存修改，保存后可测试')
+    expect(runnerSource).toContain('使用已保存配置做只读探测，不修改配置')
+  })
+
+  it('签名密钥仅只读状态，不提供输入 / 替换 / 导出入口', () => {
+    expect(runnerSource).toContain('任务令牌签名私钥（Ed25519）')
+    expect(runnerSource).toContain('上传凭据签名私钥（Ed25519，与任务令牌密钥独立）')
+    expect(runnerSource).toContain('保存后自动生成')
+    expect(runnerSource).toContain('首次保存配置时由服务端自动生成并加密入库')
+  })
+
+  it('切换分组存在未保存编辑时离开前二次确认', () => {
+    expect(runnerSource).toContain('onBeforeRouteLeave')
+    expect(runnerSource).toContain('保存后离开')
+    expect(runnerSource).toContain('放弃修改')
+    expect(runnerSource).toContain("return error !== 'close'")
   })
 })

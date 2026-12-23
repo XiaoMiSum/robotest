@@ -148,6 +148,12 @@ const routes: RouteRecordRaw[] = [
             meta: { title: 'AI 配置 · 场景提示词', mode: 'admin' },
           },
           {
+            path: 'runner',
+            name: 'AdminAiRunner',
+            component: () => import('@/pages/admin/ai/AiRunnerGroup.vue'),
+            meta: { title: 'AI 配置 · 执行端编排', mode: 'admin' },
+          },
+          {
             path: 'usage',
             name: 'AdminAiUsage',
             component: () => import('@/pages/admin/ai/AiUsageGroup.vue'),

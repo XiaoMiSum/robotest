@@ -1947,7 +1947,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["page_3"];
+        get: operations["page"];
         put?: never;
         post: operations["submit"];
         delete?: never;
@@ -1997,7 +1997,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["abort_1"];
+        post: operations["abort"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3111,7 +3111,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["getDetail_2"];
+        get: operations["getDetail"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3212,22 +3212,6 @@ export interface paths {
             cookie?: never;
         };
         get: operations["status_1"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/ai/runner-instances/mine": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["mine"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3439,6 +3423,38 @@ export interface paths {
         put?: never;
         post?: never;
         delete: operations["removeWorkspaceRoleUser"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai/runner-config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_1"];
+        put: operations["update"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai/runner-config/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["test"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -5270,8 +5286,8 @@ export interface components {
             hasWorkspace?: boolean;
             permissionCodes?: string[];
             permissions?: string[];
-            accountNonExpired?: boolean;
             accountNonLocked?: boolean;
+            accountNonExpired?: boolean;
             credentialsNonExpired?: boolean;
         };
         ResultLoginResultLoginUser: {
@@ -6244,10 +6260,10 @@ export interface components {
             /** @description 当前是否可发起；false 时按 blockType 区分硬阻断与可修正阻断 */
             runnable?: boolean;
             /**
-             * @description 阻断原因码：ai_disabled / plan_not_allowed / duplicate_running / no_runner / runner_busy / environment_required / no_plan_cases
+             * @description 阻断原因码：ai_disabled / plan_not_allowed / no_runner / runner_busy / environment_required / no_plan_cases
              * @enum {string}
              */
-            blockReason?: "ai_disabled" | "plan_not_allowed" | "duplicate_running" | "no_runner" | "runner_busy" | "environment_required" | "no_plan_cases";
+            blockReason?: "ai_disabled" | "plan_not_allowed" | "no_runner" | "runner_busy" | "environment_required" | "no_plan_cases";
             /**
              * @description hard 为弹窗内不可纠正，correctable 为可修正后重检
              * @enum {string}
@@ -6266,14 +6282,11 @@ export interface components {
             boundEnvironmentName?: string;
             /** Format: int32 */
             totalAssociated?: number;
-            /** Format: int32 */
-            candidateCount?: number;
             cases?: components["schemas"]["CaseItem"][];
             params?: components["schemas"]["Params"];
             runner?: components["schemas"]["RunnerPrecheckSnapshotDTO"];
-            progress?: components["schemas"]["Progress"];
         };
-        /** @description 计划关联用例及默认重发候选判定 */
+        /** @description 计划关联用例（全部返回，不按执行状态过滤） */
         CaseItem: {
             /** Format: uuid */
             id?: string;
@@ -6282,7 +6295,6 @@ export interface components {
             /** Format: uuid */
             documentId?: string;
             lastResult?: string;
-            actionOutcomeUnknown?: boolean;
         };
         /** @description 项目内可选执行环境（只回名称与标识，不回账号凭据） */
         EnvironmentOption: {
@@ -6317,16 +6329,24 @@ export interface components {
             data?: components["schemas"]["AiExecPrecheckRespDTO"];
             msg?: string;
         };
+        /** @description 执行端编排可用性与并发容量快照 */
         RunnerPrecheckSnapshotDTO: {
+            /** @description 编排器可用且 running < maxConcurrent */
             available?: boolean;
+            /** @description 编排器可用但并发已满 */
             busy?: boolean;
-            preferred?: string;
-            /** Format: int32 */
-            count?: number;
-            /** Format: int32 */
-            capacity?: number;
-            /** Format: int32 */
-            busyCount?: number;
+            /** @description 当前生效编排器：docker / kubernetes；未配置为空串 */
+            orchestrator?: string;
+            /**
+             * Format: int32
+             * @description 非终态 ai_runner_job 数量
+             */
+            running?: number;
+            /**
+             * Format: int32
+             * @description 配置的并发上限
+             */
+            maxConcurrent?: number;
         };
         ResultListProjectModuleTreeRespDTO: {
             /** Format: int32 */
@@ -7461,22 +7481,6 @@ export interface components {
             data?: components["schemas"]["AiStatusRespDTO"];
             msg?: string;
         };
-        ResultRunnerInstanceMineRespDTO: {
-            /** Format: int32 */
-            code?: number;
-            data?: components["schemas"]["RunnerInstanceMineRespDTO"];
-            msg?: string;
-        };
-        RunnerInstanceMineRespDTO: {
-            runnerId?: string;
-            mode?: string;
-            status?: string;
-            protocolVersion?: string;
-            /** Format: date-time */
-            lastHeartbeatAt?: string;
-            /** Format: uuid */
-            currentTaskId?: string;
-        };
         AiPromptListItemRespDTO: {
             scene?: string;
             name?: string;
@@ -7717,6 +7721,134 @@ export interface components {
         };
         ApiSceneBatchDeleteReqDTO: {
             ids: string[];
+        };
+        AiRunnerConfigUpdateReqDTO: {
+            orchestrator?: string;
+            /** Format: int32 */
+            maxConcurrent?: number;
+            /** Format: int32 */
+            readyTimeoutSeconds?: number;
+            /** Format: int32 */
+            sessionStartTimeoutSeconds?: number;
+            /** Format: int32 */
+            heartbeatIntervalSeconds?: number;
+            /** Format: int32 */
+            heartbeatTimeoutSeconds?: number;
+            /** Format: int32 */
+            leaseSeconds?: number;
+            /** Format: int32 */
+            sweepIntervalSeconds?: number;
+            /** Format: int32 */
+            orphanGraceSeconds?: number;
+            /** Format: int32 */
+            maxFrameBytes?: number;
+            /** Format: int32 */
+            taskTokenTtlSeconds?: number;
+            /** Format: int32 */
+            uploadCredentialTtlSeconds?: number;
+            tokenIssuer?: string;
+            allowedOrigins?: string[];
+            runnerWsUrl?: string;
+            runnerApiBaseUrl?: string;
+            runnerImage?: string;
+            cpuLimit?: number;
+            /** Format: int32 */
+            memoryLimitMb?: number;
+            /** Format: int32 */
+            pidsLimit?: number;
+            docker?: components["schemas"]["Docker"];
+            kubernetes?: components["schemas"]["Kubernetes"];
+            clearSecrets?: string[];
+        };
+        Docker: {
+            host?: string;
+            tlsEnabled?: boolean;
+            tlsCa?: string;
+            tlsCert?: string;
+            tlsKey?: string;
+            registryUrl?: string;
+            registryUsername?: string;
+            registryPassword?: string;
+        };
+        Kubernetes: {
+            namespace?: string;
+            useInClusterSa?: boolean;
+            kubeconfig?: string;
+            /** Format: int32 */
+            jobTtlSeconds?: number;
+        };
+        /** @description 执行端编排配置与运行状态 */
+        AiRunnerConfigRespDTO: {
+            configured?: boolean;
+            available?: boolean;
+            orchestrator?: string;
+            /** Format: int32 */
+            maxConcurrent?: number;
+            /** Format: int32 */
+            readyTimeoutSeconds?: number;
+            /** Format: int32 */
+            sessionStartTimeoutSeconds?: number;
+            /** Format: int32 */
+            heartbeatIntervalSeconds?: number;
+            /** Format: int32 */
+            heartbeatTimeoutSeconds?: number;
+            /** Format: int32 */
+            leaseSeconds?: number;
+            /** Format: int32 */
+            sweepIntervalSeconds?: number;
+            /** Format: int32 */
+            orphanGraceSeconds?: number;
+            /** Format: int32 */
+            maxFrameBytes?: number;
+            /** Format: int32 */
+            taskTokenTtlSeconds?: number;
+            /** Format: int32 */
+            uploadCredentialTtlSeconds?: number;
+            tokenIssuer?: string;
+            allowedOrigins?: string[];
+            runnerWsUrl?: string;
+            runnerApiBaseUrl?: string;
+            runnerImage?: string;
+            cpuLimit?: number;
+            /** Format: int32 */
+            memoryLimitMb?: number;
+            /** Format: int32 */
+            pidsLimit?: number;
+            docker?: components["schemas"]["Docker"];
+            kubernetes?: components["schemas"]["Kubernetes"];
+            signingKeys?: components["schemas"]["SigningKeys"];
+            runtime?: components["schemas"]["Runtime"];
+        };
+        ResultAiRunnerConfigRespDTO: {
+            /** Format: int32 */
+            code?: number;
+            data?: components["schemas"]["AiRunnerConfigRespDTO"];
+            msg?: string;
+        };
+        Runtime: {
+            /** Format: int64 */
+            running?: number;
+            /** Format: int32 */
+            maxConcurrent?: number;
+        };
+        SigningKeys: {
+            taskTokenGenerated?: boolean;
+            uploadCredentialGenerated?: boolean;
+        };
+        AiRunnerConfigTestReqDTO: {
+            target: string;
+        };
+        AiRunnerConfigTestRespDTO: {
+            success?: boolean;
+            /** Format: int32 */
+            latencyMs?: number;
+            msg?: string;
+        };
+        ResultAiRunnerConfigTestRespDTO: {
+            /** Format: int32 */
+            code?: number;
+            data?: components["schemas"]["AiRunnerConfigTestRespDTO"];
+            msg?: string;
         };
     };
     responses: never;
@@ -8697,7 +8829,9 @@ export interface operations {
     };
     get: {
         parameters: {
-            query?: never;
+            query: {
+                loginUser: components["schemas"]["LoginUser"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -8717,7 +8851,9 @@ export interface operations {
     };
     save: {
         parameters: {
-            query?: never;
+            query: {
+                loginUser: components["schemas"]["LoginUser"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -12168,9 +12304,10 @@ export interface operations {
             };
         };
     };
-    page_3: {
+    page: {
         parameters: {
             query: {
+                loginUser: components["schemas"]["LoginUser"];
                 pageReq: components["schemas"]["AiTaskPageReqDTO"];
             };
             header?: never;
@@ -12192,7 +12329,9 @@ export interface operations {
     };
     submit: {
         parameters: {
-            query?: never;
+            query: {
+                loginUser: components["schemas"]["LoginUser"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -12216,7 +12355,9 @@ export interface operations {
     };
     confirm: {
         parameters: {
-            query?: never;
+            query: {
+                loginUser: components["schemas"]["LoginUser"];
+            };
             header?: never;
             path: {
                 taskId: string;
@@ -12242,7 +12383,9 @@ export interface operations {
     };
     reExecute: {
         parameters: {
-            query?: never;
+            query: {
+                loginUser: components["schemas"]["LoginUser"];
+            };
             header?: never;
             path: {
                 taskId: string;
@@ -12266,9 +12409,11 @@ export interface operations {
             };
         };
     };
-    abort_1: {
+    abort: {
         parameters: {
-            query?: never;
+            query: {
+                loginUser: components["schemas"]["LoginUser"];
+            };
             header?: never;
             path: {
                 taskId: string;
@@ -13572,7 +13717,9 @@ export interface operations {
     };
     precheck: {
         parameters: {
-            query?: never;
+            query: {
+                loginUser: components["schemas"]["LoginUser"];
+            };
             header?: never;
             path: {
                 id: string;
@@ -14078,7 +14225,8 @@ export interface operations {
     };
     getLatestByNode: {
         parameters: {
-            query?: {
+            query: {
+                loginUser: components["schemas"]["LoginUser"];
                 documentId?: string;
                 nodeId?: string;
                 reviewId?: string;
@@ -14103,9 +14251,10 @@ export interface operations {
             };
         };
     };
-    getDetail_2: {
+    getDetail: {
         parameters: {
-            query?: {
+            query: {
+                loginUser: components["schemas"]["LoginUser"];
                 executionId?: string;
             };
             header?: never;
@@ -14130,6 +14279,7 @@ export interface operations {
     screenshotAccessUrl: {
         parameters: {
             query: {
+                loginUser: components["schemas"]["LoginUser"];
                 ref: string;
             };
             header?: never;
@@ -14153,7 +14303,8 @@ export interface operations {
     };
     getProposal: {
         parameters: {
-            query?: {
+            query: {
+                loginUser: components["schemas"]["LoginUser"];
                 executionId?: string;
             };
             header?: never;
@@ -14178,7 +14329,8 @@ export interface operations {
     };
     getEvents: {
         parameters: {
-            query?: {
+            query: {
+                loginUser: components["schemas"]["LoginUser"];
                 afterSeq?: number;
                 pageSize?: number;
             };
@@ -14204,7 +14356,8 @@ export interface operations {
     };
     getActionLogs: {
         parameters: {
-            query?: {
+            query: {
+                loginUser: components["schemas"]["LoginUser"];
                 executionId?: string;
                 snapshotNodeId?: string;
             };
@@ -14229,7 +14382,9 @@ export interface operations {
     };
     runningCount: {
         parameters: {
-            query?: never;
+            query: {
+                loginUser: components["schemas"]["LoginUser"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -14263,26 +14418,6 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ResultAiStatusRespDTO"];
-                };
-            };
-        };
-    };
-    mine: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": components["schemas"]["ResultRunnerInstanceMineRespDTO"];
                 };
             };
         };
@@ -14581,6 +14716,78 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ResultVoid"];
+                };
+            };
+        };
+    };
+    get_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ResultAiRunnerConfigRespDTO"];
+                };
+            };
+        };
+    };
+    update: {
+        parameters: {
+            query: {
+                loginUser: components["schemas"]["LoginUser"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiRunnerConfigUpdateReqDTO"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ResultAiRunnerConfigRespDTO"];
+                };
+            };
+        };
+    };
+    test: {
+        parameters: {
+            query: {
+                loginUser: components["schemas"]["LoginUser"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiRunnerConfigTestReqDTO"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ResultAiRunnerConfigTestRespDTO"];
                 };
             };
         };
