@@ -46,6 +46,8 @@ export default defineConfig({
     port: 5173,
     // 容器化 AI Runner 经 host.docker.internal 访问本机前端做 UI 执行，需监听所有网卡（仅绑回环容器不可达）
     host: true,
+    // Vite 默认拦截非白名单 Host；容器用 host.docker.internal 访问时需显式放行，否则返回 Blocked request
+    allowedHosts: ['host.docker.internal'],
     proxy: {
       '/api': {
         target: 'http://localhost:58080',
