@@ -1,0 +1,13 @@
+node_modules
+dist
+test
+test-results
+playwright-report
+.cache
+*.log
+.git
+.gitignore
+Dockerfile
+.dockerignore
+README.md
+AGENTS.md
