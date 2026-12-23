@@ -1,9 +1,13 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import SceneHistoryPopover from './SceneHistoryPopover.vue'
 import type { ApiExecutionHistoryItem } from '@/types'
+
+// 弹层经 teleport 挂到 body 且内部监听点击外部事件；不显式卸载会在用例间泄漏监听，
+// 环境销毁后 @vueuse 清理时对已脱离节点调用 removeEventListener 抛错（跨用例 flaky）
+const wrappers: VueWrapper[] = []
 
 function makeItem(overrides: Partial<ApiExecutionHistoryItem> = {}): ApiExecutionHistoryItem {
   return {
@@ -19,7 +23,7 @@ function makeItem(overrides: Partial<ApiExecutionHistoryItem> = {}): ApiExecutio
 }
 
 function mountPopover(props: Partial<Record<string, unknown>> = {}) {
-  return mount(SceneHistoryPopover, {
+  const wrapper = mount(SceneHistoryPopover, {
     props: {
       history: [],
       total: 0,
@@ -30,6 +34,8 @@ function mountPopover(props: Partial<Record<string, unknown>> = {}) {
     },
     global: { plugins: [ElementPlus] },
   })
+  wrappers.push(wrapper)
+  return wrapper
 }
 
 /** 弹层内容经 el-popover teleport 到 body：点开引用按钮后再从 body 取面板 */
@@ -44,6 +50,12 @@ async function mountAndOpen(props: Partial<Record<string, unknown>> = {}) {
 
 describe('SceneHistoryPopover', () => {
   beforeEach(() => {
+    document.body.innerHTML = ''
+  })
+
+  afterEach(() => {
+    // 在用例活跃期卸载，确保弹层监听在环境销毁前解绑
+    for (const wrapper of wrappers.splice(0)) wrapper.unmount()
     document.body.innerHTML = ''
   })
 
