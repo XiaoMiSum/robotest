@@ -7,6 +7,7 @@ import io.github.xiaomisum.robotest.repository.file.StorageConfigMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -25,6 +26,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
@@ -68,7 +70,7 @@ class S3StorageServiceTest {
 
         configService = new StorageConfigService(KEY, 30_000L);
         ReflectionTestUtils.setField(configService, "configMapper", configMapper);
-        when(configMapper.selectSingleton()).thenReturn(row);
+        lenient().when(configMapper.selectSingleton()).thenReturn(row);
 
         service = new S3StorageService();
         ReflectionTestUtils.setField(service, "configService", configService);
@@ -100,5 +102,28 @@ class S3StorageServiceTest {
         when(presigner.presignGetObject(any(GetObjectPresignRequest.class))).thenReturn(presigned);
         assertEquals("http://localhost:9000/robotest/objects/a.txt?X-Amz-Signature=x", service.presign("objects/a.txt"));
         assertEquals(900, service.getPresignTtlSeconds());
+    }
+
+    @Test
+    void withUtf8Charset_appendsForTextTypesOnly() {
+        assertEquals("text/markdown; charset=utf-8", S3StorageService.withUtf8Charset("text/markdown"));
+        assertEquals("text/plain; charset=utf-8", S3StorageService.withUtf8Charset("text/plain"));
+        assertEquals("application/json; charset=utf-8", S3StorageService.withUtf8Charset("application/json"));
+        assertEquals("image/png", S3StorageService.withUtf8Charset("image/png"));
+        assertEquals("text/plain; charset=gbk", S3StorageService.withUtf8Charset("text/plain; charset=gbk"));
+        assertNull(S3StorageService.withUtf8Charset(null));
+    }
+
+    @Test
+    void presign_textContentType_appendsUtf8Charset() throws Exception {
+        PresignedGetObjectRequest presigned = org.mockito.Mockito.mock(PresignedGetObjectRequest.class);
+        when(presigned.url()).thenReturn(new URL("http://localhost:9000/robotest/objects/a.md?X-Amz-Signature=x"));
+        ArgumentCaptor<GetObjectPresignRequest> captor = ArgumentCaptor.forClass(GetObjectPresignRequest.class);
+        when(presigner.presignGetObject(captor.capture())).thenReturn(presigned);
+
+        service.presignGet("objects/a.md", "a.md", true, "text/markdown");
+
+        assertEquals("text/markdown; charset=utf-8",
+                captor.getValue().getObjectRequest().responseContentType());
     }
 }

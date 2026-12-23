@@ -9,6 +9,7 @@ import ListPagination from '@/components/common/ListPagination.vue'
 import ListTitleLink from '@/components/common/ListTitleLink.vue'
 import ListLoadFeedback from '@/components/common/ListLoadFeedback.vue'
 import TableColumnSetting from '@/components/common/TableColumnSetting.vue'
+import FilePreviewDialog from '@/components/admin/FilePreviewDialog.vue'
 import { useTableColumns, type TableColumnMeta } from '@/composables/common/useTableColumns'
 
 const FILE_COLUMNS: TableColumnMeta[] = [
@@ -122,13 +123,13 @@ function handleReset() {
   handleSearch()
 }
 
-async function handlePreview(row: FileItem) {
-  try {
-    const { url } = await fetchFileAccessUrl(row.id)
-    window.open(url, '_blank', 'noopener,noreferrer')
-  } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '获取预览地址失败')
-  }
+const previewVisible = ref(false)
+const previewFile = ref<FileItem | null>(null)
+
+// 预览改为当前页弹窗内联渲染（图片/文本/PDF/音视频），不再新开浏览器窗口
+function handlePreview(row: FileItem) {
+  previewFile.value = row
+  previewVisible.value = true
 }
 
 async function handleDownload(row: FileItem) {
@@ -229,7 +230,12 @@ onMounted(() => {
         <el-table v-loading="loading" :data="files" row-key="id">
           <el-table-column v-if="visibleKeys.includes('name')" label="文件名" min-width="240">
             <template #default="{ row }">
-              <ListTitleLink :title="(row as FileItem).fileName" @open="() => {}" />
+              <ListTitleLink
+                v-if="(row as FileItem).status === 'ready'"
+                :title="(row as FileItem).fileName"
+                @open="handlePreview(row as FileItem)"
+              />
+              <span v-else class="file-list__name-plain">{{ (row as FileItem).fileName }}</span>
             </template>
           </el-table-column>
           <el-table-column v-if="visibleKeys.includes('status')" label="状态" width="110">
@@ -309,6 +315,8 @@ onMounted(() => {
         <ListLoadFeedback mode="error" :title="emptyTitle" :description="loadError" :retrying="loading" @retry="loadFiles" />
       </div>
     </section>
+
+    <FilePreviewDialog v-model="previewVisible" :file="previewFile" />
   </div>
 </template>
 
@@ -381,6 +389,14 @@ onMounted(() => {
 .file-list__muted {
   color: var(--el-text-color-secondary);
   font-size: 13px;
+}
+
+.file-list__name-plain {
+  display: block;
+  color: var(--el-text-color-regular);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .file-list__size-hint {

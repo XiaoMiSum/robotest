@@ -152,8 +152,10 @@ public class S3StorageService {
                     .bucket(cfg.bucket())
                     .key(objectKey)
                     .responseContentDisposition(disp);
-            if (StringUtils.hasText(contentType)) {
-                builder.responseContentType(contentType);
+            // 文本类补充 charset=utf-8，否则浏览器按默认编码解析 UTF-8 中文会出现乱码
+            String responseContentType = withUtf8Charset(contentType);
+            if (StringUtils.hasText(responseContentType)) {
+                builder.responseContentType(responseContentType);
             }
             GetObjectPresignRequest presignRequest = GetObjectPresignRequest.builder()
                     .signatureDuration(Duration.ofSeconds(cfg.presignTtlSeconds()))
@@ -290,6 +292,28 @@ public class S3StorageService {
 
     public int getPresignTtlSeconds() {
         return configService.current().presignTtlSeconds();
+    }
+
+    /**
+     * 文本类 Content-Type 补 charset=utf-8：浏览器对无 charset 的文本按默认编码解析 UTF-8 中文会乱码，
+     * 统一在换签响应上补齐即可覆盖预览与下载，无需改动已存元数据。
+     */
+    static String withUtf8Charset(String contentType) {
+        if (!StringUtils.hasText(contentType)) {
+            return contentType;
+        }
+        String lower = contentType.toLowerCase();
+        if (lower.contains("charset=")) {
+            return contentType;
+        }
+        boolean textual = lower.startsWith("text/")
+                || lower.equals("application/json")
+                || lower.equals("application/xml")
+                || lower.endsWith("+json")
+                || lower.endsWith("+xml")
+                || lower.equals("application/javascript")
+                || lower.equals("application/x-javascript");
+        return textual ? contentType + "; charset=utf-8" : contentType;
     }
 
     private S3Client client(StorageRuntimeConfig cfg) {

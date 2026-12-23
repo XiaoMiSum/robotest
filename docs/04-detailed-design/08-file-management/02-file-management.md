@@ -351,7 +351,7 @@ pending ──(单文件确认通过)──────────────�
 ```
 
 - 仅 `ready` 可换签；其余状态 `FILE_NOT_READY`。
-- `preview-url` 使用 `response-content-disposition=inline`，`Content-Type` 取服务端归一化后的安全类型；
+- `preview-url` 使用 `response-content-disposition=inline`，`Content-Type` 取服务端归一化后的安全类型；文本类（`text/*`、`application/json`、`application/xml`、`+json` / `+xml`）在换签响应上补充 `charset=utf-8`，避免浏览器按默认编码解析导致中文乱码；
 - `download-url` 使用 `response-content-disposition=attachment; filename*=UTF-8''<URL 编码后的原始文件名>`。
 - 登录即可换签；业务宿主权限由使用方接口先行校验（§4.7–4.10）。
 
@@ -661,3 +661,4 @@ docker compose up -d --build
 | V1.0 | 2026-12-08 | 服务端中转改 presigned 直连：上传退化为「上传意向 + 确认」、预览/下载统一换签并删除代理接口；`file_resource` 增加 `status`（pending/uploading/ready/failed）、声明大小与分片字段；大文件走 S3 Multipart；新增 pending 超时与无行对象孤儿清理闭环；缺陷附件、需求导入、Markdown 正文贴图、Runner 截图全部改为直传 + 稳定内容引用（§2–§9） | AI |
 | V1.0 | 2026-12-22 | Runner 截图接入改为会话内下发的批次级短时上传凭据（`aud=robotest-file-upload`、仅限 `runner-screenshot`），文件归 `uploader_id` 任务提交人；文件接口对上传意向、确认、取消接受上传凭据鉴权，不授予其他用途或业务接口权限（§4.12、§5.1） | AI |
 | V1.0 | 2026-12-23 | 对象存储连接配置改由数据库单例表 `storage_config` 维护、运行时不再读配置文件或环境变量（Secret Key 仅存 AES-256-GCM 密文、只写不回显）：新增管理端「存储配置」页与 `/api/admin/storage-config` 查询 / 保存 / 连接测试接口；删除 `application.yaml` `robotest.s3` 段，新增 `StorageConfigBootstrapRunner` 在表空时用 `S3_*` 一次性初始化；`S3StorageService` 按配置指纹重建 client/presigner（§2.4、§3.1、§7.1） | AI |
+| V1.0 | 2026-12-23 | 预览 / 下载换签对文本类 `Content-Type` 补充 `charset=utf-8`，修复文本 / Markdown 内联预览中文乱码（§4.6） | AI |

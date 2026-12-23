@@ -50,4 +50,12 @@ describe('FileListPage 交互边界（详设 9）', () => {
     expect(pageSource).toContain("visibleKeys.includes('status')")
     expect(pageSource).toContain('STATUS_OPTIONS')
   })
+
+  it('文件名点击与预览按钮均在当前页弹窗预览，不再新开窗口', () => {
+    expect(pageSource).toContain('FilePreviewDialog')
+    expect(pageSource).toContain('previewVisible')
+    expect(pageSource).toContain('previewFile')
+    expect(pageSource).toContain('@open="handlePreview')
+    expect(pageSource).not.toContain('window.open')
+  })
 })

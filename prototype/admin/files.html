@@ -61,6 +61,31 @@
   .list-feedback__empty { padding: 40px 24px; text-align: center; color: var(--n-500); font-size: var(--font-size-sm); }
 
   .dialog-tip { margin: 0 0 var(--space-md); color: var(--n-500); font-size: var(--font-size-xs); line-height: 1.6; }
+
+  /* 文件名可点击预览（仅可用态） */
+  .file-cell__name--link { cursor: pointer; }
+  .file-cell__name--link:hover { color: var(--color-primary-600); text-decoration: underline; }
+  .file-cell__name--link:focus-visible { outline: 2px solid var(--color-primary-500); outline-offset: 2px; border-radius: 2px; }
+
+  /* 预览弹窗：当前页内浮层，按文件类型自适应渲染 */
+  .preview-viewer {
+    display: flex; align-items: center; justify-content: center;
+    min-height: 360px; max-height: 68vh; overflow: auto;
+    background: var(--n-50); border: 1px solid var(--n-100); border-radius: var(--radius-md);
+  }
+  .preview-viewer--text { align-items: stretch; justify-content: flex-start; }
+  .preview-viewer pre {
+    margin: 0; padding: 16px 18px; width: 100%;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px; line-height: 1.7; color: var(--n-700);
+    white-space: pre-wrap; word-break: break-word;
+  }
+  .preview-ph { text-align: center; color: var(--n-500); font-size: var(--font-size-sm); padding: 24px; }
+  .preview-ph__icon { display: flex; justify-content: center; margin-bottom: var(--space-sm); color: var(--n-400); }
+  .preview-ph__hint { margin-top: 6px; font-size: var(--font-size-2xs); color: var(--n-400); }
+  .preview-unsupported { display: flex; flex-direction: column; align-items: center; gap: var(--space-md); text-align: center; padding: 32px; }
+  .preview-unsupported__title { font-size: var(--font-size-base); color: var(--n-700); font-weight: 500; }
+  .preview-unsupported__desc { font-size: var(--font-size-xs); color: var(--n-500); }
 </style>
 </head>
 <body data-shell="admin" data-active="files" data-mode="admin">
@@ -137,7 +162,7 @@
               <div class="file-cell">
                 <span class="file-cell__icon" data-icon="document"></span>
                 <div class="file-cell__lines">
-                  <span class="file-cell__name">SRS-登录模块.md</span>
+                  <span class="file-cell__name file-cell__name--link" data-action="preview" role="button" tabindex="0">SRS-登录模块.md</span>
                   <span class="file-cell__meta">objects/7f3a…9c1e.md</span>
                 </div>
               </div>
@@ -203,7 +228,7 @@
               <div class="file-cell">
                 <span class="file-cell__icon" data-icon="document"></span>
                 <div class="file-cell__lines">
-                  <span class="file-cell__name">PRD-v3.docx</span>
+                  <span class="file-cell__name file-cell__name--link" data-action="preview" role="button" tabindex="0">PRD-v3.docx</span>
                   <span class="file-cell__meta">objects/a2c5…41fb.docx</span>
                 </div>
               </div>
@@ -227,7 +252,7 @@
               <div class="file-cell">
                 <span class="file-cell__icon" data-icon="document"></span>
                 <div class="file-cell__lines">
-                  <span class="file-cell__name">首页截图.png</span>
+                  <span class="file-cell__name file-cell__name--link" data-action="preview" role="button" tabindex="0">首页截图.png</span>
                   <span class="file-cell__meta">objects/9d17…c2a8.png</span>
                 </div>
               </div>
@@ -310,6 +335,23 @@
   </div>
 </div>
 
+<div class="dialog-mask" id="preview-dialog" data-mask-close hidden>
+  <div class="dialog" style="width:860px;max-width:92vw">
+    <div class="dialog__header">
+      <span class="dialog__title" id="preview-title">文件预览</span>
+      <button class="dialog__close" data-close="preview-dialog" aria-label="关闭" type="button"><span data-icon="x"></span></button>
+    </div>
+    <div class="dialog__body">
+      <p id="preview-name" style="margin:0 0 12px;font-size:13px;color:var(--n-500);word-break:break-all;">—</p>
+      <div class="preview-viewer" id="preview-viewer"></div>
+    </div>
+    <div class="dialog__footer">
+      <button class="btn btn--default" type="button" data-close="preview-dialog">关闭</button>
+      <button class="btn btn--primary" type="button" id="preview-download"><span data-icon="download"></span>下载</button>
+    </div>
+  </div>
+</div>
+
 <script src="../assets/icons.js"></script>
 <script src="../assets/ux.js"></script>
 <script src="../assets/shell.js"></script>
@@ -322,6 +364,56 @@
 
     function toast(msg, type) {
       if (window.RTUX) window.RTUX.toast(msg, { type: type || 'success' });
+    }
+
+    /* 预览弹窗：当前页内浮层，按扩展名判定渲染方式，代替旧「新标签页打开」 */
+    var previewDialog = byId('preview-dialog');
+    var previewViewer = byId('preview-viewer');
+    var currentPreviewName = '';
+
+    function extOf(name) {
+      var i = name.lastIndexOf('.');
+      return i >= 0 ? name.slice(i + 1).toLowerCase() : '';
+    }
+    function previewKind(ext) {
+      if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'ico'].indexOf(ext) >= 0) return 'image';
+      if (ext === 'pdf') return 'pdf';
+      if (['md', 'markdown', 'txt', 'log', 'json', 'xml', 'csv', 'yaml', 'yml', 'html', 'htm', 'css', 'js', 'ts', 'java', 'sql', 'sh', 'properties', 'conf', 'ini'].indexOf(ext) >= 0) return 'text';
+      return 'unsupported';
+    }
+    function escapeHtml(s) {
+      return s.replace(/[&<>"]/g, function (c) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+      });
+    }
+    function renderPreview(name) {
+      var kind = previewKind(extOf(name));
+      if (kind === 'text') {
+        previewViewer.classList.add('preview-viewer--text');
+        previewViewer.innerHTML = '<pre>' + escapeHtml(
+          '# ' + name + '\n\n' +
+          '内联纯文本预览区域（presigned 地址直连渲染）。\n\n' +
+          '- 服务端以安全 Content-Type 与 inline Content-Disposition 返回\n' +
+          '- 浏览器在弹窗内直接展示，不再打开新标签页\n' +
+          '- 关闭弹窗即丢弃本次临时地址，下次重新换取'
+        ) + '</pre>';
+      } else if (kind === 'image') {
+        previewViewer.classList.remove('preview-viewer--text');
+        previewViewer.innerHTML = '<div class="preview-ph"><div class="preview-ph__icon"><span data-icon="document"></span></div>图片预览区域<div class="preview-ph__hint">presigned 地址内联渲染（inline Content-Disposition）</div></div>';
+      } else if (kind === 'pdf') {
+        previewViewer.classList.remove('preview-viewer--text');
+        previewViewer.innerHTML = '<div class="preview-ph"><div class="preview-ph__icon"><span data-icon="document"></span></div>PDF 预览区域<div class="preview-ph__hint">浏览器内嵌 PDF 阅读器渲染</div></div>';
+      } else {
+        previewViewer.classList.remove('preview-viewer--text');
+        previewViewer.innerHTML = '<div class="preview-unsupported"><div class="preview-unsupported__title">该文件类型暂不支持在线预览</div><div class="preview-unsupported__desc">请下载后使用本地应用打开</div></div>';
+      }
+      if (window.RTIcons && window.RTIcons.hydrate) window.RTIcons.hydrate(previewViewer);
+    }
+    function openPreview(name) {
+      currentPreviewName = name;
+      byId('preview-name').textContent = name;
+      renderPreview(name);
+      previewDialog.hidden = false;
     }
 
     function applyFilters() {
@@ -362,7 +454,7 @@
       var name = row.getAttribute('data-name');
       var action = btn.getAttribute('data-action');
       if (action === 'preview') {
-        toast('正在换取预览地址：' + name);
+        openPreview(name);
       } else if (action === 'download') {
         toast('正在换取下载地址：' + name);
       } else if (action === 'copy') {
@@ -387,6 +479,17 @@
       closeDialog('delete-dialog');
       applyFilters();
       toast('文件已删除');
+    });
+
+    byId('preview-download').addEventListener('click', function () {
+      if (currentPreviewName) toast('正在换取下载地址：' + currentPreviewName);
+    });
+    tbody.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter') return;
+      var target = e.target.closest('[data-action="preview"]');
+      if (!target) return;
+      var row = target.closest('tr');
+      if (row) { e.preventDefault(); openPreview(row.getAttribute('data-name')); }
     });
 
     document.querySelectorAll('[data-close]').forEach(function (btn) {
