@@ -6,6 +6,7 @@ import { fetchWorkspaces } from '@/services/admin'
 import { useAuthStore } from '@/stores/auth'
 import WorkspaceCreateDialog from '@/components/workspace/WorkspaceCreateDialog.vue'
 import ListPagination from '@/components/common/ListPagination.vue'
+import ListWorkspace from '@/components/common/ListWorkspace.vue'
 import ListTitleLink from '@/components/common/ListTitleLink.vue'
 import ListLoadFeedback from '@/components/common/ListLoadFeedback.vue'
 import TableColumnSetting from '@/components/common/TableColumnSetting.vue'
@@ -154,8 +155,8 @@ onMounted(() => {
       </el-button>
     </div>
 
-    <section class="workspace-list__card">
-      <div class="workspace-list__toolbar">
+    <ListWorkspace label="空间列表" :loading="loading">
+      <template #toolbar>
         <div class="workspace-list__filters">
           <div class="workspace-list__segment" role="group" aria-label="空间状态">
             <button
@@ -184,9 +185,9 @@ onMounted(() => {
           <el-button @click="handleReset">重置</el-button>
         </div>
         <span class="workspace-list__sort-note">按创建时间倒序</span>
-      </div>
+      </template>
 
-      <div v-if="hasLoaded && loadError" class="workspace-list__feedback">
+      <template v-if="hasLoaded && loadError" #feedback>
         <ListLoadFeedback
           mode="refresh-error"
           title="刷新失败，当前显示上次加载的数据"
@@ -194,13 +195,13 @@ onMounted(() => {
           :retrying="loading"
           @retry="loadWorkspaces"
         />
-      </div>
+      </template>
 
       <template v-if="hasLoaded || !loadError">
         <el-table
-          v-loading="loading"
           :data="workspaces"
           row-key="id"
+          height="100%"
           class="workspace-list__table"
           @row-click="handleRowClick"
         >
@@ -211,7 +212,12 @@ onMounted(() => {
               </div>
             </template>
           </el-table-column>
-          <el-table-column v-if="visibleKeys.includes('description')" label="描述" min-width="200" show-overflow-tooltip>
+          <el-table-column
+            v-if="visibleKeys.includes('description')"
+            label="描述"
+            min-width="200"
+            show-overflow-tooltip
+          >
             <template #default="{ row }">
               <span class="workspace-list__desc-cell">{{ row.description || '—' }}</span>
             </template>
@@ -267,7 +273,19 @@ onMounted(() => {
             />
           </template>
         </el-table>
+      </template>
 
+      <div v-else class="workspace-list__first-error">
+        <ListLoadFeedback
+          mode="error"
+          :title="emptyTitle"
+          :description="loadError"
+          :retrying="loading"
+          @retry="loadWorkspaces"
+        />
+      </div>
+
+      <template v-if="hasLoaded || !loadError" #pagination>
         <ListPagination
           v-model:page-no="query.pageNo"
           v-model:page-size="query.pageSize"
@@ -275,11 +293,7 @@ onMounted(() => {
           @change="loadWorkspaces"
         />
       </template>
-
-      <div v-else class="workspace-list__first-error">
-        <ListLoadFeedback mode="error" :title="emptyTitle" :description="loadError" :retrying="loading" @retry="loadWorkspaces" />
-      </div>
-    </section>
+    </ListWorkspace>
 
     <WorkspaceCreateDialog
       v-if="canCreate"
@@ -290,8 +304,16 @@ onMounted(() => {
 </template>
 
 <style scoped lang="scss">
+.workspace-list {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
 .workspace-list__head {
   display: flex;
+  flex-shrink: 0;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-lg);
@@ -310,23 +332,6 @@ onMounted(() => {
   margin: 0;
   font-size: var(--font-size-sm);
   color: var(--color-neutral-500);
-}
-
-.workspace-list__card {
-  background: var(--color-neutral-0);
-  border: 1px solid var(--color-neutral-200);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-card);
-}
-
-.workspace-list__toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-md);
-  padding: 14px 20px;
-  border-bottom: 1px solid var(--color-neutral-100);
-  flex-wrap: wrap;
 }
 
 .workspace-list__filters {
@@ -377,13 +382,10 @@ onMounted(() => {
 }
 
 .workspace-list__sort-note {
+  margin-left: auto;
   font-size: var(--font-size-xs);
   color: var(--color-neutral-500);
   white-space: nowrap;
-}
-
-.workspace-list__feedback {
-  padding: 12px 20px 0;
 }
 
 .workspace-list__first-error {

@@ -13,6 +13,7 @@ import type { AdminUser, RoleSimple, UserStatus } from '@/types'
 import { formatDateTime } from '@/utils/format'
 import BatchActionBar from '@/components/common/BatchActionBar.vue'
 import ListPagination from '@/components/common/ListPagination.vue'
+import ListWorkspace from '@/components/common/ListWorkspace.vue'
 import ListTitleLink from '@/components/common/ListTitleLink.vue'
 import ListLoadFeedback from '@/components/common/ListLoadFeedback.vue'
 import TableColumnSetting from '@/components/common/TableColumnSetting.vue'
@@ -226,8 +227,8 @@ onMounted(() => {
       </el-button>
     </div>
 
-    <section class="user-list__card">
-      <div class="user-list__toolbar">
+    <ListWorkspace label="用户列表" :loading="loading">
+      <template #toolbar>
         <div class="user-list__filters">
           <el-input
             v-model="query.keyword"
@@ -269,9 +270,9 @@ onMounted(() => {
           <el-button @click="handleReset">重置</el-button>
         </div>
         <span class="user-list__count">共 {{ total }} 个账号</span>
-      </div>
+      </template>
 
-      <div v-if="hasLoaded && loadError" class="user-list__feedback">
+      <template v-if="hasLoaded && loadError" #feedback>
         <ListLoadFeedback
           mode="refresh-error"
           title="刷新失败，当前显示上次加载的数据"
@@ -279,21 +280,23 @@ onMounted(() => {
           :retrying="loading"
           @retry="loadUsers"
         />
-      </div>
+      </template>
 
       <template v-if="hasLoaded || !loadError">
         <el-table
           ref="tableRef"
-          v-loading="loading"
           :data="users"
           row-key="id"
+          height="100%"
           @selection-change="handleSelectionChange"
         >
           <el-table-column type="selection" width="36" />
           <el-table-column v-if="visibleKeys.includes('user')" label="用户" min-width="210">
             <template #default="{ row }">
               <div class="user-list__user">
-                <span class="user-list__avatar">{{ row.name.charAt(0) || row.username.charAt(0) }}</span>
+                <span class="user-list__avatar">{{
+                  row.name.charAt(0) || row.username.charAt(0)
+                }}</span>
                 <div class="user-list__lines">
                   <ListTitleLink :title="row.username" @open="goUserDetail(row.id)" />
                   <span class="user-list__sub">{{ row.name }}</span>
@@ -373,7 +376,12 @@ onMounted(() => {
               >
                 锁定
               </el-button>
-              <el-button link type="primary" size="small" @click="openResetDialog(row as AdminUser)">
+              <el-button
+                link
+                type="primary"
+                size="small"
+                @click="openResetDialog(row as AdminUser)"
+              >
                 重置密码
               </el-button>
             </template>
@@ -389,7 +397,19 @@ onMounted(() => {
             />
           </template>
         </el-table>
+      </template>
 
+      <div v-else class="user-list__first-error">
+        <ListLoadFeedback
+          mode="error"
+          :title="emptyTitle"
+          :description="loadError"
+          :retrying="loading"
+          @retry="loadUsers"
+        />
+      </div>
+
+      <template v-if="hasLoaded || !loadError" #pagination>
         <ListPagination
           v-model:page-no="query.pageNo"
           v-model:page-size="query.pageSize"
@@ -397,11 +417,7 @@ onMounted(() => {
           @change="loadUsers"
         />
       </template>
-
-      <div v-else class="user-list__first-error">
-        <ListLoadFeedback mode="error" :title="emptyTitle" :description="loadError" :retrying="loading" @retry="loadUsers" />
-      </div>
-    </section>
+    </ListWorkspace>
 
     <BatchActionBar :count="selectedIds.length" @clear="tableRef?.clearSelection()">
       <el-button size="small" @click="handleBatchStatus('disabled')">批量禁用</el-button>
@@ -424,8 +440,16 @@ onMounted(() => {
 </template>
 
 <style scoped lang="scss">
+.user-list {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
 .user-list__head {
   display: flex;
+  flex-shrink: 0;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-lg);
@@ -446,24 +470,6 @@ onMounted(() => {
   color: var(--color-neutral-500);
 }
 
-/* 单卡片承载 toolbar/表格/分页，对齐项目原型 users.html 结构（表格与分页的基础观感由全局变量层提供） */
-.user-list__card {
-  background: var(--color-neutral-0);
-  border: 1px solid var(--color-neutral-200);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-card);
-}
-
-.user-list__toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-md);
-  padding: 14px 20px;
-  border-bottom: 1px solid var(--color-neutral-100);
-  flex-wrap: wrap;
-}
-
 .user-list__filters {
   display: flex;
   align-items: center;
@@ -480,12 +486,10 @@ onMounted(() => {
 }
 
 .user-list__count {
+  margin-left: auto;
+  white-space: nowrap;
   font-size: var(--font-size-xs);
   color: var(--color-neutral-500);
-}
-
-.user-list__feedback {
-  padding: 12px 20px 0;
 }
 
 .user-list__first-error {

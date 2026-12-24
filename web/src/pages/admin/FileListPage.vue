@@ -6,6 +6,7 @@ import { useAuthStore } from '@/stores/auth'
 import type { FileItem } from '@/types'
 import { formatDateTime, formatFileSize } from '@/utils/format'
 import ListPagination from '@/components/common/ListPagination.vue'
+import ListWorkspace from '@/components/common/ListWorkspace.vue'
 import ListTitleLink from '@/components/common/ListTitleLink.vue'
 import ListLoadFeedback from '@/components/common/ListLoadFeedback.vue'
 import TableColumnSetting from '@/components/common/TableColumnSetting.vue'
@@ -55,7 +56,8 @@ function sizeText(row: FileItem): string {
 }
 function sizeHint(row: FileItem): string {
   if (row.status === 'ready') return ''
-  if (row.status === 'failed') return row.declaredSize ? `声明 ${formatFileSize(row.declaredSize)}` : ''
+  if (row.status === 'failed')
+    return row.declaredSize ? `声明 ${formatFileSize(row.declaredSize)}` : ''
   return '声明大小'
 }
 
@@ -194,8 +196,8 @@ onMounted(() => {
       </div>
     </div>
 
-    <section class="file-list__card">
-      <div class="file-list__toolbar">
+    <ListWorkspace label="文件列表" :loading="loading">
+      <template #toolbar>
         <div class="file-list__filters">
           <el-input
             v-model="query.fileName"
@@ -205,8 +207,18 @@ onMounted(() => {
             style="width: 220px"
             @keyup.enter="handleSearch"
           />
-          <el-select v-model="query.status" placeholder="全部状态" style="width: 130px" @change="handleSearch">
-            <el-option v-for="opt in STATUS_OPTIONS" :key="opt.value" :label="opt.label" :value="opt.value" />
+          <el-select
+            v-model="query.status"
+            placeholder="全部状态"
+            style="width: 130px"
+            @change="handleSearch"
+          >
+            <el-option
+              v-for="opt in STATUS_OPTIONS"
+              :key="opt.value"
+              :label="opt.label"
+              :value="opt.value"
+            />
           </el-select>
           <el-button @click="handleSearch">
             <el-icon><Search /></el-icon>查询
@@ -214,9 +226,9 @@ onMounted(() => {
           <el-button @click="handleReset">重置</el-button>
         </div>
         <span class="file-list__count">共 {{ total }} 个文件</span>
-      </div>
+      </template>
 
-      <div v-if="hasLoaded && loadError" class="file-list__feedback">
+      <template v-if="hasLoaded && loadError" #feedback>
         <ListLoadFeedback
           mode="refresh-error"
           title="刷新失败，当前显示上次加载的数据"
@@ -224,10 +236,10 @@ onMounted(() => {
           :retrying="loading"
           @retry="loadFiles"
         />
-      </div>
+      </template>
 
       <template v-if="hasLoaded || !loadError">
-        <el-table v-loading="loading" :data="files" row-key="id">
+        <el-table :data="files" row-key="id" height="100%">
           <el-table-column v-if="visibleKeys.includes('name')" label="文件名" min-width="240">
             <template #default="{ row }">
               <ListTitleLink
@@ -240,7 +252,12 @@ onMounted(() => {
           </el-table-column>
           <el-table-column v-if="visibleKeys.includes('status')" label="状态" width="110">
             <template #default="{ row }">
-              <el-tag :type="statusTagType((row as FileItem).status)" size="small" effect="light" round>
+              <el-tag
+                :type="statusTagType((row as FileItem).status)"
+                size="small"
+                effect="light"
+                round
+              >
                 {{ statusLabel((row as FileItem).status) }}
               </el-tag>
             </template>
@@ -255,7 +272,9 @@ onMounted(() => {
           </el-table-column>
           <el-table-column v-if="visibleKeys.includes('type')" label="类型" min-width="160">
             <template #default="{ row }">
-              <span class="file-list__muted">{{ (row as FileItem).contentType || 'application/octet-stream' }}</span>
+              <span class="file-list__muted">{{
+                (row as FileItem).contentType || 'application/octet-stream'
+              }}</span>
             </template>
           </el-table-column>
           <el-table-column v-if="visibleKeys.includes('uploader')" label="上传者" width="140">
@@ -284,11 +303,19 @@ onMounted(() => {
             </template>
             <template #default="{ row }">
               <template v-if="(row as FileItem).status === 'ready'">
-                <el-button link type="primary" @click="handlePreview(row as FileItem)">预览</el-button>
-                <el-button link type="primary" @click="handleDownload(row as FileItem)">下载</el-button>
-                <el-button link type="primary" @click="handleCopyLink(row as FileItem)">复制链接</el-button>
+                <el-button link type="primary" @click="handlePreview(row as FileItem)"
+                  >预览</el-button
+                >
+                <el-button link type="primary" @click="handleDownload(row as FileItem)"
+                  >下载</el-button
+                >
+                <el-button link type="primary" @click="handleCopyLink(row as FileItem)"
+                  >复制链接</el-button
+                >
               </template>
-              <el-button v-if="canDelete" link type="danger" @click="handleDelete(row as FileItem)">删除</el-button>
+              <el-button v-if="canDelete" link type="danger" @click="handleDelete(row as FileItem)"
+                >删除</el-button
+              >
             </template>
           </el-table-column>
           <template #empty>
@@ -302,7 +329,19 @@ onMounted(() => {
             />
           </template>
         </el-table>
+      </template>
 
+      <div v-else class="file-list__first-error">
+        <ListLoadFeedback
+          mode="error"
+          :title="emptyTitle"
+          :description="loadError"
+          :retrying="loading"
+          @retry="loadFiles"
+        />
+      </div>
+
+      <template v-if="hasLoaded || !loadError" #pagination>
         <ListPagination
           v-model:page-no="query.pageNo"
           v-model:page-size="query.pageSize"
@@ -310,11 +349,7 @@ onMounted(() => {
           @change="loadFiles"
         />
       </template>
-
-      <div v-else class="file-list__first-error">
-        <ListLoadFeedback mode="error" :title="emptyTitle" :description="loadError" :retrying="loading" @retry="loadFiles" />
-      </div>
-    </section>
+    </ListWorkspace>
 
     <FilePreviewDialog v-model="previewVisible" :file="previewFile" />
   </div>
@@ -324,11 +359,14 @@ onMounted(() => {
 .file-list {
   display: flex;
   flex-direction: column;
+  height: 100%;
+  min-height: 0;
   gap: 16px;
 }
 
 .file-list__head {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: space-between;
 }
@@ -343,23 +381,6 @@ onMounted(() => {
   margin: 4px 0 0;
   color: var(--el-text-color-secondary);
   font-size: 13px;
-}
-
-.file-list__card {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 16px;
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 8px;
-  background: var(--el-bg-color);
-}
-
-.file-list__toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
 }
 
 .file-list__filters {
@@ -377,15 +398,17 @@ onMounted(() => {
   width: 100%;
 }
 
-.file-list__feedback {
-  margin-top: 4px;
-}
-
 .file-list__first-error {
   padding: 8px 0;
 }
 
-.file-list__count,
+.file-list__count {
+  margin-left: auto;
+  white-space: nowrap;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+
 .file-list__muted {
   color: var(--el-text-color-secondary);
   font-size: 13px;
